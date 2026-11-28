@@ -52,8 +52,8 @@ _built_with=(
 )
 
 pkgname=big-secureboot
-pkgver=1.2.0
-pkgrel=2
+pkgver=1.2.1
+pkgrel=1
 pkgdesc="Secure Boot for BigLinux, set up as Easy Anti-Cheat requires: shim, a signed GRUB and the BigLinux key"
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
@@ -92,13 +92,14 @@ sha256sums=('04b7132d6316bff71427120b6aba85eb4490b2621ccb2f2559bd321ccb25f028'
 
 # Under Secure Boot GRUB loads nothing from disk, so all it may need is built
 # in: the file systems and partition tables of an install (btrfs, ext4, xfs,
-# LUKS 1 and 2 with argon2, LVM, RAID), the theme and its images, the TPM
+# LUKS 1 and 2 with argon2, LVM, RAID), those of USB drives and Windows
+# (exFAT, NTFS: Ventoy, a live ISO kept on one), the theme and its images, the TPM
 # measurements of the measured boot, and what the menu scripts use.
 # No "serial": CVE-2026-97876 went through it, and no machine needs it.
 _grub_modules=(
   normal configfile linux boot chain echo test true regexp sleep reboot halt
   loadenv cat ls minicmd probe read keystatus smbios gettext
-  part_gpt part_msdos fat ext2 btrfs xfs iso9660 loopback
+  part_gpt part_msdos fat exfat ntfs ext2 btrfs xfs iso9660 loopback
   search search_label search_fs_uuid search_fs_file
   gzio xzio lzopio zstd
   cryptodisk luks luks2 lvm mdraid1x mdraid09 argon2 pbkdf2 password_pbkdf2
