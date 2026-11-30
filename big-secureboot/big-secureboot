@@ -555,7 +555,6 @@ cmd_status() {
 # of a boot through it tells.
 TPM_KEY=/etc/big-secureboot/tpm.key
 TPM_PCRS=/etc/big-secureboot/tpm.pcrs
-TPM_GRUB=/etc/default/grub.d/91-big-secureboot-tpm.cfg
 TPM_SRK=0x81000001
 TPM_LOG=/sys/kernel/security/tpm0/binary_bios_measurements
 
@@ -598,7 +597,7 @@ sys.exit(1)
 }
 
 tpm_enable() {
-  local esp answer pass again hash
+  local esp answer
   enabled || die "big-secureboot is not enabled; run big-secureboot enable first"
   [[ $(mokutil --sb-state 2>/dev/null) == *'SecureBoot enabled'* ]] ||
     die "Secure Boot is off: without it the TPM would release the key to any boot loader"
@@ -618,16 +617,11 @@ Unlocking the disk with the TPM
   Secure Boot is turned off, and once after each boot loader update.
 - If the TPM fails and the disk password is lost, the data cannot be
   recovered.
-- Editing a boot entry or opening GRUB's console will need the GRUB password
-  you set now; starting the system and restore points will not.
+- Editing a boot entry or opening GRUB's console asks the disk password;
+  starting the system and restore points do not.
 EOF
   read -rp 'Type yes to turn it on: ' answer
   [[ $answer == yes ]] || die "nothing was changed"
-  read -rsp 'GRUB password: ' pass; echo
-  read -rsp 'The GRUB password again: ' again; echo
-  [[ -n $pass && $pass == "$again" ]] || die "the passwords differ or are empty; nothing was changed"
-  hash=$(printf '%s\n%s\n' "$pass" "$pass" | grub-mkpasswd-pbkdf2 | awk '/grub\.pbkdf2/ { print $NF }')
-  [[ $hash == grub.pbkdf2.* ]] || die "grub-mkpasswd-pbkdf2 gave no hash; nothing was changed"
 
   install -d -m 700 /etc/big-secureboot
   if [[ ! -f $TPM_KEY ]]; then
@@ -639,12 +633,6 @@ EOF
       cryptsetup luksAddKey --pbkdf pbkdf2 --iter-time 100 "$device" "$TPM_KEY"
     fi || { rm -f "$TPM_KEY"; die "the TPM key could not be added to $device; nothing was changed"; }
   fi
-  # Simple and advanced entries, restore points included, start without the
-  # password; editing, the console and recovery mode ask for it.
-  printf '%s\n' "# Written by big-secureboot tpm enable." \
-    "GRUB_USERS=\"biglinux;0;pbkdf2;$hash\"" GRUB_SIMPLE_ACCESS_LEVEL=1 \
-    GRUB_ADVANCED_ACCESS_LEVEL=1 >"$TPM_GRUB"
-  chmod 600 "$TPM_GRUB"
   tpm2_readpublic -c "$TPM_SRK" >/dev/null 2>&1 || {
     tpm2_createprimary -Q -C o -g sha256 -G ecc -c /run/big-secureboot-srk.ctx &&
       tpm2_evictcontrol -Q -C o -c /run/big-secureboot-srk.ctx "$TPM_SRK"
@@ -655,7 +643,6 @@ EOF
   mkdir -p "$esp/$ESP_DIR/tpm"
   printf 'unsealed\n' >"$esp/$ESP_DIR/tpm/$uuid.key"
   rm -f "$TPM_PCRS"
-  update-grub >/dev/null 2>&1 || die "update-grub failed; run it, then reboot"
   systemctl enable big-secureboot-tpm.service >/dev/null 2>&1 || true
   say "The next start asks the disk password once more; from the one after, the TPM unlocks the disk."
 }
@@ -694,9 +681,8 @@ tpm_disable() {
     tpm_disk
     cryptsetup luksRemoveKey "$device" "$TPM_KEY" || die "the TPM key's slot could not be removed from $device"
   fi
-  rm -f "$TPM_KEY" "$TPM_PCRS" "$TPM_GRUB"
+  rm -f "$TPM_KEY" "$TPM_PCRS"
   systemctl disable big-secureboot-tpm.service >/dev/null 2>&1 || true
-  update-grub >/dev/null 2>&1 || say "big-secureboot: update-grub failed; the GRUB password stays until it runs."
   say "The disk password is asked at every start again."
 }
 
