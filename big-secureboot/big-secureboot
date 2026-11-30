@@ -54,6 +54,9 @@ PASSWORD=big
 # "status --json" as root last saw it, for programs that run as a user: the
 # MokList and the ESP are root's.
 RECORD=/run/big-secureboot/status.json
+# grub-theme-biglinux's themed passphrase prompt, for an encrypted /boot: its
+# files go to crypt/ beside our GRUB, which carries the prompt's font.
+CRYPT_PROMPT=/usr/lib/grub-theme-biglinux/crypt-prompt
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'big-secureboot: %s\n' "$*" >&2; exit 1; }
@@ -78,10 +81,11 @@ enabled() { local esp; esp=$(find_esp 2>/dev/null) && [[ -f $esp/$ESP_DIR/shimx6
 
 # The GRUB config next to the loader: finds /boot/grub and hands over to the
 # grub.cfg update-grub writes. Unlocks LUKS first when /boot is encrypted,
-# as grub-install does. Each probe is checked: a stub without the file
-# system's UUID would leave GRUB at its prompt.
+# as grub-install does, behind the themed prompt when THEMED is yes. Each
+# probe is checked: a stub without the file system's UUID would leave GRUB at
+# its prompt.
 stub() {
-  local uuid relpath abstraction ids id crypto=
+  local themed=$1 uuid relpath abstraction ids id crypto=
   uuid=$(grub-probe --target=fs_uuid /boot/grub) || die "grub-probe cannot find the file system of /boot/grub"
   relpath=$(grub-mkrelpath /boot/grub) || die "grub-mkrelpath failed for /boot/grub"
   [[ -n $uuid && -n $relpath ]] || die "grub-probe gave no UUID or path for /boot/grub"
@@ -90,9 +94,11 @@ stub() {
   if [[ $'\n'$abstraction$'\n' == *$'\n'cryptodisk$'\n'* ]]; then
     ids=$(grub-probe --target=cryptodisk_uuid /boot/grub) || die "grub-probe cannot find the encrypted disk of /boot/grub"
     [[ -n $ids ]] || die "grub-probe gave no UUID for the encrypted disk of /boot/grub"
+    [[ $themed == yes ]] && crypto+="set crypt_dir=\$cmdpath/crypt"$'\n'"source \$crypt_dir/prompt.cfg"$'\n'
     for id in $ids; do
       crypto+="cryptomount -u $id"$'\n'
     done
+    [[ $themed == yes ]] && crypto+="background_image"$'\n'"clear"$'\n'
   fi
   cat <<EOF
 # Written by big-secureboot: finds /boot/grub and loads its grub.cfg.
@@ -144,13 +150,21 @@ fallback_is_ours() {
 }
 
 install_loaders() {
-  local esp dir name cfg
+  local esp dir name cfg prompt='' themed=no file
   esp=$(find_esp)
   # A GRUB shim would refuse must never replace one that boots.
   signed_by_ca "$SHARE/grubx64.efi" ||
     die "$SHARE/grubx64.efi is not signed by the BigLinux key; the boot loaders were left as they are"
+  if [[ -x $CRYPT_PROMPT ]]; then
+    prompt=$(mktemp -d)
+    if "$CRYPT_PROMPT" "$prompt"; then
+      themed=yes
+    else
+      say "big-secureboot: the themed passphrase prompt could not be prepared; GRUB asks in plain text."
+    fi
+  fi
   cfg=$(mktemp)
-  stub >"$cfg"
+  stub "$themed" >"$cfg"
   for dir in "$ESP_DIR" "$FALLBACK_DIR"; do
     if [[ $dir == "$FALLBACK_DIR" ]] && ! fallback_is_ours "$esp"; then
       say "big-secureboot: $esp/$FALLBACK_DIR/BOOTX64.EFI belongs to another system; the fallback is left to it."
@@ -161,11 +175,20 @@ install_loaders() {
     # grub.cfg where it was started from.
     place "$SHARE/grubx64.efi" "$esp/$dir/grubx64.efi"
     place "$SHARE/mmx64.efi" "$esp/$dir/mmx64.efi"
+    # The prompt's files before the grub.cfg that reads them. Its font stays
+    # out: GRUB loads none from disk under Secure Boot, and ours carries it.
+    rm -rf -- "${esp:?}/$dir/crypt"
+    if [[ $themed == yes ]] && grep -q '^cryptomount ' "$cfg"; then
+      mkdir -p "$esp/$dir/crypt/locale"
+      for file in "$prompt"/{prompt.cfg,background.png} "$prompt"/locale/*.mo; do
+        place "$file" "$esp/$dir/crypt/${file#"$prompt"/}"
+      done
+    fi
     place "$cfg" "$esp/$dir/grub.cfg"
     if [[ $dir == "$FALLBACK_DIR" ]]; then name=BOOTX64.EFI; else name=shimx64.efi; fi
     place "$SHARE/shimx64.efi" "$esp/$dir/$name"
   done
-  rm -f "$cfg"
+  rm -rf -- "$cfg" ${prompt:+"$prompt"}
   # For MokManager's "Enroll key from disk", should the MokList be lost.
   place "$CERT" "$esp/$ESP_DIR/big-secureboot.der"
 }
@@ -444,6 +467,7 @@ cmd_disable() {
         rm -f "$esp/$FALLBACK_DIR/BOOTX64.EFI"
       fi
       rm -f "$esp/$FALLBACK_DIR"/{grubx64.efi,mmx64.efi,grub.cfg}
+      rm -rf -- "${esp:?}/$FALLBACK_DIR/crypt"
     fi
     rm -rf -- "${esp:?}/$ESP_DIR"
   fi

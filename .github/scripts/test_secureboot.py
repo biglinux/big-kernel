@@ -143,7 +143,7 @@ class TestStub(unittest.TestCase):
 
     SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
 
-    def stub(self, abstraction):
+    def stub(self, abstraction, themed="no"):
         import tempfile
 
         with tempfile.TemporaryDirectory() as bin_dir:
@@ -166,7 +166,7 @@ class TestStub(unittest.TestCase):
             program = (
                 'die() { echo "$*" >&2; exit 1; }\n'
                 f"eval \"$(sed -n '/^stub() {{/,/^}}/p' {self.SCRIPT})\"\n"
-                "stub\n"
+                f"stub {themed}\n"
             )
             return subprocess.run(
                 ["bash", "-c", program],
@@ -183,3 +183,14 @@ class TestStub(unittest.TestCase):
 
     def test_plain_boot_unlocks_nothing(self):
         self.assertNotIn("cryptomount", self.stub(""))
+
+    def test_themed_prompt_is_drawn_around_the_unlock(self):
+        stub = self.stub("cryptodisk\nluks2", themed="yes")
+        draw = stub.index("source $crypt_dir/prompt.cfg")
+        unlock = stub.index("cryptomount -u")
+        self.assertLess(stub.index("set crypt_dir=$cmdpath/crypt"), draw)
+        self.assertLess(draw, unlock)
+        self.assertLess(unlock, stub.index("background_image"))
+
+    def test_plain_boot_draws_no_prompt(self):
+        self.assertNotIn("prompt.cfg", self.stub("", themed="yes"))
