@@ -132,19 +132,6 @@ class TestPackage(unittest.TestCase):
         for name in ("90-big-secureboot.cfg", "90-big-secureboot.conf"):
             self.assertIn(name, self.text)
 
-# The CLI's functions with a stand-in mokutil that keeps its lists in files:
-# what is enrolled, what an import or a delete scheduled.
-FAKE_MOKUTIL = r"""
-mok() { cat "$STATE/$1" 2>/dev/null; }
-fp() { openssl x509 -inform DER -in "$1" -noout -fingerprint -sha1 | sed 's/.*=//'; }
-mokutil() {
-  case $1 in
-    --list-enrolled) sed 's/^/SHA1 Fingerprint: /' "$STATE/enrolled" 2>/dev/null ;;
-    --list-new) sed 's/^/SHA1 Fingerprint: /' "$STATE/new" 2>/dev/null ;;
-    --list-delete) sed 's/^/SHA1 Fingerprint: /' "$STATE/delete" 2>/dev/null ;;
-    --import) cat >/dev/null; fp "$2" >> "$STATE/new" ;;
-    --delete) cat >/dev/null; fp "$2" >> "$STATE/delete" ;;
-    --revoke-import) : > "$STATE/new" ;;
-  esac
-}
-"""
+
+if __name__ == "__main__":
+    unittest.main()

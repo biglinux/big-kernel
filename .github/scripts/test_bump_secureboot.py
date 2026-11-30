@@ -99,9 +99,6 @@ class Bump(unittest.TestCase):
                          [("testing", "stable", watch.SECUREBOOT, result["to"])])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class Rewrite(unittest.TestCase):
     def test_a_version_that_is_not_one_is_refused(self):
@@ -113,3 +110,7 @@ class Rewrite(unittest.TestCase):
     def test_a_real_version_is_written(self):
         text = "_built_with=(\n  'grub=2:2.16-4'\n)\npkgrel=1\n"
         self.assertIn("'grub=2:2.16-5'", bump.rewrite(text, {"grub": "2:2.16-5"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
