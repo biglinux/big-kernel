@@ -144,6 +144,10 @@ build() {
   floor=$(objcopy -O binary --only-section=.sbatlevel \
     "usr/lib/efi/shim/${_shimver}/EFI/fedora/shimx64.efi" /dev/stdout |
     tr -c '[:print:]' '\n' | awk -F, '$1 == "grub" && $2 > floor { floor = $2 } END { print floor + 0 }')
+  if [[ -z $generation ]] || (( floor == 0 )); then
+    error "the GRUB generation or the shim's SBAT level could not be read"
+    return 1
+  fi
   if (( generation < floor )); then
     error "shim $_shimver requires GRUB generation $floor or more; grub $grubver has $generation"
     return 1
