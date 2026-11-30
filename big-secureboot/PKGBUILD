@@ -133,9 +133,18 @@ prepare() {
 }
 
 build() {
-  local grubver
+  local grubver generation floor
   grubver=$(LC_ALL=C pacman -Q grub | awk '{ print $2 }')
   { cat /usr/lib/grub/x86_64-efi/sbat.csv; sed "s|@VERSION@|$grubver|" sbat.csv.in; } > sbat.csv
+  # The lowest GRUB generation the shim's own revocations still start.
+  generation=$(awk -F, '$1 == "grub" { print $2 }' sbat.csv)
+  floor=$(objcopy -O binary --only-section=.sbatlevel \
+    "usr/lib/efi/shim/${_shimver}/EFI/fedora/shimx64.efi" /dev/stdout |
+    tr -c '[:print:]' '\n' | awk -F, '$1 == "grub" && $2 > floor { floor = $2 } END { print floor + 0 }')
+  if (( generation < floor )); then
+    error "shim $_shimver requires GRUB generation $floor or more; grub $grubver has $generation"
+    return 1
+  fi
 
   local theme fonts=(/usr/share/grub/unicode.pf2)
   for theme in "${_grub_themes[@]}"; do
