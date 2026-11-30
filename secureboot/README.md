@@ -33,8 +33,10 @@ the variables `SECUREBOOT_SIGNING_CERT` and `SECUREBOOT_CA_CERT` (the two
 certificates). Delete the signing key's file from that machine afterwards; the
 CA's `.key` never goes to the CI or to a repository.
 
-Rebuild linux-big, its module packages and big-secureboot: the kernel takes
-the signing certificate in, big-secureboot takes the CA in.
+Rebuild linux-big, its module packages and big-secureboot, each with a new
+pkgrel: the kernel takes the signing certificate in, big-secureboot takes the
+CA in. The watcher does not rebuild a version already published, and pacman
+does not replace an installed package with the same version.
 
 ## Replace the signing key
 
@@ -47,8 +49,8 @@ secureboot/make-keys.sh signing ~/biglinux-sb
 
 Commit the new `biglinux-secureboot-signing.crt`, put the new key and
 certificate in the `secureboot` environment, and rebuild the kernels and every
-module package together: a kernel trusts the modules signed with the key whose
-certificate it carries.
+module package together, each with a new pkgrel: a kernel trusts the modules
+signed with the key whose certificate it carries.
 
 A leaked signing key stays trusted by shim until its certificate is revoked;
 only a new CA, enrolled again by everyone, removes it for good. Keep the CA's
