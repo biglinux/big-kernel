@@ -38,6 +38,10 @@ pkgrel: the kernel takes the signing certificate in, big-secureboot takes the
 CA in. The watcher does not rebuild a version already published, and pacman
 does not replace an installed package with the same version.
 
+A machine set up with an earlier key gets the CA requested by that update
+(`big-secureboot refresh`): at its next boot shim shows the blue screen once
+more, and the new GRUB and kernels start once the CA is confirmed there.
+
 ## Replace the signing key
 
 Before it expires (five years), or at once if it leaked:

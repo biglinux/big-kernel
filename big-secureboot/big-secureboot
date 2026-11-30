@@ -389,6 +389,12 @@ cmd_refresh() {
   [[ -d /sys/firmware/efi ]] && enabled || exit 0
   install_loaders
   ensure_boot_entry
+  # A machine set up with an earlier key starts the new GRUB and kernels only
+  # once the CA is enrolled: shim shows its blue screen first at the next boot.
+  if ! key_enrolled && ! key_pending; then
+    import_key
+    say "big-secureboot: the BigLinux key was requested: confirm it on the blue screen at the next boot (password: $PASSWORD)."
+  fi
   cmd_record
 }
 
