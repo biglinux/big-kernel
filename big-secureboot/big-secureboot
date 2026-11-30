@@ -173,12 +173,20 @@ install_loaders() {
 # partition and the path rather than by name: another install, on another
 # disk or another ESP, keeps its own.
 boot_entries() {
-  local partuuid
-  partuuid=$(lsblk -no PARTUUID "$(findmnt -no SOURCE "$(find_esp)")" | tr 'A-F' 'a-f')
+  local src partuuid id
+  src=$(findmnt -no SOURCE "$(find_esp)")
+  partuuid=$(lsblk -no PARTUUID "$src" | tr 'A-F' 'a-f')
   [[ -n $partuuid ]] || return 0
+  # GPT names the partition by its GUID. MBR names it by the disk signature
+  # and the partition number, which lsblk joins (0086448a-01) and efibootmgr
+  # prints apart, without leading zeros: HD(1,MBR,0x86448a,...).
+  id=$partuuid
+  if [[ $partuuid =~ ^([0-9a-f]{8})-[0-9a-f]{2}$ ]]; then
+    printf -v id 'hd(%d,mbr,0x%x,' "$(<"/sys/class/block/${src##*/}/partition")" "0x${BASH_REMATCH[1]}"
+  fi
   # Through the environment: awk -v would read the backslashes of the path
   # as escapes.
-  efibootmgr -v 2>/dev/null | ID=$partuuid PATH_LOWER=${LOADER,,} awk '
+  efibootmgr -v 2>/dev/null | ID=$id PATH_LOWER=${LOADER,,} awk '
     { line = tolower($0) }
     index(line, ENVIRON["ID"]) && index(line, ENVIRON["PATH_LOWER"]) &&
       /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ { print substr($0, 5, 4) }'
