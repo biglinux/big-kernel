@@ -84,9 +84,11 @@ source=(
   zz-big-secureboot.hook
   zz-big-secureboot-record.hook
   big-secureboot-status.service
+  big-secureboot-tpm.service
 )
 noextract=("shim-x64-${_shimver}.x86_64.rpm")
 sha256sums=('04b7132d6316bff71427120b6aba85eb4490b2621ccb2f2559bd321ccb25f028'
+            'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
@@ -113,7 +115,7 @@ _grub_modules=(
   gcry_rijndael gcry_serpent gcry_twofish gcry_sha1 gcry_sha256 gcry_sha512
   font gfxterm gfxterm_background gfxmenu all_video efi_gop video_bochs video_cirrus
   png jpeg tga
-  tpm bli efifwsetup
+  tpm bli efifwsetup tpm2_key_protector key_protector tss2 asn1
   memdisk tar
 )
 
@@ -159,12 +161,38 @@ build() {
   done
   rm -rf memdisk
   install -Dm644 -t memdisk/fonts "${fonts[@]}"
-  bsdtar --format=ustar -cf memdisk.tar -C memdisk fonts
   # The prefix is the ESP directory GRUB was started from: grub.cfg there,
   # written by big-secureboot, finds /boot/grub and loads the real menu. A
-  # memdisk makes grub-mkimage set the prefix to (memdisk)/boot/grub, so the
-  # built-in config sets it back, from where the firmware found the image.
-  printf '%s\n' 'set prefix=$cmdpath' > early.cfg
+  # memdisk makes grub-mkimage set the prefix to (memdisk)/boot/grub, so
+  # boot.cfg sets it back, from where the firmware found the image.
+  #
+  # With a key "big-secureboot tpm enable" sealed for this disk, boot.cfg
+  # unlocks it with the TPM and loads the menu from the encrypted disk,
+  # reading nothing from the ESP but the sealed key. The key is sealed to
+  # PCR 4 (shim and this image), 7 (Secure Boot) and 8 (every GRUB command
+  # up to the unlock): a grub.cfg on the ESP runs other commands, and the
+  # TPM then keeps the key. GRUB loops and tests run in the normal parser
+  # only, hence a file run with configfile.
+  cat > memdisk/boot.cfg <<'CFG'
+for key in $cmdpath/tpm/*.key; do
+  if regexp --set=1:uuid '/([0-9a-f-]+)\.key$' "$key"; then
+    for font in (memdisk)/fonts/*.pf2; do loadfont "$font"; done
+    tpm2_key_protector_init -s 0x81000001 -p 4,7,8 -b sha256 -k "$key"
+    cryptomount -u "$uuid" -P tpm2
+    for dir in /@/boot/grub /boot/grub; do
+      if [ -f (crypto0)$dir/grub.cfg ]; then
+        set root=crypto0
+        set prefix=($root)$dir
+        configfile $prefix/grub.cfg
+      fi
+    done
+  fi
+done
+set prefix=$cmdpath
+configfile $prefix/grub.cfg
+CFG
+  bsdtar --format=ustar -cf memdisk.tar -C memdisk fonts boot.cfg
+  printf '%s\n' 'configfile (memdisk)/boot.cfg' > early.cfg
   grub-mkimage -O x86_64-efi -p /EFI/big-secureboot --sbat sbat.csv \
     -m memdisk.tar -c early.cfg -o grubx64.efi "${_grub_modules[@]}"
 
@@ -206,7 +234,7 @@ package_big-secureboot() {
   )
   install=big-secureboot.install
   optdepends=(
-    'tpm2-tools: to read the TPM event log of the measured boot'
+    'tpm2-tools: to read the TPM event log of the measured boot, and to unlock the disk with the TPM'
   )
   local shim="usr/lib/efi/shim/${_shimver}/EFI/fedora"
   install -Dm644 -t "$pkgdir/usr/share/big-secureboot" \
@@ -216,6 +244,7 @@ package_big-secureboot() {
     -out "$pkgdir/usr/share/big-secureboot/big-secureboot.der"
   install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" zz-big-secureboot.hook zz-big-secureboot-record.hook
   install -Dm644 big-secureboot-status.service "$pkgdir/usr/lib/systemd/system/big-secureboot-status.service"
+  install -Dm644 big-secureboot-tpm.service "$pkgdir/usr/lib/systemd/system/big-secureboot-tpm.service"
   install -Dm755 big-secureboot "$pkgdir/usr/bin/big-secureboot"
   install -Dm644 90-big-secureboot.cfg "$pkgdir/etc/default/grub.d/90-big-secureboot.cfg"
   install -Dm644 90-big-secureboot.conf "$pkgdir/usr/lib/sysctl.d/90-big-secureboot.conf"

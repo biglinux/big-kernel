@@ -118,7 +118,7 @@ class TestPackage(unittest.TestCase):
     def test_the_grub_has_no_serial_command(self):
         modules = re.search(r"^_grub_modules=\((.*?)\)", self.text, re.M | re.S).group(1).split()
         self.assertNotIn("serial", modules, "CVE-2026-97876 went through the serial command")
-        for needed in ("btrfs", "luks2", "argon2", "tpm", "gfxmenu", "png"):
+        for needed in ("btrfs", "luks2", "argon2", "tpm", "tpm2_key_protector", "tss2", "gfxmenu", "png"):
             self.assertIn(needed, modules)
 
     def test_what_easy_anti_cheat_checks_besides_secure_boot(self):

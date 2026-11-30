@@ -1,3 +1,4 @@
 {
-  "big-secureboot-status.service": 2.0
+  "big-secureboot-status.service": 2.0,
+  "big-secureboot-tpm.service": 1.5
 }

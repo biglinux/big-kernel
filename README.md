@@ -447,9 +447,12 @@ The package brings:
 - A GRUB signed with the BigLinux key, with every module built in.
 - The certificate, which the user enrolls as a MOK.
 - `big-secureboot-status.service`, which records the state at each boot for
-  the driver manager. It runs sandboxed as root; `systemd-exposure.json` pins
-  its `systemd-analyze security` score, and a change that raises it needs a
-  new review.
+  the driver manager.
+- `big-secureboot-tpm.service`, enabled by `big-secureboot tpm enable`, which
+  seals the disk key to the TPM again after the boot chain changes.
+- Both units run sandboxed as root; `systemd-exposure.json` pins their
+  `systemd-analyze security` scores, and a change that raises one needs a new
+  review.
 - What Easy Anti-Cheat Linux v2 checks besides Secure Boot: kexec off
   (`/usr/lib/sysctl.d/90-big-secureboot.conf`) and the Intel IOMMU on
   (`intel_iommu=on`, through `/etc/default/grub.d/90-big-secureboot.cfg`).
