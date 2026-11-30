@@ -120,11 +120,15 @@ place() {
 
 distributor() { (. /etc/default/grub >/dev/null 2>&1; printf %s "${GRUB_DISTRIBUTOR%% *}"); }
 
-# Our chain at the fallback path: the GRUB beside it carries the BigLinux
-# signature. The shim alone tells nothing: ours changes with the package, and
-# another system may boot through the same Fedora shim.
+# Our chain at the fallback path: a shim, with the GRUB beside it carrying the
+# BigLinux signature. Neither alone tells: our shim changes with the package,
+# another system may boot through the same Fedora shim, and Windows puts its
+# own loader at BOOTX64.EFI beside whatever GRUB is there.
 fallback_holds_our_chain() {
-  [[ -f $1/$FALLBACK_DIR/grubx64.efi ]] && signed_by_ca "$1/$FALLBACK_DIR/grubx64.efi"
+  local dir=$1/$FALLBACK_DIR
+  [[ -f $dir/BOOTX64.EFI && -f $dir/grubx64.efi ]] &&
+    LC_ALL=C grep -aqF ',UEFI shim,shim,' "$dir/BOOTX64.EFI" &&
+    signed_by_ca "$dir/grubx64.efi"
 }
 
 # The fallback path is ours to fill when it is empty, holds our chain, or
