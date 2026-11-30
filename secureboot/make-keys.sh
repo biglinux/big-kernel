@@ -55,7 +55,7 @@ signing)
 		'extendedKeyUsage=codeSigning' \
 		'subjectKeyIdentifier=hash' 'authorityKeyIdentifier=keyid' >"$extensions"
 	printf -v year '%(%Y)T' -1
-	openssl req -new -newkey rsa:4096 -nodes -sha256 -subj "/CN=$name Signing $year" \
+	openssl req -new -newkey rsa:4096 -noenc -sha256 -subj "/CN=$name Signing $year" \
 		-keyout "$key" -out "$dir/signing.csr"
 	# Five years, renewed with a new signing key well before it ends.
 	openssl x509 -req -in "$dir/signing.csr" -CA "$ca_crt" -CAkey "$ca_key" -CAcreateserial \
