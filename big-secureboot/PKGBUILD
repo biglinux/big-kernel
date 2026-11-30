@@ -96,7 +96,8 @@ sha256sums=('04b7132d6316bff71427120b6aba85eb4490b2621ccb2f2559bd321ccb25f028'
 # Under Secure Boot GRUB loads nothing from disk, so all it may need is built
 # in: the file systems and partition tables of an install (btrfs, ext4, xfs,
 # LUKS 1 and 2 with argon2, LVM, RAID), those of USB drives and Windows
-# (exFAT, NTFS: Ventoy, a live ISO kept on one), the theme and its images, the TPM
+# (exFAT, NTFS: Ventoy, a live ISO kept on one; NTFS only with Secure Boot
+# off, since GRUB does not register it under lockdown), the theme and its images, the TPM
 # measurements of the measured boot, and what the menu scripts use.
 # No "serial": CVE-2026-97876 went through it, and no machine needs it.
 _grub_modules=(
