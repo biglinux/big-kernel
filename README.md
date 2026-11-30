@@ -446,6 +446,10 @@ The package brings:
 - Fedora's shim, signed by Microsoft with both the 2011 and the 2023 CA.
 - A GRUB signed with the BigLinux key, with every module built in.
 - The certificate, which the user enrolls as a MOK.
+- `big-secureboot-status.service`, which records the state at each boot for
+  the driver manager. It runs sandboxed as root; `systemd-exposure.json` pins
+  its `systemd-analyze security` score, and a change that raises it needs a
+  new review.
 - What Easy Anti-Cheat Linux v2 checks besides Secure Boot: kexec off
   (`/usr/lib/sysctl.d/90-big-secureboot.conf`) and the Intel IOMMU on
   (`intel_iommu=on`, through `/etc/default/grub.d/90-big-secureboot.cfg`).

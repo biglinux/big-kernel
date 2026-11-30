@@ -8,11 +8,12 @@
 # big-secureboot.install. It brings:
 #   - shim, Fedora's build, signed by Microsoft (both the 2011 and the 2023
 #     UEFI CAs), so it boots wherever Secure Boot is on, old and new machines;
-#   - a GRUB signed with the BigLinux key, with every module it needs
-#     built in: under Secure Boot GRUB loads no module from disk;
-#   - the BigLinux certificate, which the user enrolls as a MOK, and
-#     with it shim trusts that GRUB and linux-big, signed with the same key
-#     (../secureboot/sign.sh);
+#   - a GRUB with every module it needs built in (under Secure Boot GRUB
+#     loads no module from disk), signed after the build by the CI
+#     (build-package, secureboot-sign.sh) with the BigLinux signing key;
+#   - the BigLinux Secure Boot CA, which the user enrolls as a MOK: shim then
+#     trusts what any signing key the CA certified signs, the GRUB and
+#     linux-big included (../secureboot/README.md);
 #   - big-secureboot, which installs all that in its own ESP directory and
 #     boot entry;
 #   - what Easy Anti-Cheat checks besides Secure Boot: kexec off
@@ -37,13 +38,11 @@
 # sbat.csv that still says 3, so the image gets its own, and grub>=2.16 is
 # required to build it.
 #
-# The CI signs with the key it gives this repository's builds only; without
-# it the build stops, since an unsigned GRUB is of no use here.
+# The GRUB images leave this build unsigned: the CI signs them afterwards and
+# never publishes them unsigned.
 #
 # Do not reference the pkgname or url variables anywhere in this file, not
 # even in a comment: a testing build in the CI expands them textually.
-
-source ../secureboot/sign.sh
 
 _shimver=16.1-7
 
@@ -70,7 +69,6 @@ makedepends=(
   'grub-theme-biglinux'
   'grub-theme-community'
   'libarchive'
-  'sbsigntools'
   # The live menu's theme fonts (see build); grub-mkfont needs freetype2
   'freetype2'
   'terminus-font'
@@ -82,9 +80,13 @@ source=(
   90-big-secureboot.cfg
   90-big-secureboot.conf
   sbat.csv.in
+  zz-big-secureboot.hook
+  big-secureboot-status.service
 )
 noextract=("shim-x64-${_shimver}.x86_64.rpm")
 sha256sums=('04b7132d6316bff71427120b6aba85eb4490b2621ccb2f2559bd321ccb25f028'
+            'SKIP'
+            'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
@@ -103,7 +105,7 @@ _grub_modules=(
   search search_label search_fs_uuid search_fs_file
   gzio xzio lzopio zstd
   cryptodisk luks luks2 lvm mdraid1x mdraid09 argon2 pbkdf2 password_pbkdf2
-  gcry_rijndael gcry_sha256 gcry_sha512
+  gcry_rijndael gcry_serpent gcry_twofish gcry_sha1 gcry_sha256 gcry_sha512
   font gfxterm gfxterm_background gfxmenu all_video efi_gop video_bochs video_cirrus
   png jpeg tga
   tpm bli efifwsetup
@@ -129,10 +131,6 @@ prepare() {
 }
 
 build() {
-  if ! _sb_enabled; then
-    error "big-secureboot needs the Secure Boot key (BIGCOMMUNITY_SB_KEY): its GRUB must be signed"
-    return 1
-  fi
   # 2:2.16-4: upstream 2.16, and the package version for our own line.
   local grubver upstream
   grubver=$(LC_ALL=C pacman -Q grub | awk '{ print $2 }')
@@ -154,7 +152,6 @@ build() {
   printf '%s\n' 'set prefix=$cmdpath' > early.cfg
   grub-mkimage -O x86_64-efi -p /EFI/big-secureboot --sbat sbat.csv \
     -m memdisk.tar -c early.cfg -o grubx64.efi "${_grub_modules[@]}"
-  _sb_sign_kernel grubx64.efi
 
   # The live GRUB. Its theme (biglinux-live, in iso-profiles) names Terminus
   # 14 and 16 and DejaVu Sans 10; these files carry exactly those names.
@@ -177,7 +174,6 @@ configfile /boot/grub/grub.cfg
 CFG
   grub-mkimage -O x86_64-efi -p /EFI/BOOT --sbat sbat.csv \
     -m live-memdisk.tar -c live-early.cfg -o grubx64-live.efi "${_grub_live_modules[@]}"
-  _sb_sign_kernel grubx64-live.efi
 }
 
 package_big-secureboot() {
@@ -187,6 +183,8 @@ package_big-secureboot() {
     'grub>=2:2.16'
     'mokutil'
     'openssl'
+    # sbverify: enable checks a kernel signed for Secure Boot is installed.
+    'sbsigntools'
   )
   install=big-secureboot.install
   optdepends=(
@@ -195,16 +193,11 @@ package_big-secureboot() {
   local shim="usr/lib/efi/shim/${_shimver}/EFI/fedora"
   install -Dm644 -t "$pkgdir/usr/share/big-secureboot" \
     "$shim/shimx64.efi" "$shim/mmx64.efi" grubx64.efi sbat.csv
-  install -Dm644 "$_sb_cert" "$pkgdir/usr/share/big-secureboot/big-secureboot.crt"
-  openssl x509 -in "$_sb_cert" -outform DER -out "$pkgdir/usr/share/big-secureboot/big-secureboot.der"
-  # The keys of earlier releases, so the upgrade swaps them for this one on
-  # the machines that enrolled them (see big-secureboot, swap_keys).
-  local old
-  install -dm755 "$pkgdir/usr/share/big-secureboot/retired"
-  for old in "$startdir"/retired/*.crt; do
-    openssl x509 -in "$old" -outform DER \
-      -out "$pkgdir/usr/share/big-secureboot/retired/$(basename "$old" .crt).der"
-  done
+  # What users enroll: the CA, in the DER form mokutil and MokManager read.
+  openssl x509 -in "$startdir/../secureboot/biglinux-secureboot-ca.crt" -outform DER \
+    -out "$pkgdir/usr/share/big-secureboot/big-secureboot.der"
+  install -Dm644 zz-big-secureboot.hook "$pkgdir/usr/share/libalpm/hooks/zz-big-secureboot.hook"
+  install -Dm644 big-secureboot-status.service "$pkgdir/usr/lib/systemd/system/big-secureboot-status.service"
   install -Dm755 big-secureboot "$pkgdir/usr/bin/big-secureboot"
   install -Dm644 90-big-secureboot.cfg "$pkgdir/etc/default/grub.d/90-big-secureboot.cfg"
   install -Dm644 90-big-secureboot.conf "$pkgdir/usr/lib/sysctl.d/90-big-secureboot.conf"
@@ -217,5 +210,6 @@ package_big-secureboot-live() {
   install -Dm644 "$shim/shimx64.efi" "$dir/BOOTX64.EFI"
   install -Dm644 "$shim/mmx64.efi" "$dir/mmx64.efi"
   install -Dm644 grubx64-live.efi "$dir/grubx64.efi"
-  openssl x509 -in "$_sb_cert" -outform DER -out "$dir/big-secureboot.der"
+  openssl x509 -in "$startdir/../secureboot/biglinux-secureboot-ca.crt" -outform DER \
+    -out "$dir/big-secureboot.der"
 }

@@ -3,12 +3,16 @@
 # container, a boot without UEFI) and says how to enable it later.
 
 post_install() {
+  # Enabling works offline too, in the chroot of an installation; the status
+  # it records at each boot is what biglinux-driver-manager shows.
+  systemctl enable big-secureboot-status.service >/dev/null 2>&1 || true
   /usr/bin/big-secureboot enable --auto || true
 }
 
 # New loaders reach the ESP, when enabled; the menu follows the new
 # /etc/default/grub.d/90-big-secureboot.cfg.
 post_upgrade() {
+  systemctl enable big-secureboot-status.service >/dev/null 2>&1 || true
   /usr/bin/big-secureboot refresh || true
   /usr/bin/update-grub >/dev/null 2>&1 || true
 }
@@ -16,6 +20,7 @@ post_upgrade() {
 # Before the files go: the loaders and the boot entry leave the ESP.
 pre_remove() {
   /usr/bin/big-secureboot disable || true
+  systemctl disable big-secureboot-status.service >/dev/null 2>&1 || true
 }
 
 # After: the menu loses the options of 90-big-secureboot.cfg, now gone.
