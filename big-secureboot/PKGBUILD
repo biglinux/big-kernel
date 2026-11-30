@@ -158,12 +158,11 @@ build() {
   install -Dm644 -t live-memdisk/fonts /usr/share/grub/unicode.pf2 \
     /usr/share/grub/ter-u14n.pf2 /usr/share/grub/ter-u16n.pf2
   grub-mkfont -s 10 -o live-memdisk/fonts/dejavu_10.pf2 /usr/share/fonts/TTF/DejaVuSans.ttf
-  bsdtar --format=ustar -cf live-memdisk.tar -C live-memdisk fonts
   # The firmware starts it from the ISO's EFI partition, which holds no menu:
   # the ISO's own file system is the one with /boot/grub/kernels.cfg. The
   # prefix stays in the memdisk, so "loadfont unicode" finds the font there
   # and no module is ever read from the ISO, Secure Boot or not.
-  cat > live-early.cfg <<'CFG'
+  cat > live-memdisk/boot.cfg <<'CFG'
 for font in (memdisk)/fonts/*.pf2; do loadfont "$font"; done
 if [ ! -f /boot/grub/kernels.cfg ]; then
   search --no-floppy --set=root --file /boot/grub/kernels.cfg
@@ -171,6 +170,10 @@ fi
 set prefix=(memdisk)
 configfile /boot/grub/grub.cfg
 CFG
+  bsdtar --format=ustar -cf live-memdisk.tar -C live-memdisk fonts boot.cfg
+  # GRUB reads the built-in config with its rescue parser, which knows no
+  # "for" or "if": that config only hands over to boot.cfg.
+  printf '%s\n' 'configfile (memdisk)/boot.cfg' > live-early.cfg
   grub-mkimage -O x86_64-efi -p /EFI/BOOT --sbat sbat.csv \
     -m live-memdisk.tar -c live-early.cfg -o grubx64-live.efi "${_grub_live_modules[@]}"
 }
