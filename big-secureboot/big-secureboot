@@ -273,8 +273,6 @@ nvram_free() {  # bytes, or nothing when the kernel does not report it
   echo $((size * avail))
 }
 
-# The installed kernels, each followed by whether shim would start it: signed
-# by a key the CA certified.
 # Whether an EFI image carries a signature from a key the CA certified.
 # A file sbverify cannot check is not an unsigned one: that stops the run.
 signed_by_ca() {
@@ -287,6 +285,8 @@ signed_by_ca() {
   return "$status"
 }
 
+# The installed kernels, each followed by whether shim would start it: signed
+# by a key the CA certified.
 kernel_signatures() {
   local kernel
   for kernel in /usr/lib/modules/*/vmlinuz; do

@@ -38,6 +38,8 @@ pkgrel: the kernel takes the signing certificate in, big-secureboot takes the
 CA in. The watcher does not rebuild a version already published, and pacman
 does not replace an installed package with the same version.
 
+Publish big-secureboot before the kernels: a kernel signed with the new key
+starts on a machine set up with an earlier key only once the CA is enrolled.
 A machine set up with an earlier key gets the CA requested by that update
 (`big-secureboot refresh`): at its next boot shim shows the blue screen once
 more, and the new GRUB and kernels start once the CA is confirmed there.
@@ -56,6 +58,7 @@ certificate in the `secureboot` environment, and rebuild the kernels and every
 module package together, each with a new pkgrel: a kernel trusts the modules
 signed with the key whose certificate it carries.
 
-A leaked signing key stays trusted by shim until its certificate is revoked;
+A leaked signing key stays trusted by shim until its certificate is revoked
+(`mokutil --mokx --import`, confirmed on the blue screen of every machine);
 only a new CA, enrolled again by everyone, removes it for good. Keep the CA's
 key where no CI and no network reaches it.

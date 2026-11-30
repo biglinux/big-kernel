@@ -97,8 +97,9 @@ sha256sums=('04b7132d6316bff71427120b6aba85eb4490b2621ccb2f2559bd321ccb25f028'
 # in: the file systems and partition tables of an install (btrfs, ext4, xfs,
 # LUKS 1 and 2 with argon2, LVM, RAID), those of USB drives and Windows
 # (exFAT, NTFS: Ventoy, a live ISO kept on one; NTFS only with Secure Boot
-# off, since GRUB does not register it under lockdown), the theme and its images, the TPM
-# measurements of the measured boot, and what the menu scripts use.
+# off, since GRUB does not register it under lockdown), the theme and its
+# images, the TPM measurements of the measured boot, and what the menu
+# scripts use.
 # No "serial": CVE-2026-97876 went through it, and no machine needs it.
 _grub_modules=(
   normal configfile linux boot chain echo test true regexp sleep reboot halt
@@ -124,7 +125,7 @@ _grub_live_modules=("${_grub_modules[@]}" datehook eval keylayouts terminal)
 # fonts go there: unicode.pf2, which "loadfont unicode" in the menu's header
 # finds in (memdisk)/fonts first, and the BigLinux and BigCommunity themes'
 # own, whatever they are in the theme packages built against, which the
-# ESP's grub.cfg loads before the menu (see write_stub in big-secureboot).
+# ESP's grub.cfg loads before the menu (see stub in big-secureboot).
 # A theme whose font is not there falls back to unicode.
 _grub_themes=(biglinux community)
 

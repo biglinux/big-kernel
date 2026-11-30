@@ -455,7 +455,9 @@ The package brings:
   (`intel_iommu=on`, through `/etc/default/grub.d/90-big-secureboot.cfg`).
 
 It installs in its own ESP directory, `\EFI\big-secureboot`, with its own
-firmware boot entry, which the grub package's hooks never touch. Its GRUB
+firmware boot entry, which the grub package's hooks never touch. They do
+copy their unsigned GRUB over the fallback path, `\EFI\BOOT\BOOTX64.EFI`,
+so a pacman hook of its own puts shim back there after them. Its GRUB
 reads the usual `/boot/grub/grub.cfg`, so the menu and its theme stay as they
 are. The key goes into shim's own list (MokList). The firmware keys (PK,
 KEK, db, dbx) are not touched, Microsoft's included, which the firmware of
