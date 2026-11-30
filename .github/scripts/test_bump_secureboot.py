@@ -101,3 +101,15 @@ class Bump(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Rewrite(unittest.TestCase):
+    def test_a_version_that_is_not_one_is_refused(self):
+        text = "_built_with=(\n  'grub=2:2.16-4'\n)\npkgrel=1\n"
+        for version in ("2.16-4'\n  'evil=1", "2.16-4\nrm -rf", "$(id)-1", "2.16"):
+            with self.subTest(version=version), self.assertRaises(SystemExit):
+                bump.rewrite(text, {"grub": version})
+
+    def test_a_real_version_is_written(self):
+        text = "_built_with=(\n  'grub=2:2.16-4'\n)\npkgrel=1\n"
+        self.assertIn("'grub=2:2.16-5'", bump.rewrite(text, {"grub": "2:2.16-5"}))
