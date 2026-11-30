@@ -99,7 +99,6 @@ class Bump(unittest.TestCase):
                          [("testing", "stable", watch.SECUREBOOT, result["to"])])
 
 
-
 class Rewrite(unittest.TestCase):
     def test_a_version_that_is_not_one_is_refused(self):
         text = "_built_with=(\n  'grub=2:2.16-4'\n)\npkgrel=1\n"
