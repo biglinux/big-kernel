@@ -1,0 +1,55 @@
+# BigLinux Secure Boot keys
+
+Two keys sign what shim and the kernel check:
+
+| Key | Where it lives | What it does |
+|---|---|---|
+| **CA** (`biglinux-secureboot-ca`) | offline, with the maintainers | Users enroll its certificate as a MOK, once. It signs certificates only. |
+| **Signing key** (`biglinux-secureboot-signing`) | the CI, secret `SECUREBOOT_SIGNING_KEY` | Signs the kernel image, the out-of-tree modules and the GRUB of big-secureboot, after the build. |
+
+shim trusts what the signing key signs because the CA issued its certificate;
+the kernel trusts the modules because every linux-big has the signing
+certificate built in (`CONFIG_SYSTEM_TRUSTED_KEYS`). A new signing key reaches
+every machine with the next packages: no one enrolls anything again.
+
+## Create the keys (once)
+
+On a machine you trust, offline if you can:
+
+```bash
+secureboot/make-keys.sh ca ~/biglinux-sb          # the CA; keep its .key offline, backed up twice
+secureboot/make-keys.sh signing ~/biglinux-sb     # the signing key the CA certifies
+cp ~/biglinux-sb/biglinux-secureboot-ca.crt ~/biglinux-sb/biglinux-secureboot-signing.crt secureboot/
+```
+
+`make-keys.sh ca` asks for a passphrase and encrypts the CA's key with it;
+`make-keys.sh signing` asks for it again to certify the signing key. Keep the
+passphrase apart from the key's backups.
+
+Commit the two `.crt` files. Then, in biglinux/build-package, create the
+environment `secureboot` (limited to the branches that publish) with the secret
+`SECUREBOOT_SIGNING_KEY` (the content of `biglinux-secureboot-signing.key`) and
+the variables `SECUREBOOT_SIGNING_CERT` and `SECUREBOOT_CA_CERT` (the two
+certificates). Delete the signing key's file from that machine afterwards; the
+CA's `.key` never goes to the CI or to a repository.
+
+Rebuild linux-big, its module packages and big-secureboot: the kernel takes
+the signing certificate in, big-secureboot takes the CA in.
+
+## Replace the signing key
+
+Before it expires (five years), or at once if it leaked:
+
+```bash
+mv ~/biglinux-sb/biglinux-secureboot-signing.key ~/biglinux-sb/old-signing.key
+secureboot/make-keys.sh signing ~/biglinux-sb
+```
+
+Commit the new `biglinux-secureboot-signing.crt`, put the new key and
+certificate in the `secureboot` environment, and rebuild the kernels and every
+module package together: a kernel trusts the modules signed with the key whose
+certificate it carries.
+
+A leaked signing key stays trusted by shim until its certificate is revoked;
+only a new CA, enrolled again by everyone, removes it for good. Keep the CA's
+key where no CI and no network reaches it.

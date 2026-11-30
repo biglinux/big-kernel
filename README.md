@@ -419,16 +419,16 @@ needed; an explicit `LLVM=` on the command line still overrides it.
 
 ## Secure Boot and anti-cheat
 
-The kernel image and every module package are signed with the BigLinux
-Secure Boot key (`secureboot/sign.sh`; the certificate, "BigLinux Secure Boot
-2026", is `secureboot/biglinux-secureboot-2026.crt`). It replaced the
-"BigCommunity Secure Boot 2026" key on 2026-11-19; `big-secureboot` 1.2.0
-swaps the enrolled MOK on the machines that had the old one.
-The CI provides the key to this repository's builds only
-(biglinux/build-package, `scripts/secureboot-key.sh`). A build without the key, a local one for
-example, signs nothing. With Secure Boot off the signature is ignored and
-nothing changes. `.github/scripts/test_secureboot.py` fails if a series or a
-module package stops signing.
+The kernel image, every module package and the GRUB of `big-secureboot` are
+signed after the build, by the CI, with a signing key the BigLinux Secure Boot
+CA certifies; users enroll the CA, once. Every linux-big has the signing
+certificate built in, so the module packages load under lockdown whichever
+Secure Boot chain started it. No PKGBUILD holds or uses the key: biglinux/build-package
+signs the packages in a job of its own (`scripts/secureboot-sign.sh` there).
+`secureboot/README.md` has the keys and how to create and replace them. A
+local build is unsigned; with Secure Boot off the signature is ignored and
+nothing changes. `.github/scripts/test_secureboot.py` fails if a PKGBUILD
+signs again or a kernel stops trusting the signing key.
 
 Secure Boot itself is optional, through the `big-secureboot` package, which
 nothing depends on. Installing it enables it: biglinux-driver-manager

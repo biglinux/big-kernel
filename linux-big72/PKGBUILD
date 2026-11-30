@@ -53,11 +53,6 @@ makedepends=(
   zlib
   zstd
 )
-# Secure Boot: the CI signs the kernel image (see ../secureboot/sign.sh).
-source ../secureboot/sign.sh
-if [[ -n ${BIGCOMMUNITY_SB_KEY:-} ]]; then
-  makedepends+=(sbsigntools)
-fi
 # Gate, CI only: check() builds the NVIDIA open driver against this kernel,
 # so a kernel that would leave NVIDIA users without their driver is never
 # published. Not for a local build, where it would install the NVIDIA driver
@@ -127,12 +122,12 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
         # BigLinux: lock down in Secure Boot mode, as Fedora, Ubuntu and
-        # Debian do (../secureboot/sign.sh, big-secureboot)
+        # Debian do (big-secureboot)
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
 )
 sha256sums=('f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3'
             '2d89124e7adfe0e806bd4ae2c67da530ec4e7b45f466ccae77464dbcc878c7ac'
-            'b078a5b73726b2640838dce90391f0f1932cfe6a7b19c7a433baaff50b0332e9'
+            '4d5669f39834506e9e9ff5254e55109dcd5e64e0575bea7e62fb8f7b6ff6b92e'
             'e5e98d62b63704cecdf32dbe6a9bafea6e70b23fa8e01fe96ca220ac6036392e'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
@@ -212,6 +207,7 @@ _required_options=(
   CONFIG_DEBUG_INFO_BTF=y
   CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y
   CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT=y
+  CONFIG_SYSTEM_TRUSTED_KEYS='"certs/biglinux-secureboot-signing.pem"'
 )
 
 prepare() {
@@ -235,6 +231,11 @@ prepare() {
 
   echo "Setting config..."
   cp ../config .config
+  # The certificate of the key the CI signs the out-of-tree modules with
+  # (build-package, secureboot-sign.sh): built in, it lets the kernel load
+  # them under lockdown on any Secure Boot chain, shim's or one of the
+  # user's own keys.
+  cp "$startdir/../secureboot/biglinux-secureboot-signing.crt" certs/biglinux-secureboot-signing.pem
   # The config is kept fully resolved. A generic x86-64 target is required:
   # the package runs on every user's CPU, not on the one that built it.
   scripts/config -d X86_NATIVE_CPU
@@ -320,7 +321,6 @@ _package() {
   # systemd expects to find the kernel here to allow hibernation
   # https://github.com/systemd/systemd/commit/edda44605f06a41fb86b7ab8128dcf99161d2344
   install -Dm644 "$(make -s image_name)" "$modulesdir/vmlinuz"
-  _sb_sign_kernel "$modulesdir/vmlinuz"
 
   # Used by mkinitcpio to name the kernel: /boot/vmlinuz-linux-big72.
   # No kernelbase file on purpose -- Manjaro's hook would then name it
