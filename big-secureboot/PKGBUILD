@@ -21,6 +21,12 @@
 #     locks down when booted with Secure Boot. The boot entries stay the
 #     usual ones.
 #
+# big-secureboot-live, built here too, is the same chain for the live ISO:
+# shim as \EFI\BOOT\BOOTX64.EFI, MokManager, a GRUB of its own signed with
+# the same key, and the certificate for MokManager's "Enroll key from disk".
+# Only the ISO build installs it, to copy those files into the image; neither
+# the live system nor an installed one has it.
+#
 # The GRUB image is built from the grub package of the build, so when Manjaro
 # publishes a new grub this package needs a new build to follow it: the
 # kernel watcher raises pkgrel then (_built_with below), and the module
@@ -51,30 +57,24 @@ _built_with=(
   'grub-theme-community=1:26.10.31-1730'
 )
 
-pkgname=big-secureboot
+pkgbase=big-secureboot
+pkgname=(big-secureboot big-secureboot-live)
 pkgver=1.2.1
 pkgrel=1
 pkgdesc="Secure Boot for BigLinux, set up as Easy Anti-Cheat requires: shim, a signed GRUB and the BigLinux key"
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=('GPL-3.0-or-later' 'BSD-2-Clause')
-depends=(
-  'bash'
-  'efibootmgr'
-  'grub>=2:2.16'
-  'mokutil'
-  'openssl'
-)
 makedepends=(
   'grub>=2:2.16'
   'grub-theme-biglinux'
   'grub-theme-community'
   'libarchive'
   'sbsigntools'
-)
-install=big-secureboot.install
-optdepends=(
-  'tpm2-tools: to read the TPM event log of the measured boot'
+  # The live menu's theme fonts (see build); grub-mkfont needs freetype2
+  'freetype2'
+  'terminus-font'
+  'ttf-dejavu'
 )
 source=(
   "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/Packages/s/shim-x64-${_shimver}.x86_64.rpm"
@@ -109,6 +109,10 @@ _grub_modules=(
   tpm bli efifwsetup
   memdisk tar
 )
+
+# The live menu (iso-profiles, /boot/grub/grub.cfg of the ISO) also uses
+# these: eval, terminal_output, keylayouts and datehook.
+_grub_live_modules=("${_grub_modules[@]}" datehook eval keylayouts terminal)
 
 # Fonts too: shim's verifier refuses every font read from disk, so with none
 # GRUB draws only its built-in ASCII and an accent comes out as a box. Files
@@ -151,9 +155,43 @@ build() {
   grub-mkimage -O x86_64-efi -p /EFI/big-secureboot --sbat sbat.csv \
     -m memdisk.tar -c early.cfg -o grubx64.efi "${_grub_modules[@]}"
   _sb_sign_kernel grubx64.efi
+
+  # The live GRUB. Its theme (biglinux-live, in iso-profiles) names Terminus
+  # 14 and 16 and DejaVu Sans 10; these files carry exactly those names.
+  rm -rf live-memdisk
+  install -Dm644 -t live-memdisk/fonts /usr/share/grub/unicode.pf2 \
+    /usr/share/grub/ter-u14n.pf2 /usr/share/grub/ter-u16n.pf2
+  grub-mkfont -s 10 -o live-memdisk/fonts/dejavu_10.pf2 /usr/share/fonts/TTF/DejaVuSans.ttf
+  bsdtar --format=ustar -cf live-memdisk.tar -C live-memdisk fonts
+  # The firmware starts it from the ISO's EFI partition, which holds no menu:
+  # the ISO's own file system is the one with /boot/grub/kernels.cfg. The
+  # prefix stays in the memdisk, so "loadfont unicode" finds the font there
+  # and no module is ever read from the ISO, Secure Boot or not.
+  cat > live-early.cfg <<'CFG'
+for font in (memdisk)/fonts/*.pf2; do loadfont "$font"; done
+if [ ! -f /boot/grub/kernels.cfg ]; then
+  search --no-floppy --set=root --file /boot/grub/kernels.cfg
+fi
+set prefix=(memdisk)
+configfile /boot/grub/grub.cfg
+CFG
+  grub-mkimage -O x86_64-efi -p /EFI/BOOT --sbat sbat.csv \
+    -m live-memdisk.tar -c live-early.cfg -o grubx64-live.efi "${_grub_live_modules[@]}"
+  _sb_sign_kernel grubx64-live.efi
 }
 
-package() {
+package_big-secureboot() {
+  depends=(
+    'bash'
+    'efibootmgr'
+    'grub>=2:2.16'
+    'mokutil'
+    'openssl'
+  )
+  install=big-secureboot.install
+  optdepends=(
+    'tpm2-tools: to read the TPM event log of the measured boot'
+  )
   local shim="usr/lib/efi/shim/${_shimver}/EFI/fedora"
   install -Dm644 -t "$pkgdir/usr/share/big-secureboot" \
     "$shim/shimx64.efi" "$shim/mmx64.efi" grubx64.efi sbat.csv
@@ -170,4 +208,14 @@ package() {
   install -Dm755 big-secureboot "$pkgdir/usr/bin/big-secureboot"
   install -Dm644 90-big-secureboot.cfg "$pkgdir/etc/default/grub.d/90-big-secureboot.cfg"
   install -Dm644 90-big-secureboot.conf "$pkgdir/usr/lib/sysctl.d/90-big-secureboot.conf"
+}
+
+# What the ISO build copies to the ISO's \EFI\BOOT, under these names.
+package_big-secureboot-live() {
+  pkgdesc="Secure Boot for the BigLinux live ISO: shim, MokManager and a GRUB signed with the BigLinux key"
+  local shim="usr/lib/efi/shim/${_shimver}/EFI/fedora" dir="$pkgdir/usr/share/big-secureboot-live"
+  install -Dm644 "$shim/shimx64.efi" "$dir/BOOTX64.EFI"
+  install -Dm644 "$shim/mmx64.efi" "$dir/mmx64.efi"
+  install -Dm644 grubx64-live.efi "$dir/grubx64.efi"
+  openssl x509 -in "$_sb_cert" -outform DER -out "$dir/big-secureboot.der"
 }
