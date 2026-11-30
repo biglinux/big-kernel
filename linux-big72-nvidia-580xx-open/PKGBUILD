@@ -157,8 +157,6 @@ prepare() {
       error "$_testing_file is not signed by a valid Manjaro key"
       return 1
     fi
-  fi
-  if [[ $_testing != "$_stable" ]]; then
     mkdir -p testing
     bsdtar -xf "$_testing_src" -C testing usr/src
   fi
