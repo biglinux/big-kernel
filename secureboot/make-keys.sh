@@ -47,10 +47,12 @@ signing)
 	[[ -e $key ]] && { echo "make-keys.sh: $key exists; move it away to make a new one" >&2; exit 1; }
 	extensions=$(mktemp)
 	trap 'rm -f "$extensions" "$dir/signing.csr"' EXIT
-	# Code signing for shim, and the kernel's own module-signing purpose.
+	# Code signing, without the module-only purpose (1.3.6.1.4.1.2312.16.1.2):
+	# shim skips a certificate that has it when it checks MokListX, so the key
+	# could not be revoked there. The kernel checks no purpose on modules.
 	printf '%s\n' 'basicConstraints=critical,CA:FALSE' \
 		'keyUsage=critical,digitalSignature' \
-		'extendedKeyUsage=codeSigning,1.3.6.1.4.1.2312.16.1.2' \
+		'extendedKeyUsage=codeSigning' \
 		'subjectKeyIdentifier=hash' 'authorityKeyIdentifier=keyid' >"$extensions"
 	printf -v year '%(%Y)T' -1
 	openssl req -new -newkey rsa:4096 -nodes -sha256 -subj "/CN=$name Signing $year" \
