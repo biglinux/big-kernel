@@ -1,4 +1,4 @@
-# install-grub (98-install-grub), grub-btrfs-timeshift's loader hook and
+# install-grub (98-install-grub), big-grub-config's loader hook and
 # grub-theme-biglinux's encryption prompt copy an unsigned GRUB over
 # \EFI\BOOT\BOOTX64.EFI; with Secure Boot on, that fallback would no longer
 # start. This runs after them and puts shim back there, when big-secureboot
@@ -8,7 +8,7 @@ Type = Package
 Operation = Install
 Operation = Upgrade
 Target = grub
-Target = grub-btrfs-timeshift
+Target = big-grub-config
 Target = grub-theme-biglinux
 
 [Action]

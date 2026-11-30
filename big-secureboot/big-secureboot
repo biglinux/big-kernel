@@ -383,7 +383,7 @@ EOF
 
 # Puts back what install-grub undid (it copies its own GRUB over the
 # fallback): run by the pacman hook and by the snapshot restore hook of
-# grub-btrfs-timeshift, never at boot, where / may be a snapshot.
+# big-grub-config, never at boot, where / may be a snapshot.
 cmd_refresh() {
   need_root refresh
   [[ -d /sys/firmware/efi ]] && enabled || exit 0
