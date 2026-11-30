@@ -33,10 +33,11 @@
 # kernel watcher raises pkgrel then (_built_with below), and the module
 # watcher sends it to testing.
 #
-# GRUB's SBAT generation: the shim of 2026 refuses GRUB below generation 7
-# (CVE-2026-97876, which affects 2.12 to 2.15). Manjaro's grub ships an
-# sbat.csv that still says 3, so the image gets its own, and grub>=2.16 is
-# required to build it.
+# GRUB's SBAT generation is the one the grub package records for its
+# upstream version (/usr/lib/grub/x86_64-efi/sbat.csv), never a higher one:
+# that would keep this image booting after a revocation meant for it.
+# Manjaro's /usr/share/grub/sbat.csv still says 3. grub>=2.16 is required:
+# CVE-2026-97876 affects 2.12 to 2.15.
 #
 # The GRUB images leave this build unsigned: the CI signs them afterwards and
 # never publishes them unsigned.
@@ -131,12 +132,9 @@ prepare() {
 }
 
 build() {
-  # 2:2.16-4: upstream 2.16, and the package version for our own line.
-  local grubver upstream
+  local grubver
   grubver=$(LC_ALL=C pacman -Q grub | awk '{ print $2 }')
-  upstream=${grubver#*:}
-  upstream=${upstream%%-*}
-  sed -e "s|@UPSTREAM@|$upstream|" -e "s|@VERSION@|$grubver|" sbat.csv.in > sbat.csv
+  { cat /usr/lib/grub/x86_64-efi/sbat.csv; sed "s|@VERSION@|$grubver|" sbat.csv.in; } > sbat.csv
 
   local theme fonts=(/usr/share/grub/unicode.pf2)
   for theme in "${_grub_themes[@]}"; do
