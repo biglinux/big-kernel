@@ -120,13 +120,20 @@ place() {
 
 distributor() { (. /etc/default/grub >/dev/null 2>&1; printf %s "${GRUB_DISTRIBUTOR%% *}"); }
 
-# The fallback path is ours to fill when it is empty, holds our shim, or holds
-# the copy of the distribution's GRUB install-grub puts there. Anything else
-# belongs to another system on a shared ESP and is left alone.
+# Our chain at the fallback path: the GRUB beside it carries the BigLinux
+# signature. The shim alone tells nothing: ours changes with the package, and
+# another system may boot through the same Fedora shim.
+fallback_holds_our_chain() {
+  [[ -f $1/$FALLBACK_DIR/grubx64.efi ]] && signed_by_ca "$1/$FALLBACK_DIR/grubx64.efi"
+}
+
+# The fallback path is ours to fill when it is empty, holds our chain, or
+# holds the copy of the distribution's GRUB install-grub puts there. Anything
+# else belongs to another system on a shared ESP and is left alone.
 fallback_is_ours() {
   local esp=$1 fallback=$1/$FALLBACK_DIR/BOOTX64.EFI id
   [[ -e $fallback ]] || return 0
-  cmp -s "$fallback" "$SHARE/shimx64.efi" && return 0
+  fallback_holds_our_chain "$esp" && return 0
   id=$(distributor)
   [[ -n $id && -f $esp/EFI/$id/grubx64.efi ]] && cmp -s "$fallback" "$esp/EFI/$id/grubx64.efi"
 }
@@ -407,7 +414,7 @@ cmd_disable() {
     for n in $(boot_entries); do efibootmgr -q -b "$n" -B || true; done
     # The fallback goes back to the distribution's GRUB, which starts with
     # Secure Boot off.
-    if cmp -s "$esp/$FALLBACK_DIR/BOOTX64.EFI" "$SHARE/shimx64.efi"; then
+    if fallback_holds_our_chain "$esp"; then
       id=$(distributor)
       if [[ -n $id && -f $esp/EFI/$id/grubx64.efi ]]; then
         place "$esp/EFI/$id/grubx64.efi" "$esp/$FALLBACK_DIR/BOOTX64.EFI"
