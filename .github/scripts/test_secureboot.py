@@ -135,3 +135,51 @@ class TestPackage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStub(unittest.TestCase):
+    """The grub.cfg big-secureboot writes next to its GRUB, run against a
+    grub-probe that answers as it does on BigLinux's encrypted install."""
+
+    SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
+
+    def stub(self, abstraction):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as bin_dir:
+            # grub-probe's own output on that install: one module a line.
+            answers = {
+                "fs_uuid": "ec356ae3-76aa-4bc9-a698-2e97cad8fdf7",
+                "abstraction": abstraction,
+                "cryptodisk_uuid": "a4f4eb65-a78a-4988-9660-3fec037d8d1a",
+            }
+            cases = "".join(
+                f'  --target={target}) printf "%b\\n" {answer!r} ;;\n'
+                for target, answer in answers.items()
+            )
+            with open(os.path.join(bin_dir, "grub-probe"), "w") as f:
+                f.write(f'#!/bin/sh\ncase "$1" in\n{cases}esac\n')
+            with open(os.path.join(bin_dir, "grub-mkrelpath"), "w") as f:
+                f.write("#!/bin/sh\necho /@/boot/grub\n")
+            for name in ("grub-probe", "grub-mkrelpath"):
+                os.chmod(os.path.join(bin_dir, name), 0o755)
+            program = (
+                'die() { echo "$*" >&2; exit 1; }\n'
+                f"eval \"$(sed -n '/^stub() {{/,/^}}/p' {self.SCRIPT})\"\n"
+                "stub\n"
+            )
+            return subprocess.run(
+                ["bash", "-c", program],
+                env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+
+    def test_encrypted_boot_is_unlocked_first(self):
+        stub = self.stub("cryptodisk\nluks2\ngcry_rijndael\ngcry_sha256")
+        unlock = stub.index("cryptomount -u a4f4eb65-a78a-4988-9660-3fec037d8d1a")
+        self.assertLess(unlock, stub.index("search --no-floppy --fs-uuid"))
+
+    def test_plain_boot_unlocks_nothing(self):
+        self.assertNotIn("cryptomount", self.stub(""))
