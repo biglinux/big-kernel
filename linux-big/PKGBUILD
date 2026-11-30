@@ -28,9 +28,9 @@
 # Do not reference the pkgname or url variables anywhere in this file: a
 # testing build in the CI expands them textually.
 
-# The series linux-big follows, current first. 7.3 stays out while it is in
-# testing: who wants it there installs linux-big73 by name.
-_series=(72)
+# The series linux-big follows, current first. 7.2 stays next to 7.3 so
+# machines keep the series that was working until 7.3 has proven itself.
+_series=(73 72)
 # The kernel modules every series is built with: one directory per series,
 # linux-big<NN>-<module>.
 _modules=(
@@ -53,8 +53,8 @@ _modules=(
 pkgbase=linux-big
 # The current series. The epoch puts these above every linux-big* package
 # from before the split (linux-big 7.2.15-1, linux-big-nvidia 615.71.09-...).
-pkgver=7.2
-pkgrel=2
+pkgver=7.3
+pkgrel=1
 epoch=1
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
