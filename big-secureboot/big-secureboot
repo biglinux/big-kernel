@@ -81,13 +81,15 @@ enabled() { local esp; esp=$(find_esp 2>/dev/null) && [[ -f $esp/$ESP_DIR/shimx6
 # as grub-install does. Each probe is checked: a stub without the file
 # system's UUID would leave GRUB at its prompt.
 stub() {
-  local uuid relpath abstraction id crypto=
+  local uuid relpath abstraction ids id crypto=
   uuid=$(grub-probe --target=fs_uuid /boot/grub) || die "grub-probe cannot find the file system of /boot/grub"
   relpath=$(grub-mkrelpath /boot/grub) || die "grub-mkrelpath failed for /boot/grub"
   [[ -n $uuid && -n $relpath ]] || die "grub-probe gave no UUID or path for /boot/grub"
-  abstraction=$(grub-probe --target=abstraction /boot/grub 2>/dev/null) || abstraction=
+  abstraction=$(grub-probe --target=abstraction /boot/grub) || die "grub-probe cannot tell how /boot/grub is stored"
   if [[ " $abstraction " == *" cryptodisk "* ]]; then
-    for id in $(grub-probe --target=cryptodisk_uuid /boot/grub); do
+    ids=$(grub-probe --target=cryptodisk_uuid /boot/grub) || die "grub-probe cannot find the encrypted disk of /boot/grub"
+    [[ -n $ids ]] || die "grub-probe gave no UUID for the encrypted disk of /boot/grub"
+    for id in $ids; do
       crypto+="cryptomount -u $id"$'\n'
     done
   fi
