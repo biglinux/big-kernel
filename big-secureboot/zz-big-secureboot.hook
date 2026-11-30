@@ -2,8 +2,7 @@
 # grub-theme-biglinux's encryption prompt copy an unsigned GRUB over
 # \EFI\BOOT\BOOTX64.EFI; with Secure Boot on, that fallback would no longer
 # start. This runs after them and puts shim back there, when big-secureboot
-# is enabled. It also runs when a kernel comes or goes, so the recorded
-# state says whether a signed one is still installed.
+# is enabled.
 [Trigger]
 Type = Package
 Operation = Install
@@ -11,13 +10,6 @@ Operation = Upgrade
 Target = grub
 Target = grub-btrfs-timeshift
 Target = grub-theme-biglinux
-
-[Trigger]
-Type = Path
-Operation = Install
-Operation = Upgrade
-Operation = Remove
-Target = usr/lib/modules/*/vmlinuz
 
 [Action]
 Description = Keeping the Secure Boot loaders in place...
