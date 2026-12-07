@@ -129,7 +129,7 @@ place() {
   mv -f "$dest.new" "$dest"
 }
 
-distributor() { (. /etc/default/grub >/dev/null 2>&1; d=${GRUB_DISTRIBUTOR:-}; printf %s "${d%% *}"); }
+distributor() { (set +eu; . /etc/default/grub >/dev/null 2>&1; d=${GRUB_DISTRIBUTOR:-}; printf %s "${d%% *}"); }
 
 # Our chain at the fallback path: a shim, with the GRUB beside it carrying the
 # BigLinux signature. Neither alone tells: our shim changes with the package,
@@ -203,7 +203,8 @@ install_loaders() {
 # disk or another ESP, keeps its own.
 boot_entries() {
   local src partuuid id
-  src=$(findmnt -no SOURCE "$(find_esp)")
+  # -t vfat: an automounted ESP also lists its autofs mount.
+  src=$(findmnt -fno SOURCE -t vfat "$(find_esp)")
   partuuid=$(lsblk -no PARTUUID "$src" | tr 'A-F' 'a-f')
   [[ -n $partuuid ]] || return 0
   # GPT names the partition by its GUID. MBR names it by the disk signature
@@ -226,7 +227,7 @@ ensure_boot_entry() {
   mapfile -t entries < <(boot_entries)
   if (( ${#entries[@]} == 0 )); then
     esp=$(find_esp)
-    src=$(findmnt -no SOURCE "$esp")
+    src=$(findmnt -fno SOURCE -t vfat "$esp")
     disk=/dev/$(lsblk -no PKNAME "$src")
     part=$(<"/sys/class/block/${src##*/}/partition")
     # --create puts the new entry first in BootOrder.
@@ -490,7 +491,7 @@ cmd_disable() {
 # check-anticheat makes them. --json gives the same facts to programs.
 cmd_status() {
   local uefi=no secure_boot=no trusts loaders=unknown entry=unknown fallback=unknown key=missing others
-  local signed=no lockdown iommu=off kexec=no tpm=no linux_big=no tainted=no bpf=no esp
+  local signed=no lockdown iommu=off kexec=no tpm=no linux_big=no tainted=no taint bpf=no esp
   [[ -d /sys/firmware/efi ]] && uefi=yes
   [[ $(mokutil --sb-state 2>/dev/null) == *'SecureBoot enabled'* ]] && secure_boot=yes
   trusts=$(firmware_trusts_shim)
@@ -513,7 +514,8 @@ cmd_status() {
   [[ $(cat /proc/sys/kernel/kexec_load_disabled 2>/dev/null) == 1 ]] && kexec=yes
   [[ $(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null) == 2 ]] && tpm=yes
   [[ $(uname -r) == *-big ]] && linux_big=yes
-  (( ($(cat /proc/sys/kernel/tainted) & 8192) != 0 )) && tainted=yes
+  taint=$(cat /proc/sys/kernel/tainted 2>/dev/null) || taint=0
+  (( (taint & 8192) != 0 )) && tainted=yes
   [[ ,$(cat /sys/kernel/security/lsm 2>/dev/null), == *,bpf,* ]] && bpf=yes
   if [[ ${1:-} == --json ]]; then
     printf '{"uefi":"%s","secure_boot":"%s","firmware_trusts_shim":"%s","loaders":"%s","boot_entry":"%s","fallback":"%s","key":"%s","other_moks":%s,"signed_kernel":"%s","lockdown":"%s","iommu":"%s","kexec_disabled":"%s","tpm2":"%s","linux_big":"%s","unsigned_module_loaded":"%s","bpf_lsm":"%s"}\n' \
@@ -566,7 +568,8 @@ TPM_LOG=/sys/kernel/security/tpm0/binary_bios_measurements
 
 # The LUKS UUID GRUB unlocks for /boot, and its device.
 tpm_disk() {
-  uuid=$(grub-probe --target=cryptodisk_uuid /boot/grub 2>/dev/null | head -n1)
+  uuid=$(grub-probe --target=cryptodisk_uuid /boot/grub 2>/dev/null) || uuid=
+  uuid=${uuid%%$'\n'*}
   [[ -n $uuid ]] || die "/boot is not on an encrypted disk: there is no passphrase for the TPM to replace"
   device=$(blkid -U "$uuid") || die "no device has the LUKS UUID $uuid"
 }

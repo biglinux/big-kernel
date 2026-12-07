@@ -193,6 +193,20 @@ class TestStub(unittest.TestCase):
         self.assertNotIn("prompt.cfg", self.stub("", themed="yes"))
 
 
+class TestBootCfg(unittest.TestCase):
+    """The boot.cfg built into big-secureboot's GRUB."""
+
+    def test_open_disk_never_reaches_the_esp_config(self):
+        """Guards: security refusal: Esc from the menu of a disk the TPM opened
+        must not go on to the ESP's grub.cfg, which nothing measured."""
+        with open(os.path.join(ROOT, "big-secureboot", "PKGBUILD"), encoding="utf-8") as f:
+            text = f.read()
+        cfg = re.search(r"cat > memdisk/boot\.cfg <<'CFG'\n(.*?)\nCFG\n", text, re.S).group(1)
+        opened = re.search(r'\n(\s*)if cryptomount -u "\$uuid" -P tpm2; then\n(.*?)\n\1fi\n', cfg, re.S)
+        self.assertIsNotNone(opened, "the TPM unlock is not tested before the menu is loaded")
+        self.assertEqual(opened.group(2).rstrip().splitlines()[-1].strip(), "reboot")
+
+
 class TestTpmPredict(unittest.TestCase):
     """big-secureboot's PCR prediction from the TPM event log."""
 

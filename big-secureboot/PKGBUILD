@@ -171,21 +171,26 @@ build() {
   # reading nothing from the ESP but the sealed key. The key is sealed to
   # PCR 4 (shim and this image), 7 (Secure Boot) and 8 (every GRUB command
   # up to the unlock): a grub.cfg on the ESP runs other commands, and the
-  # TPM then keeps the key. GRUB loops and tests run in the normal parser
-  # only, hence a file run with configfile.
+  # TPM then keeps the key. Once the disk is open, leaving its menu (Esc)
+  # restarts the machine: going on to the ESP's grub.cfg, which nothing
+  # measured, would run whatever someone wrote there with the disk open.
+  # GRUB loops and tests run in the normal parser only, hence a file run
+  # with configfile.
   cat > memdisk/boot.cfg <<'CFG'
 for key in $cmdpath/tpm/*.key; do
   if regexp --set=1:uuid '/([0-9a-f-]+)\.key$' "$key"; then
     for font in (memdisk)/fonts/*.pf2; do loadfont "$font"; done
     tpm2_key_protector_init -s 0x81000001 -p 4,7,8 -b sha256 -k "$key"
-    cryptomount -u "$uuid" -P tpm2
-    for dir in /@/boot/grub /boot/grub; do
-      if [ -f (crypto0)$dir/grub.cfg ]; then
-        set root=crypto0
-        set prefix=($root)$dir
-        configfile $prefix/grub.cfg
-      fi
-    done
+    if cryptomount -u "$uuid" -P tpm2; then
+      for dir in /@/boot/grub /boot/grub; do
+        if [ -f (crypto0)$dir/grub.cfg ]; then
+          set root=crypto0
+          set prefix=($root)$dir
+          configfile $prefix/grub.cfg
+        fi
+      done
+      reboot
+    fi
   fi
 done
 set prefix=$cmdpath
