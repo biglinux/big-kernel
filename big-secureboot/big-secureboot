@@ -533,6 +533,11 @@ cmd_status() {
     check "fallback loader (\\EFI\\BOOT) is shim" "$fallback"
   fi
   check "BigLinux key enrolled" "$key" enrolled
+  # shim drops a request nobody confirmed on the blue screen; it publishes
+  # MokListRT only on a boot through it, so only then is "missing" certain.
+  if [[ $key == missing && $loaders == yes ]] && compgen -G '/sys/firmware/efi/efivars/MokListRT-*' >/dev/null; then
+    say "          not confirmed on the blue screen: sudo big-secureboot enable asks for it again"
+  fi
   check "a kernel signed for Secure Boot installed" "$signed"
   say "Easy Anti-Cheat requirements:"
   check "Secure Boot on" "$secure_boot"
