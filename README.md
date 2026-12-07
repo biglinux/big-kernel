@@ -419,16 +419,16 @@ needed; an explicit `LLVM=` on the command line still overrides it.
 
 ## Secure Boot and anti-cheat
 
-The kernel image and every module package are signed with the BigLinux
-Secure Boot key (`secureboot/sign.sh`; the certificate, "BigLinux Secure Boot
-2026", is `secureboot/biglinux-secureboot-2026.crt`). It replaced the
-"BigCommunity Secure Boot 2026" key on 2026-11-19; `big-secureboot` 1.2.0
-swaps the enrolled MOK on the machines that had the old one.
-The CI provides the key to this repository's builds only
-(biglinux/build-package, `scripts/secureboot-key.sh`). A build without the key, a local one for
-example, signs nothing. With Secure Boot off the signature is ignored and
-nothing changes. `.github/scripts/test_secureboot.py` fails if a series or a
-module package stops signing.
+The kernel image, every module package and the GRUB of `big-secureboot` are
+signed after the build, by the CI, with a signing key the BigLinux Secure Boot
+CA certifies; users enroll the CA, once. Every linux-big has the signing
+certificate built in, so the module packages load under lockdown whichever
+Secure Boot chain started it. No PKGBUILD holds or uses the key: biglinux/build-package
+signs the packages in a job of its own (`scripts/secureboot-sign.sh` there).
+`secureboot/README.md` has the keys and how to create and replace them. A
+local build is unsigned; with Secure Boot off the signature is ignored and
+nothing changes. `.github/scripts/test_secureboot.py` fails if a PKGBUILD
+signs again or a kernel stops trusting the signing key.
 
 Secure Boot itself is optional, through the `big-secureboot` package, which
 nothing depends on. Installing it enables it: biglinux-driver-manager
@@ -446,12 +446,21 @@ The package brings:
 - Fedora's shim, signed by Microsoft with both the 2011 and the 2023 CA.
 - A GRUB signed with the BigLinux key, with every module built in.
 - The certificate, which the user enrolls as a MOK.
+- `big-secureboot-status.service`, which records the state at each boot for
+  the driver manager.
+- `big-secureboot-tpm.service`, enabled by `big-secureboot tpm enable`, which
+  seals the disk key to the TPM again after the boot chain changes.
+- Both units run sandboxed as root; `systemd-exposure.json` pins their
+  `systemd-analyze security` scores, and a change that raises one needs a new
+  review.
 - What Easy Anti-Cheat Linux v2 checks besides Secure Boot: kexec off
   (`/usr/lib/sysctl.d/90-big-secureboot.conf`) and the Intel IOMMU on
   (`intel_iommu=on`, through `/etc/default/grub.d/90-big-secureboot.cfg`).
 
 It installs in its own ESP directory, `\EFI\big-secureboot`, with its own
-firmware boot entry, which the grub package's hooks never touch. Its GRUB
+firmware boot entry, which the grub package's hooks never touch. They do
+copy their unsigned GRUB over the fallback path, `\EFI\BOOT\BOOTX64.EFI`,
+so a pacman hook of its own puts shim back there after them. Its GRUB
 reads the usual `/boot/grub/grub.cfg`, so the menu and its theme stay as they
 are. The key goes into shim's own list (MokList). The firmware keys (PK,
 KEK, db, dbx) are not touched, Microsoft's included, which the firmware of

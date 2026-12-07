@@ -1,38 +1,43 @@
 #!/bin/bash
-# big-secureboot: Secure Boot for BigLinux, with the BigLinux key.
+# big-secureboot: Secure Boot for BigLinux, with the BigLinux CA.
 #
-#   big-secureboot enable [--password PW]      install it and schedule the key
-#                                              (the package install runs it)
-#   big-secureboot status                      what is in place, and the
-#                                              Easy Anti-Cheat checks
-#   big-secureboot disable [--remove-key]      take it out of the boot
-#                                              (--remove-key: the MOK too)
-#   big-secureboot refresh                     copy the loaders to the ESP
-#                                              again (the package upgrade)
+#   big-secureboot enable                 install it and schedule the CA
+#                                         (the package install runs it)
+#   big-secureboot status [--json]        what is in place, and the
+#                                         Easy Anti-Cheat checks
+#   big-secureboot disable [--remove-key] take it out of the boot
+#                                         (--remove-key: schedule the MOK's
+#                                         removal first; run disable again
+#                                         once it is confirmed)
+#   big-secureboot refresh                put the loaders in place again
+#                                         (package upgrades and grub updates)
+#   big-secureboot record                 write the status where users read
+#                                         it (at boot, and after each change)
+#   big-secureboot tpm enable|disable     unlock the encrypted disk with the
+#                                         TPM instead of the passphrase
+#   big-secureboot tpm reseal             seal the TPM key again after an
+#                                         update (at boot)
 #
 # The boot chain is Fedora's shim (signed by Microsoft) -> a GRUB signed with
-# the BigLinux key -> linux-big, also signed with it. They live in their
-# own ESP directory, \EFI\big-secureboot, with their own firmware boot entry:
-# the grub package's hooks reinstall \EFI\<distributor>\grubx64.efi on every
-# update and would overwrite anything kept there. That GRUB reads the usual
-# /boot/grub/grub.cfg, so the menu stays the one update-grub writes.
+# the BigLinux signing key -> linux-big, signed with it too. The signing key
+# is certified by the BigLinux Secure Boot CA, which is what the user enrolls:
+# shim follows the signature's certificate up to it, so a new signing key
+# needs no new enrollment. The loaders live in their own ESP directory,
+# \EFI\big-secureboot, with their own firmware boot entry: the grub package's
+# hooks reinstall \EFI\<distributor>\grubx64.efi on every update and would
+# overwrite anything kept there. A copy goes to the fallback path,
+# \EFI\BOOT\BOOTX64.EFI, which firmware starts once it loses its boot
+# entries (a CMOS reset, a firmware update): with Secure Boot on, the
+# distribution's unsigned GRUB there would not start. That GRUB reads the
+# usual /boot/grub/grub.cfg, so the menu stays the one update-grub writes.
 #
-# The key is enrolled as a MOK: "enable" schedules it (mokutil --import), and
+# The CA is enrolled as a MOK: "enable" schedules it (mokutil --import), and
 # on the next boot shim shows a blue screen (MokManager) where the user
-# confirms it with the password given here. That screen is the one manual
-# step, and it is deliberate: only someone at the machine can add a key.
-#
-# The key changed once, on 2026-11-19: "BigCommunity Secure Boot 2026" gave
-# way to "BigLinux Secure Boot 2026", and everything since is signed with the
-# new one. The old certificates stay in /usr/share/big-secureboot/retired.
-# On a machine that has one of them enrolled, "refresh" (the package
-# upgrade) schedules the new key and the removal of the old: both are
-# confirmed on the same blue screen at the next boot, which shim shows before
-# the GRUB the old key no longer verifies.
-#
-# The key goes into shim's own list (MokList), not into the firmware's
-# keys: PK, KEK, db and dbx stay as the manufacturer left them, Microsoft's
-# included, which the firmware of GPUs and other devices (option ROMs) needs.
+# confirms it with the password "big". That screen is the one manual step,
+# and it is deliberate: only someone at the machine can add a key. The key
+# goes into shim's own list (MokList), not into the firmware's keys: PK, KEK,
+# db and dbx stay as the manufacturer left them, Microsoft's included, which
+# the firmware of GPUs and other devices (option ROMs) needs.
 #
 # Easy Anti-Cheat also wants the kernel locked down, kexec off and the IOMMU
 # on. linux-big locks itself down when booted with Secure Boot
@@ -45,14 +50,17 @@ set -euo pipefail
 
 SHARE=/usr/share/big-secureboot
 ESP_DIR=EFI/big-secureboot
+FALLBACK_DIR=EFI/BOOT
 LABEL="BigLinux Secure Boot"
-# The entry's name up to 1.1.3. Still recognised, so "enable" replaces it
-# instead of adding a second entry, and "disable" and "status" find it.
-OLD_LABEL="BigCommunity Secure Boot"
 LOADER='\EFI\big-secureboot\shimx64.efi'
 CERT=$SHARE/big-secureboot.der
-RETIRED=$SHARE/retired
-DEFAULT_PASSWORD=big
+PASSWORD=big
+# "status --json" as root last saw it, for programs that run as a user: the
+# MokList and the ESP are root's.
+RECORD=/run/big-secureboot/status.json
+# grub-theme-biglinux's themed passphrase prompt, for an encrypted /boot: its
+# files go to crypt/ beside our GRUB, which carries the prompt's font.
+CRYPT_PROMPT=/usr/lib/grub-theme-biglinux/crypt-prompt
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'big-secureboot: %s\n' "$*" >&2; exit 1; }
@@ -65,7 +73,7 @@ find_esp() {
   esp=$(bootctl --print-esp-path 2>/dev/null) || esp=
   if [[ -z $esp ]]; then
     for esp in /boot/efi /efi /boot; do
-      [[ $(findmnt -no FSTYPE "$esp" 2>/dev/null) == vfat ]] && break
+      [[ $(findmnt -fno FSTYPE "$esp" 2>/dev/null) == vfat ]] && break
       esp=
     done
   fi
@@ -73,22 +81,30 @@ find_esp() {
   printf '%s\n' "$esp"
 }
 
-enabled() { local esp; esp=$(find_esp) && [[ -f $esp/$ESP_DIR/shimx64.efi ]]; }
+enabled() { local esp; esp=$(find_esp 2>/dev/null) && [[ -f $esp/$ESP_DIR/shimx64.efi ]]; }
 
 # The GRUB config next to the loader: finds /boot/grub and hands over to the
 # grub.cfg update-grub writes. Unlocks LUKS first when /boot is encrypted,
-# as grub-install does.
-write_stub() {
-  local target=$1 uuid relpath crypto=
-  uuid=$(grub-probe --target=fs_uuid /boot/grub)
-  relpath=$(grub-mkrelpath /boot/grub)
-  if grub-probe --target=abstraction /boot/grub 2>/dev/null | grep -qw cryptodisk; then
-    local id
-    for id in $(grub-probe --target=cryptodisk_uuid /boot/grub); do
+# as grub-install does, behind the themed prompt when THEMED is yes. Each
+# probe is checked: a stub without the file system's UUID would leave GRUB at
+# its prompt.
+stub() {
+  local themed=$1 uuid relpath abstraction ids id crypto=
+  uuid=$(grub-probe --target=fs_uuid /boot/grub) || die "grub-probe cannot find the file system of /boot/grub"
+  relpath=$(grub-mkrelpath /boot/grub) || die "grub-mkrelpath failed for /boot/grub"
+  [[ -n $uuid && -n $relpath ]] || die "grub-probe gave no UUID or path for /boot/grub"
+  abstraction=$(grub-probe --target=abstraction /boot/grub) || die "grub-probe cannot tell how /boot/grub is stored"
+  # One module a line, as grub-probe prints them: cryptodisk, luks2, ...
+  if [[ $'\n'$abstraction$'\n' == *$'\n'cryptodisk$'\n'* ]]; then
+    ids=$(grub-probe --target=cryptodisk_uuid /boot/grub) || die "grub-probe cannot find the encrypted disk of /boot/grub"
+    [[ -n $ids ]] || die "grub-probe gave no UUID for the encrypted disk of /boot/grub"
+    [[ $themed == yes ]] && crypto+="set crypt_dir=\$cmdpath/crypt"$'\n'"source \$crypt_dir/prompt.cfg"$'\n'
+    for id in $ids; do
       crypto+="cryptomount -u $id"$'\n'
     done
+    [[ $themed == yes ]] && crypto+="background_image"$'\n'"clear"$'\n'
   fi
-  cat > "$target" <<EOF
+  cat <<EOF
 # Written by big-secureboot: finds /boot/grub and loads its grub.cfg.
 # Under Secure Boot GRUB reads no font from disk; the themes' fonts come in
 # its image, so the menu's theme finds them by name.
@@ -99,50 +115,166 @@ configfile \$prefix/grub.cfg
 EOF
 }
 
-install_loaders() {
-  local esp dir
-  esp=$(find_esp)
-  dir=$esp/$ESP_DIR
-  mkdir -p "$dir"
-  # shim looks for grubx64.efi and mmx64.efi next to itself.
-  install -m644 "$SHARE/shimx64.efi" "$SHARE/mmx64.efi" "$SHARE/grubx64.efi" "$dir/"
-  write_stub "$dir/grub.cfg.new" && mv "$dir/grub.cfg.new" "$dir/grub.cfg"
+# Puts FILE at DEST through a temporary name in the same directory: the ESP is
+# FAT, with no journal, so the bytes reach the disk before the name points at
+# them, and an interrupted copy leaves the previous file working. A DEST that
+# already holds FILE is not written.
+place() {
+  local file=$1 dest=$2 free
+  cmp -s "$file" "$dest" && return 0
+  free=$(df --output=avail -B1 "${dest%/*}" | tail -n1)
+  (( free > 2 * $(stat -c %s "$file") )) || die "the ESP has $((free / 1024)) KiB free, not enough for $dest"
+  cp -f "$file" "$dest.new" || { rm -f "$dest.new"; return 1; }
+  sync "$dest.new"
+  mv -f "$dest.new" "$dest"
 }
 
-boot_entries() { efibootmgr 2>/dev/null | sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)\*\? \($LABEL\|$OLD_LABEL\)\b.*/\1/p"; }
+distributor() { (. /etc/default/grub >/dev/null 2>&1; d=${GRUB_DISTRIBUTOR:-}; printf %s "${d%% *}"); }
 
-create_boot_entry() {
-  local esp src disk part n
+# Our chain at the fallback path: a shim, with the GRUB beside it carrying the
+# BigLinux signature. Neither alone tells: our shim changes with the package,
+# another system may boot through the same Fedora shim, and Windows puts its
+# own loader at BOOTX64.EFI beside whatever GRUB is there.
+fallback_holds_our_chain() {
+  local dir=$1/$FALLBACK_DIR
+  [[ -f $dir/BOOTX64.EFI && -f $dir/grubx64.efi ]] &&
+    LC_ALL=C grep -aqF ',UEFI shim,shim,' "$dir/BOOTX64.EFI" &&
+    signed_by_ca "$dir/grubx64.efi"
+}
+
+# The fallback path is ours to fill when it is empty, holds our chain, or
+# holds the copy of the distribution's GRUB install-grub puts there. Anything
+# else belongs to another system on a shared ESP and is left alone.
+fallback_is_ours() {
+  local esp=$1 fallback=$1/$FALLBACK_DIR/BOOTX64.EFI id
+  [[ -e $fallback ]] || return 0
+  fallback_holds_our_chain "$esp" && return 0
+  id=$(distributor)
+  [[ -n $id && -f $esp/EFI/$id/grubx64.efi ]] && cmp -s "$fallback" "$esp/EFI/$id/grubx64.efi"
+}
+
+install_loaders() {
+  local esp dir name cfg prompt='' themed=no file
   esp=$(find_esp)
-  src=$(findmnt -no SOURCE "$esp")
-  disk=/dev/$(lsblk -no PKNAME "$src")
-  part=$(<"/sys/class/block/${src##*/}/partition")
-  for n in $(boot_entries); do efibootmgr -q -b "$n" -B; done
-  # --create puts the new entry first in BootOrder.
-  efibootmgr -q --create --disk "$disk" --part "$part" --loader "$LOADER" --label "$LABEL"
+  # A GRUB shim would refuse must never replace one that boots.
+  signed_by_ca "$SHARE/grubx64.efi" ||
+    die "$SHARE/grubx64.efi is not signed by the BigLinux key; the boot loaders were left as they are"
+  if [[ -x $CRYPT_PROMPT ]]; then
+    prompt=$(mktemp -d)
+    if "$CRYPT_PROMPT" "$prompt"; then
+      themed=yes
+    else
+      say "big-secureboot: the themed passphrase prompt could not be prepared; GRUB asks in plain text."
+    fi
+  fi
+  cfg=$(mktemp)
+  stub "$themed" >"$cfg"
+  for dir in "$ESP_DIR" "$FALLBACK_DIR"; do
+    if [[ $dir == "$FALLBACK_DIR" ]] && ! fallback_is_ours "$esp"; then
+      say "big-secureboot: $esp/$FALLBACK_DIR/BOOTX64.EFI belongs to another system; the fallback is left to it."
+      continue
+    fi
+    mkdir -p "$esp/$dir"
+    # shim looks for grubx64.efi and mmx64.efi next to itself, and GRUB for
+    # grub.cfg where it was started from.
+    place "$SHARE/grubx64.efi" "$esp/$dir/grubx64.efi"
+    place "$SHARE/mmx64.efi" "$esp/$dir/mmx64.efi"
+    # The prompt's files before the grub.cfg that reads them. Its font stays
+    # out: GRUB loads none from disk under Secure Boot, and ours carries it.
+    rm -rf -- "${esp:?}/$dir/crypt"
+    if [[ $themed == yes ]] && grep -q '^cryptomount ' "$cfg"; then
+      mkdir -p "$esp/$dir/crypt/locale"
+      for file in "$prompt"/{prompt.cfg,background.png} "$prompt"/locale/*.mo; do
+        [[ -f $file ]] || continue
+        place "$file" "$esp/$dir/crypt/${file#"$prompt"/}"
+      done
+    fi
+    place "$cfg" "$esp/$dir/grub.cfg"
+    if [[ $dir == "$FALLBACK_DIR" ]]; then name=BOOTX64.EFI; else name=shimx64.efi; fi
+    place "$SHARE/shimx64.efi" "$esp/$dir/$name"
+  done
+  rm -rf -- "$cfg" ${prompt:+"$prompt"}
+  # For MokManager's "Enroll key from disk", should the MokList be lost.
+  place "$CERT" "$esp/$ESP_DIR/big-secureboot.der"
+}
+
+# The boot entries that start our loader from this ESP, found by the
+# partition and the path rather than by name: another install, on another
+# disk or another ESP, keeps its own.
+boot_entries() {
+  local src partuuid id
+  src=$(findmnt -no SOURCE "$(find_esp)")
+  partuuid=$(lsblk -no PARTUUID "$src" | tr 'A-F' 'a-f')
+  [[ -n $partuuid ]] || return 0
+  # GPT names the partition by its GUID. MBR names it by the disk signature
+  # and the partition number, which lsblk joins (0086448a-01) and efibootmgr
+  # prints apart, without leading zeros: HD(1,MBR,0x86448a,...).
+  id=$partuuid
+  if [[ $partuuid =~ ^([0-9a-f]{8})-[0-9a-f]{2}$ ]]; then
+    printf -v id 'hd(%d,mbr,0x%x,' "$(<"/sys/class/block/${src##*/}/partition")" "0x${BASH_REMATCH[1]}"
+  fi
+  # Through the environment: awk -v would read the backslashes of the path
+  # as escapes.
+  efibootmgr -v 2>/dev/null | ID=$id PATH_LOWER=${LOADER,,} awk '
+    { line = tolower($0) }
+    index(line, ENVIRON["ID"]) && index(line, ENVIRON["PATH_LOWER"]) &&
+      /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ { print substr($0, 5, 4) }'
+}
+
+ensure_boot_entry() {
+  local esp src disk part entries keep n order rest
+  mapfile -t entries < <(boot_entries)
+  if (( ${#entries[@]} == 0 )); then
+    esp=$(find_esp)
+    src=$(findmnt -no SOURCE "$esp")
+    disk=/dev/$(lsblk -no PKNAME "$src")
+    part=$(<"/sys/class/block/${src##*/}/partition")
+    # --create puts the new entry first in BootOrder.
+    efibootmgr -q --create --disk "$disk" --part "$part" --loader "$LOADER" --label "$LABEL" ||
+      die "efibootmgr could not create the boot entry"
+    mapfile -t entries < <(boot_entries)
+    (( ${#entries[@]} )) || die "the new boot entry is not in the firmware's list"
+  fi
+  keep=${entries[0]}
+  for n in "${entries[@]:1}"; do efibootmgr -q -b "$n" -B || true; done
+  order=$(efibootmgr | sed -n 's/^BootOrder: //p')
+  if [[ $order != "$keep"* ]]; then
+    rest=,$order,
+    rest=${rest//,$keep,/,}
+    rest=${rest#,}
+    rest=${rest%,}
+    efibootmgr -q -o "$keep${rest:+,$rest}" || say "Warning: could not put \"$LABEL\" first in the boot order."
+  fi
 }
 
 # By fingerprint: mokutil's own wording changes once the kernel has loaded
 # the key ("already in the built-in trusted keyring").
-fingerprint() { openssl x509 -inform DER -in "${1:-$CERT}" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f'; }
+fingerprint() { openssl x509 -inform DER -in "$CERT" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f'; }
 # Read the whole list before searching it: "mokutil | grep -q" under pipefail
 # fails once grep stops reading and mokutil, still printing the certificates
 # that follow, dies of SIGPIPE (141), so an enrolled key looked missing.
-# has_key LIST [CERT]: whether CERT (the BigLinux key) is in mokutil's LIST.
 has_key() {
-  local list
+  local list print
+  print=$(fingerprint) || return 1
+  [[ -n $print ]] || return 1
   list=$(mokutil "$1" 2>/dev/null) || true
   list=${list//:/}
-  [[ ${list,,} == *"$(fingerprint "${2:-}")"* ]]
+  [[ ${list,,} == *"$print"* ]]
 }
-# The retired keys still enrolled.
-retired_enrolled() {
-  local old
-  for old in "$RETIRED"/*.der; do
-    [[ -e $old ]] && has_key --list-enrolled "$old" && printf '%s\n' "$old"
-  done
-  return 0
+key_enrolled() { has_key --list-enrolled; }
+key_pending() { has_key --list-new; }
+# How many MOKs other than ours are enrolled: Easy Anti-Cheat knows ours only.
+# The list shim reports also holds the CA built into shim itself, Fedora's
+# for the shim this package ships, which no one enrolled.
+SHIM_VENDOR_CA=2bb010e24d94c632245889baaa9ed0f3d5ef1f68
+other_moks() {
+  local print list
+  print=$(fingerprint) || print=
+  list=$(mokutil --list-enrolled 2>/dev/null) || true
+  sed -n 's/^SHA1 Fingerprint: //p' <<<"$list" | tr -d ':' | tr 'A-F' 'a-f' |
+    grep -cvx -e "$print" -e "$SHIM_VENDOR_CA" -e '' || true
 }
+
 # Before scheduling the key: what would make the blue screen pointless.
 #  - shim is signed with Microsoft's CAs for other systems (the "3rd Party"
 #    UEFI CA, 2011 and 2023). Some machines ("Secured-core" PCs) leave both
@@ -153,69 +285,62 @@ retired_enrolled() {
 #    Firmware crash dumps (efi-pstore, dump-*) are what usually fills it.
 DB_VAR=/sys/firmware/efi/efivars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f
 NVRAM_NEEDED=8192
+# yes, no, or unknown when db cannot be read (setup mode, no keys yet).
 firmware_trusts_shim() {
-  [[ -r $DB_VAR ]] || return 0  # no db (setup mode): nothing to tell yet
-  grep -aq -e 'Microsoft Corporation UEFI CA 2011' -e 'Microsoft UEFI CA 2023' "$DB_VAR"
+  if [[ ! -r $DB_VAR ]]; then
+    echo unknown
+  elif grep -aq -e 'Microsoft Corporation UEFI CA 2011' -e 'Microsoft UEFI CA 2023' "$DB_VAR"; then
+    echo yes
+  else
+    echo no
+  fi
 }
 nvram_free() {  # bytes, or nothing when the kernel does not report it
   local size avail total
   read -r size avail total < <(stat -f -c '%S %a %b' /sys/firmware/efi/efivars 2>/dev/null) || return 0
-  (( total > 0 )) && echo $((size * avail))
+  (( total > 0 )) || return 0
+  echo $((size * avail))
 }
-key_enrolled() { has_key --list-enrolled; }
-key_pending() { has_key --list-new; }
 
-# Schedules the BigLinux key, starting the request over if one is pending:
-# mokutil skips a key already requested ("already in the enrollment request")
-# and exits 0, and the password printed after would not be the one
-# MokManager asks for (1.1.0 used another one).
+# Whether an EFI image carries a signature from a key the CA certified.
+# A file sbverify cannot check is not an unsigned one: that stops the run.
+signed_by_ca() {
+  local ca status=0
+  sbverify --help >/dev/null 2>&1 || die "sbverify does not run (sbsigntools); update the system and try again"
+  ca=$(mktemp)
+  openssl x509 -inform DER -in "$CERT" -out "$ca"
+  sbverify --cert "$ca" "$1" >/dev/null 2>&1 || status=1
+  rm -f "$ca"
+  return "$status"
+}
+
+# The installed kernels, each followed by whether shim would start it: signed
+# by a key the CA certified.
+kernel_signatures() {
+  local kernel
+  for kernel in /usr/lib/modules/*/vmlinuz; do
+    [[ -f $kernel ]] || continue
+    if signed_by_ca "$kernel"; then
+      printf '%s signed\n' "$kernel"
+    else
+      printf '%s unsigned\n' "$kernel"
+    fi
+  done
+}
+
+# Schedules the CA. A request already pending is kept: its password is the
+# same one, and revoking would drop other packages' requests with it.
 import_key() {
-  if key_pending; then
-    mokutil --revoke-import >/dev/null || die "mokutil --revoke-import failed"
-  fi
-  printf '%s\n%s\n' "$1" "$1" | mokutil --import "$CERT" >/dev/null ||
+  key_pending && return 0
+  printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | mokutil --import "$CERT" >/dev/null ||
     die "mokutil --import failed"
-}
-
-# Schedules the removal of a key, unless it already is.
-delete_key() {
-  has_key --list-delete "$1" && return 0
-  printf '%s\n%s\n' "$DEFAULT_PASSWORD" "$DEFAULT_PASSWORD" | mokutil --delete "$1" >/dev/null
-}
-
-# On a machine with a retired key: the new key in, the old one out, both on
-# the next boot's blue screen. Without the new key shim refuses the GRUB and
-# the kernels signed with it, so this runs with the package upgrade.
-swap_keys() {
-  local old retired
-  retired=$(retired_enrolled)
-  [[ -n $retired ]] || return 0
-  key_enrolled || key_pending || import_key "$DEFAULT_PASSWORD"
-  while IFS= read -r old; do
-    delete_key "$old" || say "Warning: could not schedule the removal of the old key $(basename "$old" .der)."
-  done <<< "$retired"
-  cat <<EOF
-
-The BigLinux Secure Boot key changed, and the new kernels and boot loader are
-signed with the new one. At the next boot, done only once:
-  1. Restart. A blue screen appears (MokManager).
-  2. Press a key, choose "Enroll MOK", then "Continue" and "Yes", and type
-     the password: $DEFAULT_PASSWORD
-  3. Choose "Delete MOK", then "Continue" and "Yes", and type the password
-     again: $DEFAULT_PASSWORD
-  4. Choose "Reboot".
-Skipping that screen leaves the system unable to start with Secure Boot on
-(it starts with Secure Boot off); "sudo big-secureboot refresh" schedules it
-again.
-EOF
 }
 
 cmd_enable() {
   need_root enable
-  local password=$DEFAULT_PASSWORD auto=0
+  local auto=0 free kernels
   while (( $# )); do
     case $1 in
-      --password) password=${2:?--password needs a value}; shift 2 ;;
       # From the package install: where it cannot run (a chroot or a
       # container, building an ISO or installing a system, or a machine that
       # did not boot in UEFI mode) say so and leave pacman alone.
@@ -239,11 +364,15 @@ cmd_enable() {
     fi
   fi
   need_uefi
-  firmware_trusts_shim ||
-    die "this firmware does not accept boot loaders signed by Microsoft for other systems.
-Turn on \"Allow Microsoft 3rd Party UEFI CA\" in the firmware settings, then run: sudo big-secureboot enable"
+  case $(firmware_trusts_shim) in
+    no) die "this firmware does not accept boot loaders signed by Microsoft for other systems.
+Turn on \"Allow Microsoft 3rd Party UEFI CA\" in the firmware settings, then run: sudo big-secureboot enable" ;;
+    unknown) say "Warning: the firmware's list of trusted keys cannot be read (Secure Boot setup mode?); shim may not start." ;;
+  esac
+  kernels=$(kernel_signatures)
+  [[ $kernels == *' signed'* ]] ||
+    die "no installed kernel is signed for BigLinux Secure Boot, so none would start with it on: install linux-big, then run: sudo big-secureboot enable"
   if ! key_enrolled; then
-    local free
     free=$(nvram_free)
     if [[ -n $free ]] && (( free < NVRAM_NEEDED )); then
       die "the firmware has $((free / 1024)) KiB free for its variables, not enough for the BigLinux key ($((NVRAM_NEEDED / 1024)) KiB).
@@ -251,41 +380,67 @@ Old crash dumps kept by the firmware usually fill it: ls /sys/firmware/efi/efiva
     fi
   fi
   install_loaders
-  create_boot_entry
+  ensure_boot_entry
   update-grub >/dev/null 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg >/dev/null 2>&1 ||
     say "Warning: the GRUB menu could not be updated; run update-grub."
   sysctl -q -p /usr/lib/sysctl.d/90-big-secureboot.conf || true
-  say "Boot loaders installed in $(find_esp)/$ESP_DIR, boot entry \"$LABEL\" created."
-  if [[ -n $(retired_enrolled) ]]; then
-    swap_keys
-  elif key_enrolled; then
+  say "Boot loaders installed in $(find_esp)/$ESP_DIR, boot entry \"$LABEL\" in place."
+  if [[ $kernels == *' unsigned'* ]]; then
+    say "These kernels are not signed and do not start with Secure Boot on; pick linux-big in the menu:"
+    sed -n 's/ unsigned$//p' <<<"$kernels"
+  fi
+  if key_enrolled; then
     say "The BigLinux key is already enrolled."
-  else
-    import_key "$password"
-    cat <<EOF
+    cmd_record
+    return 0
+  fi
+  import_key
+  cmd_record
+  cat <<EOF
 
 One step is left, at the next boot, done only once:
   1. Restart. A blue screen appears (MokManager).
   2. Press a key, choose "Enroll MOK", then "Continue" and "Yes".
-  3. Type the password: $password
+  3. Type the password: $PASSWORD
   4. Choose "Reboot".
-Then turn on Secure Boot in the computer's firmware settings (UEFI), if it
-is off. With Secure Boot on, the kernel locks itself down: only signed
-kernel modules load, as Easy Anti-Cheat requires.
+Only after that, turn on Secure Boot in the computer's firmware settings
+(UEFI), if it is off: "big-secureboot status" says when the key is enrolled.
+With Secure Boot on, the kernel locks itself down: only signed kernel modules
+load, as Easy Anti-Cheat requires.
 EOF
-  fi
 }
 
+# Puts back what install-grub undid (it copies its own GRUB over the
+# fallback): run by the pacman hook and by the snapshot restore hook of
+# big-grub-config, never at boot, where / may be a snapshot.
 cmd_refresh() {
   need_root refresh
   [[ -d /sys/firmware/efi ]] && enabled || exit 0
   install_loaders
-  swap_keys
+  ensure_boot_entry
+  # A machine set up with an earlier key starts the new GRUB and kernels only
+  # once the CA is enrolled: shim shows its blue screen first at the next boot.
+  # The enrolled keys can be read only after a boot through shim, which
+  # publishes MokListRT.
+  if compgen -G '/sys/firmware/efi/efivars/MokListRT-*' >/dev/null && ! key_enrolled && ! key_pending; then
+    import_key
+    say "big-secureboot: the BigLinux key was requested: confirm it on the blue screen at the next boot (password: $PASSWORD)."
+    say "If that screen is missed, shim opens it again when it cannot start GRUB: there, \"Enroll key from disk\" takes \\EFI\\big-secureboot\\big-secureboot.der."
+  fi
+  cmd_record
+}
+
+cmd_record() {
+  need_root record
+  mkdir -p "${RECORD%/*}"
+  cmd_status --json >"$RECORD.new"
+  chmod 644 "$RECORD.new"
+  mv -f "$RECORD.new" "$RECORD"
 }
 
 cmd_disable() {
   need_root disable
-  local remove_key=0 esp n
+  local remove_key=0 esp n id
   while (( $# )); do
     case $1 in
       --remove-key) remove_key=1 ;;
@@ -293,60 +448,272 @@ cmd_disable() {
     esac
     shift
   done
-  if [[ -d /sys/firmware/efi ]]; then
-    for n in $(boot_entries); do efibootmgr -q -b "$n" -B; done
-    esp=$(find_esp) && rm -rf -- "${esp:?}/$ESP_DIR"
+  # The TPM key opens the disk without the passphrase: its slot goes first.
+  [[ -f $TPM_KEY ]] && tpm_disable
+  # MokManager, which confirms the removal, starts from shim: the loaders
+  # stay until the user has been through the blue screen.
+  if (( remove_key )) && key_enrolled; then
+    if ! has_key --list-delete; then
+      printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | mokutil --delete "$CERT" >/dev/null ||
+        die "mokutil --delete failed"
+    fi
+    say "Key removal scheduled: confirm it on the blue screen at the next boot (password: $PASSWORD),"
+    say "then run \"sudo big-secureboot disable\" to take the loaders out."
+    cmd_record
+    return 0
+  fi
+  if [[ -d /sys/firmware/efi ]] && esp=$(find_esp); then
+    for n in $(boot_entries); do efibootmgr -q -b "$n" -B || true; done
+    # The fallback goes back to the distribution's GRUB, which starts with
+    # Secure Boot off.
+    if fallback_holds_our_chain "$esp"; then
+      id=$(distributor)
+      if [[ -n $id && -f $esp/EFI/$id/grubx64.efi ]]; then
+        place "$esp/EFI/$id/grubx64.efi" "$esp/$FALLBACK_DIR/BOOTX64.EFI"
+      else
+        rm -f "$esp/$FALLBACK_DIR/BOOTX64.EFI"
+      fi
+      rm -f "$esp/$FALLBACK_DIR"/{grubx64.efi,mmx64.efi,grub.cfg}
+      rm -rf -- "${esp:?}/$FALLBACK_DIR/crypt"
+    fi
+    rm -rf -- "${esp:?}/$ESP_DIR"
   fi
   say "BigLinux Secure Boot taken out of the boot."
-  if mokutil --sb-state 2>/dev/null | grep -q 'SecureBoot enabled'; then
+  rm -f "$RECORD"
+  if [[ $(mokutil --sb-state 2>/dev/null) == *'SecureBoot enabled'* ]]; then
     say "Warning: Secure Boot is on. Turn it off in the firmware settings before restarting,"
     say "or the system may not start."
   fi
-  if (( remove_key )); then
-    local old scheduled=0
-    if key_enrolled; then delete_key "$CERT" && scheduled=1; fi
-    while IFS= read -r old; do
-      [[ -n $old ]] && delete_key "$old" && scheduled=1
-    done <<< "$(retired_enrolled)"
-    if (( scheduled )); then
-      say "Key removal scheduled: confirm it on the blue screen at the next boot (password: $DEFAULT_PASSWORD)."
-    fi
-  fi
 }
 
-# The checks of Easy Anti-Cheat Linux v2, as Bazzite's check-anticheat does.
+# What is in place, and the checks of Easy Anti-Cheat Linux v2 as Bazzite's
+# check-anticheat makes them. --json gives the same facts to programs.
 cmd_status() {
-  local pass=0 fail=0
-  check() { if eval "$2"; then say "  [ok]    $1"; pass=$((pass + 1)); else say "  [no]    $1"; fail=$((fail + 1)); fi; }
-  say "Installation:"
-  check "firmware accepts shim (Microsoft 3rd Party UEFI CA in db)" firmware_trusts_shim
-  # The ESP is readable by root alone: as a user, say so instead of "no".
-  if (( EUID == 0 )); then
-    check "boot loaders in the ESP and boot entry" "enabled && [[ -n \$(boot_entries) ]]"
-  else
-    say "  [?]     boot loaders in the ESP and boot entry (run it with sudo to check)"
+  local uefi=no secure_boot=no trusts loaders=unknown entry=unknown fallback=unknown key=missing others
+  local signed=no lockdown iommu=off kexec=no tpm=no linux_big=no tainted=no bpf=no esp
+  [[ -d /sys/firmware/efi ]] && uefi=yes
+  [[ $(mokutil --sb-state 2>/dev/null) == *'SecureBoot enabled'* ]] && secure_boot=yes
+  trusts=$(firmware_trusts_shim)
+  # The ESP is readable by root alone.
+  if (( EUID == 0 )) && esp=$(find_esp 2>/dev/null); then
+    loaders=no entry=no fallback=no
+    [[ -f $esp/$ESP_DIR/shimx64.efi && -f $esp/$ESP_DIR/grubx64.efi ]] && loaders=yes
+    [[ -n $(boot_entries) ]] && entry=yes
+    cmp -s "$esp/$FALLBACK_DIR/BOOTX64.EFI" "$SHARE/shimx64.efi" && fallback=yes
   fi
-  if key_enrolled; then check "BigLinux key enrolled" true
-  elif key_pending; then check "BigLinux key enrolled (pending: confirm it on the blue screen when restarting)" false
-  else check "BigLinux key enrolled" false; fi
-  # Easy Anti-Cheat wants every enrolled MOK to be one it knows.
-  check "no old BigCommunity key enrolled (sudo big-secureboot refresh removes it)" "[[ -z \$(retired_enrolled) ]]"
+  if key_enrolled; then key=enrolled; elif key_pending; then key=pending; fi
+  others=$(other_moks)
+  [[ $(kernel_signatures) == *' signed'* ]] && signed=yes
+  lockdown=$(sed -n 's/.*\[\([a-z]*\)\].*/\1/p' /sys/kernel/security/lockdown 2>/dev/null) || true
+  # Device DMA goes through the IOMMU unless its groups are in passthrough.
+  if compgen -G '/sys/kernel/iommu_groups/*/type' >/dev/null; then
+    iommu=translated
+    if [[ $(cat /sys/kernel/iommu_groups/*/type 2>/dev/null) == *identity* ]]; then iommu=passthrough; fi
+  fi
+  [[ $(cat /proc/sys/kernel/kexec_load_disabled 2>/dev/null) == 1 ]] && kexec=yes
+  [[ $(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null) == 2 ]] && tpm=yes
+  [[ $(uname -r) == *-big ]] && linux_big=yes
+  (( ($(cat /proc/sys/kernel/tainted) & 8192) != 0 )) && tainted=yes
+  [[ ,$(cat /sys/kernel/security/lsm 2>/dev/null), == *,bpf,* ]] && bpf=yes
+  if [[ ${1:-} == --json ]]; then
+    printf '{"uefi":"%s","secure_boot":"%s","firmware_trusts_shim":"%s","loaders":"%s","boot_entry":"%s","fallback":"%s","key":"%s","other_moks":%s,"signed_kernel":"%s","lockdown":"%s","iommu":"%s","kexec_disabled":"%s","tpm2":"%s","linux_big":"%s","unsigned_module_loaded":"%s","bpf_lsm":"%s"}\n' \
+      "$uefi" "$secure_boot" "$trusts" "$loaders" "$entry" "$fallback" "$key" "${others:-0}" "$signed" \
+      "${lockdown:-none}" "$iommu" "$kexec" "$tpm" "$linux_big" "$tainted" "$bpf"
+    return 0
+  fi
+  local pass=0 fail=0
+  check() { if [[ $2 == "${3:-yes}" ]]; then say "  [ok]    $1"; pass=$((pass + 1)); else say "  [no]    $1 ($2)"; fail=$((fail + 1)); fi; }
+  say "Installation:"
+  check "firmware accepts shim (Microsoft 3rd Party UEFI CA in db)" "$trusts"
+  if [[ $loaders == unknown ]]; then
+    say "  [?]     boot loaders, boot entry and fallback (run it with sudo to check)"
+  else
+    check "boot loaders in the ESP" "$loaders"
+    check "boot entry \"$LABEL\"" "$entry"
+    check "fallback loader (\\EFI\\BOOT) is shim" "$fallback"
+  fi
+  check "BigLinux key enrolled" "$key" enrolled
+  # shim drops a request nobody confirmed on the blue screen; it publishes
+  # MokListRT only on a boot through it, so only then is "missing" certain.
+  if [[ $key == missing && $loaders == yes ]] && compgen -G '/sys/firmware/efi/efivars/MokListRT-*' >/dev/null; then
+    say "          not confirmed on the blue screen: sudo big-secureboot enable asks for it again"
+  fi
+  check "a kernel signed for Secure Boot installed" "$signed"
   say "Easy Anti-Cheat requirements:"
-  check "Secure Boot on" "mokutil --sb-state 2>/dev/null | grep -q 'SecureBoot enabled'"
-  check "TPM 2.0" "[[ \$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null) == 2 ]]"
-  check "kernel linux-big" "[[ \$(uname -r) == *-big ]]"
-  check "no unsigned module loaded" "(( (\$(cat /proc/sys/kernel/tainted) & 8192) == 0 ))"
-  check "IOMMU on" "compgen -G '/sys/class/iommu/*' >/dev/null"
-  check "lockdown integrity" "grep -qE '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown 2>/dev/null"
-  check "kexec off" "[[ \$(cat /proc/sys/kernel/kexec_load_disabled) == 1 ]]"
-  check "BPF LSM" "[[ ,\$(cat /sys/kernel/security/lsm 2>/dev/null), == *,bpf,* ]]"
+  check "Secure Boot on" "$secure_boot"
+  check "no MOK besides the BigLinux key" "${others:-0}" 0
+  check "TPM 2.0" "$tpm"
+  check "kernel linux-big" "$linux_big"
+  check "no unsigned module loaded" "$tainted" no
+  check "IOMMU translating device DMA" "$iommu" translated
+  local locked=no
+  [[ $lockdown == integrity || $lockdown == confidentiality ]] && locked=yes
+  check "lockdown integrity (now: ${lockdown:-none})" "$locked"
+  check "kexec off" "$kexec"
+  check "BPF LSM" "$bpf"
   (( fail == 0 ))
+}
+
+# Unlocking the encrypted /boot with the TPM. The key is a random one in its
+# own LUKS slot, kept here for resealing and sealed for GRUB on the ESP; the
+# signed image's boot.cfg uses it (PKGBUILD). The TPM releases it only to
+# the measurements of this boot chain up to the unlock, which the event log
+# of a boot through it tells.
+TPM_KEY=/etc/big-secureboot/tpm.key
+TPM_PCRS=/etc/big-secureboot/tpm.pcrs
+TPM_SRK=0x81000001
+TPM_LOG=/sys/kernel/security/tpm0/binary_bios_measurements
+
+# The LUKS UUID GRUB unlocks for /boot, and its device.
+tpm_disk() {
+  uuid=$(grub-probe --target=cryptodisk_uuid /boot/grub 2>/dev/null | head -n1)
+  [[ -n $uuid ]] || die "/boot is not on an encrypted disk: there is no passphrase for the TPM to replace"
+  device=$(blkid -U "$uuid") || die "no device has the LUKS UUID $uuid"
+}
+
+# PCR 4, 7 and 8 in sha256 as they stood when GRUB ran the cryptomount after
+# its tpm2_key_protector_init from DIR, written to FILE as the policy reads
+# them; fails when this boot did not go that way.
+tpm_predict() {
+  local dir=$1 file=$2
+  tpm2_eventlog "$TPM_LOG" 2>/dev/null | python3 -I -c '
+import hashlib, re, sys
+pcr = {4: bytes(32), 7: bytes(32), 8: bytes(32)}
+asked = False
+for block in re.split(r"\n- EventNum:", sys.stdin.read())[1:]:
+    index = int(re.search(r"PCRIndex: (\d+)", block).group(1))
+    digest = re.search(r"AlgorithmId: sha256\s+Digest: \"([0-9a-f]+)\"", block)
+    if index not in pcr or not digest:
+        continue
+    pcr[index] = hashlib.sha256(pcr[index] + bytes.fromhex(digest.group(1))).digest()
+    command = re.search(r"String: \"grub_cmd: (.*?)(\\0)?\"", block)
+    if index == 8 and command:
+        if command.group(1).startswith("tpm2_key_protector_init ") and sys.argv[1] in command.group(1):
+            asked = True
+        elif asked and command.group(1).startswith("cryptomount "):
+            open(sys.argv[2], "wb").write(pcr[4] + pcr[7] + pcr[8])
+            sys.exit(0)
+sys.exit(1)
+' "$dir/tpm/" "$file"
+}
+
+tpm_enable() {
+  local esp answer
+  enabled || die "big-secureboot is not enabled; run big-secureboot enable first"
+  [[ $(mokutil --sb-state 2>/dev/null) == *'SecureBoot enabled'* ]] ||
+    die "Secure Boot is off: without it the TPM would release the key to any boot loader"
+  [[ -c /dev/tpmrm0 && -r $TPM_LOG ]] || die "this computer has no TPM 2.0 with an event log"
+  command -v tpm2_create >/dev/null || die "tpm2-tools is needed"
+  command -v python3 >/dev/null || die "python is needed"
+  tpm_disk
+  esp=$(find_esp)
+  cat <<'EOF'
+Unlocking the disk with the TPM
+
+- The computer starts up to the login screen without the disk password. The
+  disk stays unreadable when it is taken out of this computer; on this one,
+  the login password is what protects your files.
+- Keep the disk password. It is asked again after a firmware (BIOS/UEFI)
+  update, when the TPM is reset or cleared, after a motherboard repair, if
+  Secure Boot is turned off, and once after each boot loader update.
+- If the TPM fails and the disk password is lost, the data cannot be
+  recovered.
+- Editing a boot entry or opening GRUB's console asks the disk password;
+  starting the system and restore points do not.
+EOF
+  read -rp 'Type yes to turn it on: ' answer
+  [[ $answer == yes ]] || die "nothing was changed"
+
+  # The storage key first: a TPM that refuses it leaves no LUKS slot behind.
+  if ! tpm2_readpublic -c "$TPM_SRK" >/dev/null 2>&1; then
+    local srk_made=no
+    tpm2_createprimary -Q -C o -g sha256 -G ecc -c /run/big-secureboot-srk.ctx &&
+      tpm2_evictcontrol -Q -C o -c /run/big-secureboot-srk.ctx "$TPM_SRK" && srk_made=yes
+    rm -f /run/big-secureboot-srk.ctx
+    [[ $srk_made == yes ]] || die "the TPM refused a storage key; is its owner hierarchy password-protected? nothing was changed"
+  fi
+
+  install -d -m 700 /etc/big-secureboot
+  if [[ ! -f $TPM_KEY ]]; then
+    (umask 077; head -c 64 /dev/urandom >"$TPM_KEY")
+    # The key is random: a slow key derivation would only slow GRUB down.
+    if [[ -r /crypto_keyfile.bin ]]; then
+      cryptsetup luksAddKey --key-file /crypto_keyfile.bin --pbkdf pbkdf2 --iter-time 100 "$device" "$TPM_KEY"
+    else
+      cryptsetup luksAddKey --pbkdf pbkdf2 --iter-time 100 "$device" "$TPM_KEY"
+    fi || { rm -f "$TPM_KEY"; die "the TPM key could not be added to $device; nothing was changed"; }
+  fi
+  # Not sealed yet: the next boot takes the TPM path, asks the passphrase,
+  # and its event log gives what to seal to.
+  mkdir -p "$esp/$ESP_DIR/tpm"
+  printf 'unsealed\n' >"$esp/$ESP_DIR/tpm/$uuid.key"
+  rm -f "$TPM_PCRS"
+  systemctl enable big-secureboot-tpm.service >/dev/null 2>&1 || true
+  say "The next start asks the disk password once more; from the one after, the TPM unlocks the disk."
+}
+
+tpm_reseal() {
+  local esp file work
+  [[ -f $TPM_KEY ]] || return 0
+  # PCR 7 of a boot without Secure Boot would let any loader unseal the key.
+  if [[ $(mokutil --sb-state 2>/dev/null) != *'SecureBoot enabled'* ]]; then
+    say "big-secureboot: Secure Boot is off, so the TPM key is not sealed again."
+    return 0
+  fi
+  esp=$(find_esp)
+  for file in "$esp/$ESP_DIR"/tpm/*.key; do break; done
+  [[ -f $file ]] || return 0
+  work=$(mktemp -d)
+  # Only a boot through our own entry tells its measurements.
+  if ! tpm_predict "${ESP_DIR#EFI}" "$work/pcrs.bin"; then
+    rm -rf "$work"
+    return 0
+  fi
+  if cmp -s "$work/pcrs.bin" "$TPM_PCRS"; then
+    rm -rf "$work"
+    return 0
+  fi
+  if tpm2_createpolicy -Q --policy-pcr -l sha256:4,7,8 -f "$work/pcrs.bin" -L "$work/policy" &&
+    tpm2_create -Q -C "$TPM_SRK" -L "$work/policy" -i "$TPM_KEY" -u "$work/pub" -r "$work/priv" -a 'fixedtpm|fixedparent|noda' &&
+    cat "$work/pub" "$work/priv" >"$work/sealed" && place "$work/sealed" "$file"; then
+    cp "$work/pcrs.bin" "$TPM_PCRS"
+    say "big-secureboot: the TPM key is sealed for this boot chain."
+  else
+    say "big-secureboot: the TPM key could not be sealed; the disk password is asked at start."
+  fi
+  rm -rf "$work"
+}
+
+tpm_disable() {
+  local esp
+  if esp=$(find_esp 2>/dev/null); then
+    rm -rf -- "${esp:?}/$ESP_DIR/tpm"
+  fi
+  if [[ -f $TPM_KEY ]]; then
+    tpm_disk
+    cryptsetup luksRemoveKey "$device" "$TPM_KEY" || die "the TPM key's slot could not be removed from $device"
+  fi
+  rm -f "$TPM_KEY" "$TPM_PCRS"
+  systemctl disable big-secureboot-tpm.service >/dev/null 2>&1 || true
+  say "The disk password is asked at every start again."
+}
+
+cmd_tpm() {
+  need_root tpm
+  case ${1:-} in
+    enable) tpm_enable ;;
+    disable) tpm_disable ;;
+    reseal) tpm_reseal ;;
+    *) die "usage: big-secureboot tpm enable|disable|reseal" ;;
+  esac
 }
 
 case ${1:-} in
   enable)  shift; cmd_enable "$@" ;;
   disable) shift; cmd_disable "$@" ;;
   refresh) cmd_refresh ;;
-  status)  cmd_status ;;
-  *) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  record)  cmd_record ;;
+  status)  shift; cmd_status "$@" ;;
+  tpm)     shift; cmd_tpm "$@" ;;
+  *) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

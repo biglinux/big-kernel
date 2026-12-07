@@ -62,8 +62,18 @@ def current(packages, fetch_database):
     return found
 
 
+# A package name and a version as pacman allows them. They come from a
+# repository database and land in a PKGBUILD the CI builds and signs: anything
+# else, a quote or a line break for one, could change what that PKGBUILD runs.
+PACKAGE_NAME = re.compile(r"[a-z0-9@_+][a-z0-9@._+-]*")
+PACKAGE_VERSION = re.compile(r"(?:[0-9]+:)?[A-Za-z0-9._+~]+-[A-Za-z0-9._]+")
+
+
 def rewrite(text, versions):
     """The PKGBUILD with these versions in _built_with and pkgrel raised by one."""
+    for package, version in versions.items():
+        if not PACKAGE_NAME.fullmatch(package) or not PACKAGE_VERSION.fullmatch(version):
+            raise SystemExit(f"refusing {package!r}={version!r}: not a package name and version")
     body = "".join(f"  '{package}={version}'\n" for package, version in versions.items())
     text = BUILT_WITH.sub(lambda _m: f"_built_with=(\n{body})", text, count=1)
     pkgrel = int(PKGREL.search(text).group(1))

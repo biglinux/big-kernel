@@ -1,0 +1,42 @@
+# Seals the disk's TPM key again when this boot's measurements differ from
+# the ones it is sealed to: after a shim, GRUB or firmware update the TPM
+# keeps the key, GRUB asks the passphrase once, and this boot tells the new
+# values. Enabled by "big-secureboot tpm enable".
+[Unit]
+Description=Seal the BigLinux disk key to the TPM for this boot chain
+ConditionPathExists=/etc/big-secureboot/tpm.key
+
+[Service]
+# Nothing waits for it: Type=exec does not hold multi-user.target.
+Type=exec
+ExecStart=/usr/bin/big-secureboot tpm reseal
+# It reads the event log and talks to the TPM, and writes only the sealed
+# key on the ESP (find_esp's candidates) and the PCR record. Root owns all of
+# them, so it needs no capability.
+ProtectSystem=strict
+ReadWritePaths=/etc/big-secureboot -/boot/efi -/efi -/boot
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+DeviceAllow=/dev/tpmrm0 rw
+CapabilityBoundingSet=
+RuntimeMaxSec=1min
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

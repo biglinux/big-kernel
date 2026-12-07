@@ -1,24 +1,26 @@
-"""Every package of every series is signed for Secure Boot.
+"""Secure Boot: what the PKGBUILDs must keep for it.
 
-Booted with Secure Boot, linux-big runs locked down, where a module that is
-not signed does not load: one package that forgets to sign leaves its users
-without that driver. The signing itself is
-secureboot/sign.sh; this checks every PKGBUILD calls it, and in the right
-place, so a new series or module cannot ship without it.
+The CI signs the kernel image, the out-of-tree modules and the GRUB of
+big-secureboot after the build (build-package, secureboot-sign.sh), with a
+signing key the BigLinux CA certifies: no PKGBUILD holds or uses the key.
+Booted with Secure Boot, linux-big runs locked down, where it loads a module
+only when a key it trusts signed it; the signing key's certificate is built
+into every kernel so the out-of-tree modules load whatever chain booted it.
 
 Run from the repository root: python3 -m unittest discover -s .github/scripts
 """
 
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SOURCE = "source ../secureboot/sign.sh"
-CERT = os.path.join(ROOT, "secureboot", "biglinux-secureboot-2026.crt")
+CA = os.path.join(ROOT, "secureboot", "biglinux-secureboot-ca.crt")
+SIGNING = os.path.join(ROOT, "secureboot", "biglinux-secureboot-signing.crt")
+TRUSTED_KEYS = 'CONFIG_SYSTEM_TRUSTED_KEYS="certs/biglinux-secureboot-signing.pem"'
+# The same option as the PKGBUILDs' _required_options array writes it.
+REQUIRED = """  CONFIG_SYSTEM_TRUSTED_KEYS='"certs/biglinux-secureboot-signing.pem"'\n"""
 
 
 def pkgbuilds(pattern):
@@ -29,42 +31,25 @@ def pkgbuilds(pattern):
                 yield name, f.read()
 
 
-def function(text, name):
-    match = re.search(rf"^{re.escape(name)}\(\) {{\n(.*?)^}}", text, re.M | re.S)
-    return match.group(1) if match else ""
+class TestNoSigningInBuilds(unittest.TestCase):
+    def test_no_pkgbuild_signs_while_it_builds(self):
+        packages = list(pkgbuilds(r"linux-big.*|big-secureboot"))
+        self.assertTrue(packages)
+        for name, text in packages:
+            with self.subTest(name):
+                self.assertNotRegex(text, r"(?m)_sb_|source \.\./secureboot/sign\.sh|BIGCOMMUNITY_SB_KEY|^\s*sbsign ")
 
 
 class TestKernels(unittest.TestCase):
-    def test_the_kernel_image_is_signed_once_installed(self):
+    def test_every_kernel_trusts_the_signing_key(self):
         kernels = list(pkgbuilds(r"linux-big[0-9]+"))
         self.assertTrue(kernels)
         for name, text in kernels:
             with self.subTest(name):
-                self.assertIn(SOURCE, text)
-                body = function(text, "_package")
-                install = body.index('"$modulesdir/vmlinuz"\n')
-                self.assertTrue(body[install:].split("\n", 2)[1].strip() == '_sb_sign_kernel "$modulesdir/vmlinuz"',
-                                "_sb_sign_kernel must follow the vmlinuz install")
-
-    def test_sbsigntools_is_needed_only_with_a_key(self):
-        for name, text in pkgbuilds(r"linux-big[0-9]+"):
-            with self.subTest(name):
-                self.assertNotRegex(text, r"(?m)^\s+sbsigntools$", "sbsigntools must not be an unconditional makedepend")
-                self.assertIn("makedepends+=(sbsigntools)", text)
-
-
-class TestModules(unittest.TestCase):
-    def test_every_module_is_signed_before_it_is_compressed(self):
-        modules = list(pkgbuilds(r"linux-big[0-9]+-.+"))
-        self.assertTrue(modules)
-        for name, text in modules:
-            with self.subTest(name):
-                self.assertIn(SOURCE, text)
-                body = function(text, "package")
-                self.assertIn('_sb_sign_modules "$pkgdir" "$_kernver"', body)
-                sign = body.index("_sb_sign_modules")
-                for compress in re.finditer(r"-exec (zstd|xz|gzip)\b", body):
-                    self.assertLess(sign, compress.start(), "modules must be signed before compression")
+                self.assertIn(REQUIRED, text, "prepare() must check the option survives")
+                self.assertIn('"$startdir/../secureboot/biglinux-secureboot-signing.crt" certs/biglinux-secureboot-signing.pem', text)
+                with open(os.path.join(ROOT, name, "config"), encoding="utf-8") as f:
+                    self.assertIn(TRUSTED_KEYS + "\n", f.read())
 
 
 class TestLockdown(unittest.TestCase):
@@ -88,12 +73,10 @@ class TestLockdown(unittest.TestCase):
 
 
 class TestCertificate(unittest.TestCase):
-    def test_the_certificate_names_the_signer_sign_sh_checks(self):
-        with open(os.path.join(ROOT, "secureboot", "sign.sh"), encoding="utf-8") as f:
-            signer = re.search(r'^_sb_signer="(.*)"$', f.read(), re.M).group(1)
-        subject = subprocess.run(["openssl", "x509", "-in", CERT, "-noout", "-subject", "-nameopt", "multiline"],
-                                 capture_output=True, text=True, check=True).stdout
-        self.assertRegex(subject, rf"commonName\s+= {re.escape(signer)}\n")
+    @unittest.skipUnless(os.path.isfile(CA) and os.path.isfile(SIGNING), "secureboot/make-keys.sh has not been run yet")
+    def test_the_ca_issued_the_signing_certificate(self):
+        result = subprocess.run(["openssl", "verify", "-CAfile", CA, SIGNING], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class TestPackage(unittest.TestCase):
@@ -135,7 +118,7 @@ class TestPackage(unittest.TestCase):
     def test_the_grub_has_no_serial_command(self):
         modules = re.search(r"^_grub_modules=\((.*?)\)", self.text, re.M | re.S).group(1).split()
         self.assertNotIn("serial", modules, "CVE-2026-97876 went through the serial command")
-        for needed in ("btrfs", "luks2", "argon2", "tpm", "gfxmenu", "png"):
+        for needed in ("btrfs", "luks2", "argon2", "tpm", "tpm2_key_protector", "tss2", "gfxmenu", "png"):
             self.assertIn(needed, modules)
 
     def test_what_easy_anti_cheat_checks_besides_secure_boot(self):
@@ -149,111 +132,133 @@ class TestPackage(unittest.TestCase):
         for name in ("90-big-secureboot.cfg", "90-big-secureboot.conf"):
             self.assertIn(name, self.text)
 
-# The CLI's functions with a stand-in mokutil that keeps its lists in files:
-# what is enrolled, what an import or a delete scheduled.
-FAKE_MOKUTIL = r"""
-mok() { cat "$STATE/$1" 2>/dev/null; }
-fp() { openssl x509 -inform DER -in "$1" -noout -fingerprint -sha1 | sed 's/.*=//'; }
-mokutil() {
-  case $1 in
-    --list-enrolled) sed 's/^/SHA1 Fingerprint: /' "$STATE/enrolled" 2>/dev/null ;;
-    --list-new) sed 's/^/SHA1 Fingerprint: /' "$STATE/new" 2>/dev/null ;;
-    --list-delete) sed 's/^/SHA1 Fingerprint: /' "$STATE/delete" 2>/dev/null ;;
-    --import) cat >/dev/null; fp "$2" >> "$STATE/new" ;;
-    --delete) cat >/dev/null; fp "$2" >> "$STATE/delete" ;;
-    --revoke-import) : > "$STATE/new" ;;
-  esac
-}
+
+
+class TestStub(unittest.TestCase):
+    """The grub.cfg big-secureboot writes next to its GRUB, run against a
+    grub-probe that answers as it does on BigLinux's encrypted install."""
+
+    SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
+
+    def stub(self, abstraction, themed="no"):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as bin_dir:
+            # grub-probe's own output on that install: one module a line.
+            answers = {
+                "fs_uuid": "ec356ae3-76aa-4bc9-a698-2e97cad8fdf7",
+                "abstraction": abstraction,
+                "cryptodisk_uuid": "a4f4eb65-a78a-4988-9660-3fec037d8d1a",
+            }
+            cases = "".join(
+                f'  --target={target}) printf "%b\\n" {answer!r} ;;\n'
+                for target, answer in answers.items()
+            )
+            with open(os.path.join(bin_dir, "grub-probe"), "w") as f:
+                f.write(f'#!/bin/sh\ncase "$1" in\n{cases}esac\n')
+            with open(os.path.join(bin_dir, "grub-mkrelpath"), "w") as f:
+                f.write("#!/bin/sh\necho /@/boot/grub\n")
+            for name in ("grub-probe", "grub-mkrelpath"):
+                os.chmod(os.path.join(bin_dir, name), 0o755)
+            program = (
+                'die() { echo "$*" >&2; exit 1; }\n'
+                f"eval \"$(sed -n '/^stub() {{/,/^}}/p' {self.SCRIPT})\"\n"
+                f"stub {themed}\n"
+            )
+            return subprocess.run(
+                ["bash", "-c", program],
+                env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+
+    def test_encrypted_boot_is_unlocked_first(self):
+        stub = self.stub("cryptodisk\nluks2\ngcry_rijndael\ngcry_sha256")
+        unlock = stub.index("cryptomount -u a4f4eb65-a78a-4988-9660-3fec037d8d1a")
+        self.assertLess(unlock, stub.index("search --no-floppy --fs-uuid"))
+
+    def test_plain_boot_unlocks_nothing(self):
+        self.assertNotIn("cryptomount", self.stub(""))
+
+    def test_themed_prompt_is_drawn_around_the_unlock(self):
+        stub = self.stub("cryptodisk\nluks2", themed="yes")
+        draw = stub.index("source $crypt_dir/prompt.cfg")
+        unlock = stub.index("cryptomount -u")
+        self.assertLess(stub.index("set crypt_dir=$cmdpath/crypt"), draw)
+        self.assertLess(draw, unlock)
+        self.assertLess(unlock, stub.index("background_image"))
+
+    def test_plain_boot_draws_no_prompt(self):
+        self.assertNotIn("prompt.cfg", self.stub("", themed="yes"))
+
+
+class TestTpmPredict(unittest.TestCase):
+    """big-secureboot's PCR prediction from the TPM event log."""
+
+    SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
+
+    @classmethod
+    def setUpClass(cls):
+        with open(cls.SCRIPT, encoding="utf-8") as f:
+            text = f.read()
+        cls.program = re.search(r"python3 -I -c '\n(.*?)\n' \"\$dir/tpm/\"", text, re.S).group(1)
+
+    @staticmethod
+    def event(num, pcr, kind, digest, command=None):
+        text = f"""- EventNum: {num}
+  PCRIndex: {pcr}
+  EventType: {kind}
+  DigestCount: 1
+  Digests:
+  - AlgorithmId: sha256
+    Digest: "{digest}"
 """
+        if command:
+            text += f'  Event:\n    String: "grub_cmd: {command}\\0"\n'
+        return text
 
+    def predict(self, log):
+        import hashlib
+        import tempfile
 
-class TestKeySwap(unittest.TestCase):
-    """2026-11-19: the BigCommunity key gave way to the BigLinux key."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "pcrs.bin")
+            done = subprocess.run(
+                ["python3", "-I", "-c", self.program, "/EFI/big-secureboot/tpm/", out],
+                input="---\nevents:\n" + log, text=True, check=False, timeout=10,
+            )
+            if done.returncode:
+                return None
+            with open(out, "rb") as f:
+                return f.read()
 
-    DIR = os.path.join(ROOT, "big-secureboot")
+    def test_every_measurement_before_the_unlock(self):
+        """Firmware apps before shim count in PCR 4; kernels loaded after the unlock do not."""
+        import hashlib
 
-    def setUp(self):
-        self.work = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.work)
-        share = os.path.join(self.work, "share")
-        os.makedirs(os.path.join(share, "retired"))
-        self.cert = os.path.join(share, "big-secureboot.der")
-        der(CERT, self.cert)
-        self.retired = []
-        for name in sorted(os.listdir(os.path.join(self.DIR, "retired"))):
-            out = os.path.join(share, "retired", name.replace(".crt", ".der"))
-            der(os.path.join(self.DIR, "retired", name), out)
-            self.retired.append(out)
-        self.state = os.path.join(self.work, "state")
-        os.mkdir(self.state)
-        with open(os.path.join(self.DIR, "big-secureboot"), encoding="utf-8") as f:
-            script = f.read()
-        # Its functions only: everything before the command dispatch.
-        self.functions = os.path.join(self.work, "functions.sh")
-        with open(self.functions, "w", encoding="utf-8") as f:
-            f.write(script[: script.index("\ncase ${1:-} in")])
-            f.write(f"\nSHARE={share}; CERT=$SHARE/big-secureboot.der; RETIRED=$SHARE/retired\n")
-            f.write(FAKE_MOKUTIL)
+        def h(n):
+            return hashlib.sha256(bytes([n])).hexdigest()
 
-    def enroll(self, *certs):
-        with open(os.path.join(self.state, "enrolled"), "w", encoding="utf-8") as f:
-            for cert in certs:
-                f.write(fingerprint(cert) + "\n")
+        events = [
+            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(1)),  # a vendor boot manager
+            (7, "EV_EFI_VARIABLE_AUTHORITY", h(2)),
+            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(3)),  # shim
+            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(4)),  # GRUB
+            (8, "EV_IPL", h(5), "tpm2_key_protector_init -T (hd0,gpt1)/EFI/big-secureboot/tpm/x.key"),
+            (8, "EV_IPL", h(6), "cryptomount -u x -P tpm2"),
+            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(7)),  # the kernel, after the unlock
+        ]
+        log = "".join(self.event(i, *e) for i, e in enumerate(events))
+        pcr = {4: bytes(32), 7: bytes(32), 8: bytes(32)}
+        for index, _, digest, *_ in events[:6]:
+            pcr[index] = hashlib.sha256(pcr[index] + bytes.fromhex(digest)).digest()
+        self.assertEqual(self.predict(log), pcr[4] + pcr[7] + pcr[8])
 
-    def run_swap(self):
-        out = subprocess.run(["bash", "-c", f"source {self.functions}; swap_keys"],
-                             env=dict(os.environ, STATE=self.state), capture_output=True, text=True)
-        self.assertEqual(out.returncode, 0, out.stderr)
-        lists = {}
-        for name in ("new", "delete"):
-            try:
-                with open(os.path.join(self.state, name), encoding="utf-8") as f:
-                    lists[name] = f.read().split()
-            except FileNotFoundError:
-                lists[name] = []
-        return out.stdout, lists
-
-    def test_there_is_a_retired_key_and_it_is_not_the_current_one(self):
-        self.assertTrue(self.retired)
-        self.assertNotIn(fingerprint(self.cert), [fingerprint(old) for old in self.retired])
-
-    def test_a_machine_with_the_old_key_gets_the_new_one_and_loses_the_old(self):
-        self.enroll(self.retired[0])
-        stdout, lists = self.run_swap()
-        self.assertEqual(lists, {"new": [fingerprint(self.cert)], "delete": [fingerprint(self.retired[0])]})
-        self.assertIn("Enroll MOK", stdout)
-        self.assertIn("Delete MOK", stdout)
-        # Run again (another upgrade before the reboot): nothing doubles.
-        _stdout, again = self.run_swap()
-        self.assertEqual(again, lists)
-
-    def test_a_machine_with_the_new_key_only_is_left_alone(self):
-        self.enroll(self.cert)
-        self.assertEqual(self.run_swap(), ("", {"new": [], "delete": []}))
-
-    def test_a_machine_with_both_only_loses_the_old(self):
-        self.enroll(self.cert, self.retired[0])
-        _stdout, lists = self.run_swap()
-        self.assertEqual(lists, {"new": [], "delete": [fingerprint(self.retired[0])]})
-
-    def test_the_package_ships_the_retired_keys(self):
-        with open(os.path.join(self.DIR, "PKGBUILD"), encoding="utf-8") as f:
-            self.assertIn('"$startdir"/retired/*.crt', f.read())
-
-    def test_the_upgrade_runs_the_swap(self):
-        with open(os.path.join(self.DIR, "big-secureboot"), encoding="utf-8") as f:
-            refresh = re.search(r"^cmd_refresh\(\) \{\n(.*?)^\}", f.read(), re.M | re.S).group(1)
-        self.assertIn("swap_keys", refresh)
-
-
-def der(pem, out):
-    subprocess.run(["openssl", "x509", "-in", pem, "-outform", "DER", "-out", out], check=True)
-
-
-def fingerprint(cert):
-    out = subprocess.run(["openssl", "x509", "-inform", "DER", "-in", cert, "-noout", "-fingerprint", "-sha1"],
-                         capture_output=True, text=True, check=True).stdout
-    return out.strip().split("=", 1)[1]
+    def test_boot_without_our_unlock(self):
+        """A boot that never ran our key protector gives no prediction."""
+        log = self.event(0, 8, "EV_IPL", "00" * 32, "cryptomount -u x")
+        self.assertIsNone(self.predict(log))
 
 
 if __name__ == "__main__":
