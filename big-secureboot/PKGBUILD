@@ -59,7 +59,7 @@ _built_with=(
 
 pkgbase=big-secureboot
 pkgname=(big-secureboot big-secureboot-live)
-pkgver=1.2.1
+pkgver=1.2.2
 pkgrel=1
 pkgdesc="Secure Boot for BigLinux, set up as Easy Anti-Cheat requires: shim, a signed GRUB and the BigLinux key"
 arch=('x86_64')
