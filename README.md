@@ -51,6 +51,7 @@ gaming or not, on the hardware our users actually have.
 | **BORE CPU scheduler** | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
 | **POC idle CPU selector** | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
+| **evdev close without waiting** | [Zen kernel](https://github.com/zen-kernel/zen-kernel), by Kenny Levinsen |
 | **Intel Xe / i915 fixes** | BigLinux, sent upstream and reviewed on the kernel mailing lists |
 | **Compiler** | Clang/LLVM with ThinLTO and AutoFDO support |
 
@@ -173,6 +174,12 @@ order its PKGBUILD lists them. The tables describe the current series, 7.3.
 | `0200-sched-bore` | BORE 7.0.1 (6.8.0 on 7.2) |
 | `0201-block-adios` | ADIOS 3.3.0r2 |
 | `0202-sched-poc-selector` | POC 3.0.0 (2.6.3 on 7.2) |
+
+**Input (7.3)**
+
+| Patch | What it does |
+|---|---|
+| `0206-evdev-call-rcu-detach` | frees a closed input-device client after the RCU grace period instead of waiting for it: closing 1000 evdev handles takes 0.013 s instead of 4.1 s (Zen) |
 
 **From the Manjaro kernel** — AMD GPU race fix and brightness curve check, USB
 VHCI suspend, Realtek audio, Intel Wi-Fi, unprivileged user namespaces sysctl,
