@@ -129,7 +129,7 @@ place() {
   mv -f "$dest.new" "$dest"
 }
 
-distributor() { (. /etc/default/grub >/dev/null 2>&1; printf %s "${GRUB_DISTRIBUTOR%% *}"); }
+distributor() { (. /etc/default/grub >/dev/null 2>&1; d=${GRUB_DISTRIBUTOR:-}; printf %s "${d%% *}"); }
 
 # Our chain at the fallback path: a shim, with the GRUB beside it carrying the
 # BigLinux signature. Neither alone tells: our shim changes with the package,
@@ -185,6 +185,7 @@ install_loaders() {
     if [[ $themed == yes ]] && grep -q '^cryptomount ' "$cfg"; then
       mkdir -p "$esp/$dir/crypt/locale"
       for file in "$prompt"/{prompt.cfg,background.png} "$prompt"/locale/*.mo; do
+        [[ -f $file ]] || continue
         place "$file" "$esp/$dir/crypt/${file#"$prompt"/}"
       done
     fi
@@ -573,17 +574,12 @@ tpm_predict() {
   tpm2_eventlog "$TPM_LOG" 2>/dev/null | python3 -I -c '
 import hashlib, re, sys
 pcr = {4: bytes(32), 7: bytes(32), 8: bytes(32)}
-apps = 0
 asked = False
 for block in re.split(r"\n- EventNum:", sys.stdin.read())[1:]:
     index = int(re.search(r"PCRIndex: (\d+)", block).group(1))
     digest = re.search(r"AlgorithmId: sha256\s+Digest: \"([0-9a-f]+)\"", block)
     if index not in pcr or not digest:
         continue
-    if index == 4 and "EV_EFI_BOOT_SERVICES_APPLICATION" in block:
-        apps += 1
-        if apps > 2:  # after shim and GRUB come the kernels, past the unlock
-            continue
     pcr[index] = hashlib.sha256(pcr[index] + bytes.fromhex(digest.group(1))).digest()
     command = re.search(r"String: \"grub_cmd: (.*?)(\\0)?\"", block)
     if index == 8 and command:
@@ -623,6 +619,15 @@ EOF
   read -rp 'Type yes to turn it on: ' answer
   [[ $answer == yes ]] || die "nothing was changed"
 
+  # The storage key first: a TPM that refuses it leaves no LUKS slot behind.
+  if ! tpm2_readpublic -c "$TPM_SRK" >/dev/null 2>&1; then
+    local srk_made=no
+    tpm2_createprimary -Q -C o -g sha256 -G ecc -c /run/big-secureboot-srk.ctx &&
+      tpm2_evictcontrol -Q -C o -c /run/big-secureboot-srk.ctx "$TPM_SRK" && srk_made=yes
+    rm -f /run/big-secureboot-srk.ctx
+    [[ $srk_made == yes ]] || die "the TPM refused a storage key; is its owner hierarchy password-protected? nothing was changed"
+  fi
+
   install -d -m 700 /etc/big-secureboot
   if [[ ! -f $TPM_KEY ]]; then
     (umask 077; head -c 64 /dev/urandom >"$TPM_KEY")
@@ -633,11 +638,6 @@ EOF
       cryptsetup luksAddKey --pbkdf pbkdf2 --iter-time 100 "$device" "$TPM_KEY"
     fi || { rm -f "$TPM_KEY"; die "the TPM key could not be added to $device; nothing was changed"; }
   fi
-  tpm2_readpublic -c "$TPM_SRK" >/dev/null 2>&1 || {
-    tpm2_createprimary -Q -C o -g sha256 -G ecc -c /run/big-secureboot-srk.ctx &&
-      tpm2_evictcontrol -Q -C o -c /run/big-secureboot-srk.ctx "$TPM_SRK"
-    rm -f /run/big-secureboot-srk.ctx
-  } || die "the TPM refused a storage key; is its owner hierarchy password-protected?"
   # Not sealed yet: the next boot takes the TPM path, asks the passphrase,
   # and its event log gives what to seal to.
   mkdir -p "$esp/$ESP_DIR/tpm"
@@ -650,6 +650,11 @@ EOF
 tpm_reseal() {
   local esp file work
   [[ -f $TPM_KEY ]] || return 0
+  # PCR 7 of a boot without Secure Boot would let any loader unseal the key.
+  if [[ $(mokutil --sb-state 2>/dev/null) != *'SecureBoot enabled'* ]]; then
+    say "big-secureboot: Secure Boot is off, so the TPM key is not sealed again."
+    return 0
+  fi
   esp=$(find_esp)
   for file in "$esp/$ESP_DIR"/tpm/*.key; do break; done
   [[ -f $file ]] || return 0
@@ -676,7 +681,9 @@ tpm_reseal() {
 
 tpm_disable() {
   local esp
-  esp=$(find_esp 2>/dev/null) && rm -rf -- "${esp:?}/$ESP_DIR/tpm"
+  if esp=$(find_esp 2>/dev/null); then
+    rm -rf -- "${esp:?}/$ESP_DIR/tpm"
+  fi
   if [[ -f $TPM_KEY ]]; then
     tpm_disk
     cryptsetup luksRemoveKey "$device" "$TPM_KEY" || die "the TPM key's slot could not be removed from $device"
@@ -703,5 +710,5 @@ case ${1:-} in
   record)  cmd_record ;;
   status)  shift; cmd_status "$@" ;;
   tpm)     shift; cmd_tpm "$@" ;;
-  *) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

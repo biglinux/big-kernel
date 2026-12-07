@@ -133,9 +133,6 @@ class TestPackage(unittest.TestCase):
             self.assertIn(name, self.text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestStub(unittest.TestCase):
     """The grub.cfg big-secureboot writes next to its GRUB, run against a
@@ -194,3 +191,75 @@ class TestStub(unittest.TestCase):
 
     def test_plain_boot_draws_no_prompt(self):
         self.assertNotIn("prompt.cfg", self.stub("", themed="yes"))
+
+
+class TestTpmPredict(unittest.TestCase):
+    """big-secureboot's PCR prediction from the TPM event log."""
+
+    SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
+
+    @classmethod
+    def setUpClass(cls):
+        with open(cls.SCRIPT, encoding="utf-8") as f:
+            text = f.read()
+        cls.program = re.search(r"python3 -I -c '\n(.*?)\n' \"\$dir/tpm/\"", text, re.S).group(1)
+
+    @staticmethod
+    def event(num, pcr, kind, digest, command=None):
+        text = f"""- EventNum: {num}
+  PCRIndex: {pcr}
+  EventType: {kind}
+  DigestCount: 1
+  Digests:
+  - AlgorithmId: sha256
+    Digest: "{digest}"
+"""
+        if command:
+            text += f'  Event:\n    String: "grub_cmd: {command}\\0"\n'
+        return text
+
+    def predict(self, log):
+        import hashlib
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "pcrs.bin")
+            done = subprocess.run(
+                ["python3", "-I", "-c", self.program, "/EFI/big-secureboot/tpm/", out],
+                input="---\nevents:\n" + log, text=True, check=False, timeout=10,
+            )
+            if done.returncode:
+                return None
+            with open(out, "rb") as f:
+                return f.read()
+
+    def test_every_measurement_before_the_unlock(self):
+        """Firmware apps before shim count in PCR 4; kernels loaded after the unlock do not."""
+        import hashlib
+
+        def h(n):
+            return hashlib.sha256(bytes([n])).hexdigest()
+
+        events = [
+            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(1)),  # a vendor boot manager
+            (7, "EV_EFI_VARIABLE_AUTHORITY", h(2)),
+            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(3)),  # shim
+            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(4)),  # GRUB
+            (8, "EV_IPL", h(5), "tpm2_key_protector_init -T (hd0,gpt1)/EFI/big-secureboot/tpm/x.key"),
+            (8, "EV_IPL", h(6), "cryptomount -u x -P tpm2"),
+            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(7)),  # the kernel, after the unlock
+        ]
+        log = "".join(self.event(i, *e) for i, e in enumerate(events))
+        pcr = {4: bytes(32), 7: bytes(32), 8: bytes(32)}
+        for index, _, digest, *_ in events[:6]:
+            pcr[index] = hashlib.sha256(pcr[index] + bytes.fromhex(digest)).digest()
+        self.assertEqual(self.predict(log), pcr[4] + pcr[7] + pcr[8])
+
+    def test_boot_without_our_unlock(self):
+        """A boot that never ran our key protector gives no prediction."""
+        log = self.event(0, 8, "EV_IPL", "00" * 32, "cryptomount -u x")
+        self.assertIsNone(self.predict(log))
+
+
+if __name__ == "__main__":
+    unittest.main()
