@@ -105,9 +105,11 @@ cost to the build.
 linux-big also keeps shrinking the slab caches while le9uo protects the rest,
 which XanMod's version stops doing once swap is off or full. Without swap, the
 OOM killer still ends a runaway job at the same point: on the same laptop it
-ended one at about 3 GB with le9uo on and off alike, and with it on, 575 MB of
-dentry cache built up for the test had been shrunk to 20-40 MB first.
-`sudo sysctl vm.workingset_protection=0` turns it off.
+ended one at about 2.9 GB with le9uo on and off alike, and with it on, about
+590 MB of dentry cache built up for the test had been shrunk to 20-40 MB first.
+With XanMod's version on, nearly all of that cache stayed in memory and the OOM
+killer ended the job at about 2.1 GB.
+`sudo sysctl vm.workingset_protection=0` turns le9uo off.
 
 ### Clang ThinLTO — a faster binary
 
