@@ -20,7 +20,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.7
-pkgrel=2
+pkgrel=3
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -113,9 +113,15 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0200-sched-bore-7.0.1.patch
         0201-block-adios-3.3.0r2.patch
         0202-sched-poc-selector-v3.0.0.patch
+        # Memory: keep clean page cache and anonymous memory from reclaim while
+        # each is under its floor (le9uo, as XanMod carries it;
+        # vm.workingset_protection)
+        0205-le9uo-working-set-protection-xanmod.patch
         # Input: free a closed evdev client after the RCU grace period instead
         # of waiting for it (as Zen carries it)
         0206-evdev-call-rcu-detach-zen.patch
+        # BigLinux: le9uo still shrinks the slab while it protects the LRU
+        0207-le9uo-keep-shrinking-slab.patch
         # BigLinux: Wa_22016122933 series, reviewed upstream (v6)
         0101-drm-xe-Capture-devcoredump-on-TLB-invalidation-timeo.patch
         0102-drm-xe-Log-when-a-timed-out-TLB-invalidation-ack-fin.patch
@@ -128,7 +134,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '7a53f55a22c96e36e092bc48b503762825fcb8992c24cae7dc25be5175ead9dc'
-            '22446eb6189abd2f84b75d239a50ea55026c9869dae5c083a934e8706dd259a6'
+            '0628e43ac4d34d368f1ac500c1f856fbc8a7a91f6ca742b92c63b327504d65c8'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
@@ -168,7 +174,9 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '59349771e5cde001b5456b29b9d302f5dca9cdbe60beb43d1161a85b21c1a82d'
             '4f186fa06bfb0e0e08320cb53a38afebe6d9eaa5c820396015c59f993bf8e1b6'
             'bab29f068a0041f49693d200f24377b30c588ca380107838d0e3fca543732b66'
+            'b6959fae413a4537f7dedbde18c20d767ef63c33b9d1ec0a9f21d0251672408f'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
+            'e99d1aa9b7daccaffd4d106151217e708c714ae81826a3691db5bafbf2efdc9c'
             '85689db7f888c5fba374b1fcc803e3e26ffc927fdef4d87a022ae9f275635449'
             '91bdd01e6a8ec2de0ca198c0a1916fb588e801abfb28cbdd7e745e7a5e2c9492'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
@@ -200,6 +208,9 @@ _required_options=(
   CONFIG_SCHED_POC_SELECTOR=y
   CONFIG_MQ_IOSCHED_ADIOS=y
   CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
+  CONFIG_ANON_MIN_RATIO=15
+  CONFIG_CLEAN_LOW_RATIO=0
+  CONFIG_CLEAN_MIN_RATIO=15
   CONFIG_HZ_1000=y
   CONFIG_PREEMPT_DYNAMIC=y
   CONFIG_SCHED_CLASS_EXT=y

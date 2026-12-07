@@ -1,0 +1,64 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Mon, 7 Dec 2026 01:30:00 -0300
+Subject: [PATCH] mm: le9uo: keep shrinking the slab when the LRU is protected
+
+In MGLRU global reclaim shrink_one() is the only caller of shrink_slab().
+le9uo returned before it once clean file pages were under their floor and
+anonymous pages could not be swapped, so with no swap or a full one the
+dentry, inode and driver caches were not shrunk while that held, and the
+OOM killer could run with reclaimable slab left. Leave only the LRU alone,
+and rotate the memcg so shrink_many() reaches the other memcgs' slab too.
+---
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -5239,7 +5239,8 @@
+ 
+ static int shrink_one(struct lruvec *lruvec, struct scan_control *sc)
+ {
+-	bool need_rotate;
++	bool need_rotate = false;
++	bool lru_protected;
+ 	unsigned long scanned = sc->nr_scanned;
+ 	unsigned long reclaimed = sc->nr_reclaimed;
+ 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
+@@ -5254,9 +5255,13 @@
+ 
+ 	prepare_workingset_protection(pgdat, sc);
+ 
+-	if (sysctl_workingset_protection && sc->clean_below_min &&
+-			!can_reclaim_anon_pages(memcg, pgdat->node_id, sc))
+-		return 0;
++	/*
++	 * Clean file pages are under their floor and anonymous pages cannot be
++	 * swapped: leave the LRU alone, but still shrink the slab, which MGLRU
++	 * global reclaim shrinks nowhere else.
++	 */
++	lru_protected = sysctl_workingset_protection && sc->clean_below_min &&
++			!can_reclaim_anon_pages(memcg, pgdat->node_id, sc);
+ 
+ 	if (mem_cgroup_below_min(NULL, memcg))
+ 		return MEMCG_LRU_YOUNG;
+@@ -5269,7 +5274,8 @@
+ 		memcg_memory_event(memcg, MEMCG_LOW);
+ 	}
+ 
+-	need_rotate = try_to_shrink_lruvec(lruvec, sc);
++	if (!lru_protected)
++		need_rotate = try_to_shrink_lruvec(lruvec, sc);
+ 
+ 	shrink_slab(sc->gfp_mask, pgdat->node_id, memcg, sc->priority);
+ 
+@@ -5279,6 +5285,13 @@
+ 
+ 	flush_reclaim_state(sc);
+ 
++	/*
++	 * Move on: shrink_many() walks only the oldest generation, so a memcg
++	 * left in place would keep the other memcgs' slab from being shrunk.
++	 */
++	if (lru_protected)
++		return MEMCG_LRU_YOUNG;
++
+ 	if (need_rotate && mem_cgroup_online(memcg))
+ 		return MEMCG_LRU_YOUNG;
+ 
