@@ -122,6 +122,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0206-evdev-call-rcu-detach-zen.patch
         # BigLinux: le9uo still shrinks the slab while it protects the LRU
         0207-le9uo-keep-shrinking-slab.patch
+        # BigLinux: le9uo computes its floors for each node
+        0208-le9uo-compute-floors-per-node.patch
         # BigLinux: Wa_22016122933 series, reviewed upstream (v6)
         0101-drm-xe-Capture-devcoredump-on-TLB-invalidation-timeo.patch
         0102-drm-xe-Log-when-a-timed-out-TLB-invalidation-ack-fin.patch
@@ -177,6 +179,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'b6959fae413a4537f7dedbde18c20d767ef63c33b9d1ec0a9f21d0251672408f'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             'e99d1aa9b7daccaffd4d106151217e708c714ae81826a3691db5bafbf2efdc9c'
+            'ed476278a53373dead74d03d61c26f9d3618dc4abc70a4c9c95903b7d473c5e5'
             '85689db7f888c5fba374b1fcc803e3e26ffc927fdef4d87a022ae9f275635449'
             '91bdd01e6a8ec2de0ca198c0a1916fb588e801abfb28cbdd7e745e7a5e2c9492'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
