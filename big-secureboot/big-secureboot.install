@@ -12,8 +12,8 @@ post_install() {
 # New loaders reach the ESP, when enabled; the menu follows the new
 # /etc/default/grub.d/90-big-secureboot.cfg.
 post_upgrade() {
-  # The unit came with 1.2.2; later upgrades keep what the administrator chose.
-  if (( $(vercmp "$2" 1.2.2) < 0 )); then
+  # The unit came with 1.3.0; later upgrades keep what the administrator chose.
+  if (( $(vercmp "$2" 1.3.0) < 0 )); then
     systemctl enable big-secureboot-status.service >/dev/null 2>&1 || true
   fi
   /usr/bin/big-secureboot refresh || true

@@ -39,6 +39,12 @@
 # db and dbx stay as the manufacturer left them, Microsoft's included, which
 # the firmware of GPUs and other devices (option ROMs) needs.
 #
+# Up to 1.2.1 each machine enrolled the signing key itself ("BigCommunity
+# Secure Boot 2026", then "BigLinux Secure Boot 2026"). Their certificates
+# stay in /usr/share/big-secureboot/retired: on a machine that has one
+# enrolled, "refresh" (the package upgrade) requests the CA and the removal
+# of the old key, both confirmed on the same blue screen at the next boot.
+#
 # Easy Anti-Cheat also wants the kernel locked down, kexec off and the IOMMU
 # on. linux-big locks itself down when booted with Secure Boot
 # (CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT); the package turns kexec off
@@ -54,6 +60,7 @@ FALLBACK_DIR=EFI/BOOT
 LABEL="BigLinux Secure Boot"
 LOADER='\EFI\big-secureboot\shimx64.efi'
 CERT=$SHARE/big-secureboot.der
+RETIRED=$SHARE/retired
 PASSWORD=big
 # "status --json" as root last saw it, for programs that run as a user: the
 # MokList and the ESP are root's.
@@ -134,14 +141,19 @@ place() {
 distributor() { (set +eu; . /etc/default/grub >/dev/null 2>&1; d=${GRUB_DISTRIBUTOR:-}; printf %s "${d%% *}"); }
 
 # Our chain at the fallback path: a shim, with the GRUB beside it carrying the
-# BigLinux signature. Neither alone tells: our shim changes with the package,
-# another system may boot through the same Fedora shim, and Windows puts its
-# own loader at BOOTX64.EFI beside whatever GRUB is there.
+# BigLinux signature, or the one of a retired key on a machine set up before
+# the CA. Neither alone tells: our shim changes with the package, another
+# system may boot through the same Fedora shim, and Windows puts its own
+# loader at BOOTX64.EFI beside whatever GRUB is there.
 fallback_holds_our_chain() {
-  local dir=$1/$FALLBACK_DIR
-  [[ -f $dir/BOOTX64.EFI && -f $dir/grubx64.efi ]] &&
-    LC_ALL=C grep -aqF ',UEFI shim,shim,' "$dir/BOOTX64.EFI" &&
-    signed_by_ca "$dir/grubx64.efi"
+  local dir=$1/$FALLBACK_DIR old
+  [[ -f $dir/BOOTX64.EFI && -f $dir/grubx64.efi ]] || return 1
+  LC_ALL=C grep -aqF ',UEFI shim,shim,' "$dir/BOOTX64.EFI" || return 1
+  signed_by "$CERT" "$dir/grubx64.efi" && return 0
+  for old in "$RETIRED"/*.der; do
+    [[ -f $old ]] && signed_by "$old" "$dir/grubx64.efi" && return 0
+  done
+  return 1
 }
 
 # The fallback path is ours to fill when it is empty, holds our chain, or
@@ -252,13 +264,14 @@ ensure_boot_entry() {
 
 # By fingerprint: mokutil's own wording changes once the kernel has loaded
 # the key ("already in the built-in trusted keyring").
-fingerprint() { openssl x509 -inform DER -in "$CERT" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f'; }
+fingerprint() { openssl x509 -inform DER -in "${1:-$CERT}" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f'; }
+# has_key LIST [CERT]: whether CERT, the CA by default, is in mokutil's LIST.
 # Read the whole list before searching it: "mokutil | grep -q" under pipefail
 # fails once grep stops reading and mokutil, still printing the certificates
 # that follow, dies of SIGPIPE (141), so an enrolled key looked missing.
 has_key() {
   local list print
-  print=$(fingerprint) || return 1
+  print=$(fingerprint "${2:-}") || return 1
   [[ -n $print ]] || return 1
   list=$(mokutil "$1" 2>/dev/null) || true
   list=${list//:/}
@@ -266,6 +279,19 @@ has_key() {
 }
 key_enrolled() { has_key --list-enrolled; }
 key_pending() { has_key --list-new; }
+# The retired keys still enrolled, one certificate a line.
+retired_enrolled() {
+  local old
+  for old in "$RETIRED"/*.der; do
+    [[ -f $old ]] && has_key --list-enrolled "$old" && printf '%s\n' "$old"
+  done
+  return 0
+}
+# Schedules the removal of CERT, unless it already is.
+delete_key() {
+  has_key --list-delete "$1" && return 0
+  printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | mokutil --delete "$1" >/dev/null
+}
 # How many MOKs other than ours are enrolled: Easy Anti-Cheat knows ours only.
 # The list shim reports also holds the CA built into shim itself, Fedora's
 # for the shim this package ships, which no one enrolled.
@@ -305,17 +331,19 @@ nvram_free() {  # bytes, or nothing when the kernel does not report it
   echo $((size * avail))
 }
 
-# Whether an EFI image carries a signature from a key the CA certified.
-# A file sbverify cannot check is not an unsigned one: that stops the run.
-signed_by_ca() {
-  local ca status=0
+# signed_by CERT FILE: whether the EFI image FILE carries a signature from
+# CERT's key or a key CERT certified. A file sbverify cannot check is not an
+# unsigned one: that stops the run.
+signed_by() {
+  local pem status=0
   sbverify --help >/dev/null 2>&1 || die "sbverify does not run (sbsigntools); update the system and try again"
-  ca=$(mktemp)
-  openssl x509 -inform DER -in "$CERT" -out "$ca"
-  sbverify --cert "$ca" "$1" >/dev/null 2>&1 || status=1
-  rm -f "$ca"
+  pem=$(mktemp)
+  openssl x509 -inform DER -in "$1" -out "$pem"
+  sbverify --cert "$pem" "$2" >/dev/null 2>&1 || status=1
+  rm -f "$pem"
   return "$status"
 }
+signed_by_ca() { signed_by "$CERT" "$1"; }
 
 # The installed kernels, each followed by whether shim would start it: signed
 # by a key the CA certified.
@@ -337,6 +365,20 @@ import_key() {
   key_pending && return 0
   printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | mokutil --import "$CERT" >/dev/null ||
     die "mokutil --import failed"
+}
+
+# Schedules the removal of the retired keys still enrolled, confirmed on the
+# same blue screen as the CA. Prints the names it scheduled.
+retire_keys() {
+  local old
+  while IFS= read -r old; do
+    [[ -n $old ]] || continue
+    if delete_key "$old"; then
+      printf '%s\n' "${old##*/}"
+    else
+      say "Warning: could not schedule the removal of the old key ${old##*/}." >&2
+    fi
+  done <<<"$(retired_enrolled)"
 }
 
 cmd_enable() {
@@ -392,20 +434,29 @@ Old crash dumps kept by the firmware usually fill it: ls /sys/firmware/efi/efiva
     say "These kernels are not signed and do not start with Secure Boot on; pick linux-big in the menu:"
     sed -n 's/ unsigned$//p' <<<"$kernels"
   fi
+  local enrolled=no retired
   if key_enrolled; then
+    enrolled=yes
     say "The BigLinux key is already enrolled."
-    cmd_record
-    return 0
+  else
+    import_key
   fi
-  import_key
+  retired=$(retire_keys)
   cmd_record
-  cat <<EOF
-
-One step is left, at the next boot, done only once:
-  1. Restart. A blue screen appears (MokManager).
-  2. Press a key, choose "Enroll MOK", then "Continue" and "Yes".
-  3. Type the password: $PASSWORD
-  4. Choose "Reboot".
+  [[ $enrolled == yes && -z $retired ]] && return 0
+  say ""
+  say "One step is left, at the next boot, done only once:"
+  say "  - Restart. A blue screen appears (MokManager); press a key."
+  if [[ $enrolled == no ]]; then
+    say "  - Choose \"Enroll MOK\", then \"Continue\" and \"Yes\", and type the password: $PASSWORD"
+  fi
+  if [[ -n $retired ]]; then
+    say "  - Choose \"Delete MOK\", then \"Continue\" and \"Yes\", and type the password: $PASSWORD"
+    say "    (it removes the old BigLinux key, which the CA replaces)"
+  fi
+  say "  - Choose \"Reboot\"."
+  [[ $enrolled == yes ]] && return 0
+  cat <<'EOF'
 Only after that, turn on Secure Boot in the computer's firmware settings
 (UEFI), if it is off: "big-secureboot status" says when the key is enrolled.
 With Secure Boot on, the kernel locks itself down: only signed kernel modules
@@ -425,10 +476,15 @@ cmd_refresh() {
   # once the CA is enrolled: shim shows its blue screen first at the next boot.
   # The enrolled keys can be read only after a boot through shim, which
   # publishes MokListRT.
+  local retired
   if compgen -G '/sys/firmware/efi/efivars/MokListRT-*' >/dev/null && ! key_enrolled && ! key_pending; then
     import_key
     say "big-secureboot: the BigLinux key was requested: confirm it on the blue screen at the next boot (password: $PASSWORD)."
     say "If that screen is missed, shim opens it again when it cannot start GRUB: there, \"Enroll key from disk\" takes \\EFI\\big-secureboot\\big-secureboot.der."
+  fi
+  retired=$(retire_keys)
+  if [[ -n $retired ]]; then
+    say "big-secureboot: the old BigLinux key is to be removed: on the blue screen at the next boot, also choose \"Delete MOK\" (password: $PASSWORD)."
   fi
   cmd_record
 }
@@ -455,11 +511,11 @@ cmd_disable() {
   [[ -f $TPM_KEY ]] && tpm_disable
   # MokManager, which confirms the removal, starts from shim: the loaders
   # stay until the user has been through the blue screen.
-  if (( remove_key )) && key_enrolled; then
-    if ! has_key --list-delete; then
-      printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | mokutil --delete "$CERT" >/dev/null ||
-        die "mokutil --delete failed"
+  if (( remove_key )) && { key_enrolled || [[ -n $(retired_enrolled) ]]; }; then
+    if key_enrolled; then
+      delete_key "$CERT" || die "mokutil --delete failed"
     fi
+    retire_keys >/dev/null
     say "Key removal scheduled: confirm it on the blue screen at the next boot (password: $PASSWORD),"
     say "then run \"sudo big-secureboot disable\" to take the loaders out."
     cmd_record
@@ -549,6 +605,9 @@ cmd_status() {
   say "Easy Anti-Cheat requirements:"
   check "Secure Boot on" "$secure_boot"
   check "no MOK besides the BigLinux key" "${others:-0}" 0
+  if [[ -n $(retired_enrolled) ]]; then
+    say "          an old BigLinux key: sudo big-secureboot refresh asks to remove it"
+  fi
   check "TPM 2.0" "$tpm"
   check "kernel linux-big" "$linux_big"
   check "no unsigned module loaded" "$tainted" no
