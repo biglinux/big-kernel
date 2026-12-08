@@ -15,8 +15,8 @@
 #                                         it (at boot, and after each change)
 #   big-secureboot tpm enable|disable     unlock the encrypted disk with the
 #                                         TPM instead of the passphrase
-#   big-secureboot tpm reseal             seal the TPM key again after an
-#                                         update (at boot)
+#   big-secureboot tpm reseal             seal the TPM key again for the
+#                                         installed boot chain (at boot)
 #
 # The boot chain is Fedora's shim (signed by Microsoft) -> a GRUB signed with
 # the BigLinux signing key -> linux-big, signed with it too. The signing key
@@ -68,11 +68,20 @@ RECORD=/run/big-secureboot/status.json
 # grub-theme-biglinux's themed passphrase prompt, for an encrypted /boot: its
 # files go to crypt/ beside our GRUB, which carries the prompt's font.
 CRYPT_PROMPT=/usr/lib/grub-theme-biglinux/crypt-prompt
+# The TPM unlock of the disk, and its record (tpm.py).
+TPM=/usr/lib/big-secureboot/tpm.py
+TPM_RECORD=/etc/big-secureboot/tpm.conf
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'big-secureboot: %s\n' "$*" >&2; exit 1; }
 need_root() { (( EUID == 0 )) || die "run it as root (sudo big-secureboot $1)"; }
 need_uefi() { [[ -d /sys/firmware/efi ]] || die "this system did not boot in UEFI mode; Secure Boot needs UEFI"; }
+# One writer of the ESP and the TPM record at a time: the pacman hook, the
+# boot unit and a command typed by hand can overlap. Held until exit.
+take_lock() {
+  exec {lock}>/run/lock/big-secureboot.lock
+  flock "$lock"
+}
 
 # The ESP mount point: what systemd finds, or the usual places. Looking into
 # EFI mounts an automounted ESP, which findmnt then lists after its autofs
@@ -234,6 +243,17 @@ boot_entries() {
     { line = tolower($0) }
     index(line, ENVIRON["ID"]) && index(line, ENVIRON["PATH_LOWER"]) &&
       /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ { print substr($0, 5, 4) }'
+}
+
+# The boot entries that start \EFI\big-secureboot from another ESP: another
+# BigLinux, whose files GRUB's search for its own may find first.
+foreign_entries() {
+  local ours n
+  ours=" $(boot_entries | tr '\n' ' ')"
+  for n in $(efibootmgr -v 2>/dev/null | PATH_LOWER=${LOADER,,} awk '
+    index(tolower($0), ENVIRON["PATH_LOWER"]) && /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ { print substr($0, 5, 4) }'); do
+    [[ $ours == *" $n "* ]] || printf '%s\n' "$n"
+  done
 }
 
 ensure_boot_entry() {
@@ -409,6 +429,7 @@ cmd_enable() {
     fi
   fi
   need_uefi
+  take_lock
   case $(firmware_trusts_shim) in
     no) die "this firmware does not accept boot loaders signed by Microsoft for other systems.
 Turn on \"Allow Microsoft 3rd Party UEFI CA\" in the firmware settings, then run: sudo big-secureboot enable" ;;
@@ -470,8 +491,14 @@ EOF
 cmd_refresh() {
   need_root refresh
   [[ -d /sys/firmware/efi ]] && enabled || exit 0
+  take_lock
   install_loaders
   ensure_boot_entry
+  # The TPM key, sealed again for the new shim and GRUB where this boot tells
+  # their measurements; otherwise the disk password is asked once.
+  if [[ -f $TPM_RECORD ]]; then
+    python3 -I "$TPM" predict "$(find_esp)" || say "Warning: the TPM key was not sealed for the new boot loaders."
+  fi
   # A machine set up with an earlier key starts the new GRUB and kernels only
   # once the CA is enrolled: shim shows its blue screen first at the next boot.
   # The enrolled keys can be read only after a boot through shim, which
@@ -507,8 +534,11 @@ cmd_disable() {
     esac
     shift
   done
+  take_lock
   # The TPM key opens the disk without the passphrase: its slot goes first.
-  [[ -f $TPM_KEY ]] && tpm_disable
+  if [[ -f $TPM_RECORD ]]; then
+    python3 -I "$TPM" disable "$(find_esp)" || die "the TPM unlock could not be turned off; nothing more was changed"
+  fi
   # MokManager, which confirms the removal, starts from shim: the loaders
   # stay until the user has been through the blue screen.
   if (( remove_key )) && { key_enrolled || [[ -n $(retired_enrolled) ]]; }; then
@@ -578,10 +608,25 @@ cmd_status() {
     tainted=unknown
   fi
   [[ ,$(cat /sys/kernel/security/lsm 2>/dev/null), == *,bpf,* ]] && bpf=yes
+  # The TPM unlock: off, active or recovery-required, which tpm.py records
+  # with its reason. Its directory is root's.
+  local unlock=off reason='' name value
+  if [[ -r $TPM_RECORD ]]; then
+    while IFS='=' read -r name value; do
+      case $name in
+        state) unlock=$value ;;
+        reason) reason=$value ;;
+      esac
+    done <"$TPM_RECORD"
+  elif [[ -d ${TPM_RECORD%/*} ]] && (( EUID != 0 )); then
+    unlock=unknown
+  fi
   if [[ ${1:-} == --json ]]; then
-    printf '{"uefi":"%s","secure_boot":"%s","firmware_trusts_shim":"%s","loaders":"%s","boot_entry":"%s","fallback":"%s","key":"%s","other_moks":%s,"signed_kernel":"%s","lockdown":"%s","iommu":"%s","kexec_disabled":"%s","tpm2":"%s","linux_big":"%s","unsigned_module_loaded":"%s","bpf_lsm":"%s"}\n' \
+    reason=${reason//\\/\\\\}
+    reason=${reason//\"/\\\"}
+    printf '{"uefi":"%s","secure_boot":"%s","firmware_trusts_shim":"%s","loaders":"%s","boot_entry":"%s","fallback":"%s","key":"%s","other_moks":%s,"signed_kernel":"%s","lockdown":"%s","iommu":"%s","kexec_disabled":"%s","tpm2":"%s","linux_big":"%s","unsigned_module_loaded":"%s","bpf_lsm":"%s","tpm_unlock":"%s","tpm_unlock_reason":"%s"}\n' \
       "$uefi" "$secure_boot" "$trusts" "$loaders" "$entry" "$fallback" "$key" "${others:-0}" "$signed" \
-      "${lockdown:-none}" "$iommu" "$kexec" "$tpm" "$linux_big" "$tainted" "$bpf"
+      "${lockdown:-none}" "$iommu" "$kexec" "$tpm" "$linux_big" "$tainted" "$bpf" "$unlock" "$reason"
     return 0
   fi
   local pass=0 fail=0
@@ -602,6 +647,11 @@ cmd_status() {
     say "          not confirmed on the blue screen: sudo big-secureboot enable asks for it again"
   fi
   check "a kernel signed for Secure Boot installed" "$signed"
+  case $unlock in
+    active) say "  [ok]    the TPM unlocks the disk" ;;
+    recovery-required) say "  [no]    the TPM unlocks the disk: the disk password is asked, since $reason" ;;
+    unknown) say "  [?]     the TPM unlock of the disk (run it with sudo to check)" ;;
+  esac
   say "Easy Anti-Cheat requirements:"
   check "Secure Boot on" "$secure_boot"
   check "no MOK besides the BigLinux key" "${others:-0}" 0
@@ -620,159 +670,28 @@ cmd_status() {
   (( fail == 0 ))
 }
 
-# Unlocking the encrypted /boot with the TPM. The key is a random one in its
-# own LUKS slot, kept here for resealing and sealed for GRUB on the ESP; the
-# signed image's boot.cfg uses it (PKGBUILD). The TPM releases it only to
-# the measurements of this boot chain up to the unlock, which the event log
-# of a boot through it tells.
-TPM_KEY=/etc/big-secureboot/tpm.key
-TPM_PCRS=/etc/big-secureboot/tpm.pcrs
-TPM_SRK=0x81000001
-TPM_LOG=/sys/kernel/security/tpm0/binary_bios_measurements
-
-# The LUKS UUID GRUB unlocks for /boot, and its device.
-tpm_disk() {
-  uuid=$(grub-probe --target=cryptodisk_uuid /boot/grub 2>/dev/null) || uuid=
-  uuid=${uuid%%$'\n'*}
-  [[ -n $uuid ]] || die "/boot is not on an encrypted disk: there is no passphrase for the TPM to replace"
-  device=$(blkid -U "$uuid") || die "no device has the LUKS UUID $uuid"
-}
-
-# PCR 4, 7 and 8 in sha256 as they stood when GRUB ran the cryptomount after
-# its tpm2_key_protector_init from DIR, written to FILE as the policy reads
-# them; fails when this boot did not go that way.
-tpm_predict() {
-  local dir=$1 file=$2
-  tpm2_eventlog "$TPM_LOG" 2>/dev/null | python3 -I -c '
-import hashlib, re, sys
-pcr = {4: bytes(32), 7: bytes(32), 8: bytes(32)}
-asked = False
-for block in re.split(r"\n- EventNum:", sys.stdin.read())[1:]:
-    index = int(re.search(r"PCRIndex: (\d+)", block).group(1))
-    digest = re.search(r"AlgorithmId: sha256\s+Digest: \"([0-9a-f]+)\"", block)
-    if index not in pcr or not digest:
-        continue
-    pcr[index] = hashlib.sha256(pcr[index] + bytes.fromhex(digest.group(1))).digest()
-    command = re.search(r"String: \"grub_cmd: (.*?)(\\0)?\"", block)
-    if index == 8 and command:
-        if command.group(1).startswith("tpm2_key_protector_init ") and sys.argv[1] in command.group(1):
-            asked = True
-        elif asked and command.group(1).startswith("cryptomount "):
-            open(sys.argv[2], "wb").write(pcr[4] + pcr[7] + pcr[8])
-            sys.exit(0)
-sys.exit(1)
-' "$dir/tpm/" "$file"
-}
-
-tpm_enable() {
-  local esp answer
-  enabled || die "big-secureboot is not enabled; run big-secureboot enable first"
-  [[ $(mokutil --sb-state 2>/dev/null) == *'SecureBoot enabled'* ]] ||
-    die "Secure Boot is off: without it the TPM would release the key to any boot loader"
-  [[ -c /dev/tpmrm0 && -r $TPM_LOG ]] || die "this computer has no TPM 2.0 with an event log"
-  command -v tpm2_create >/dev/null || die "tpm2-tools is needed"
-  command -v python3 >/dev/null || die "python is needed"
-  tpm_disk
-  esp=$(find_esp)
-  cat <<'EOF'
-Unlocking the disk with the TPM
-
-- The computer starts up to the login screen without the disk password. The
-  disk stays unreadable when it is taken out of this computer; on this one,
-  the login password is what protects your files.
-- Keep the disk password. It is asked again after a firmware (BIOS/UEFI)
-  update, when the TPM is reset or cleared, after a motherboard repair, if
-  Secure Boot is turned off, and once after each boot loader update.
-- If the TPM fails and the disk password is lost, the data cannot be
-  recovered.
-- Editing a boot entry or opening GRUB's console asks the disk password;
-  starting the system and restore points do not.
-EOF
-  read -rp 'Type yes to turn it on: ' answer
-  [[ $answer == yes ]] || die "nothing was changed"
-
-  # The storage key first: a TPM that refuses it leaves no LUKS slot behind.
-  if ! tpm2_readpublic -c "$TPM_SRK" >/dev/null 2>&1; then
-    local srk_made=no
-    tpm2_createprimary -Q -C o -g sha256 -G ecc -c /run/big-secureboot-srk.ctx &&
-      tpm2_evictcontrol -Q -C o -c /run/big-secureboot-srk.ctx "$TPM_SRK" && srk_made=yes
-    rm -f /run/big-secureboot-srk.ctx
-    [[ $srk_made == yes ]] || die "the TPM refused a storage key; is its owner hierarchy password-protected? nothing was changed"
-  fi
-
-  install -d -m 700 /etc/big-secureboot
-  if [[ ! -f $TPM_KEY ]]; then
-    (umask 077; head -c 64 /dev/urandom >"$TPM_KEY")
-    # The key is random: a slow key derivation would only slow GRUB down.
-    if [[ -r /crypto_keyfile.bin ]]; then
-      cryptsetup luksAddKey --key-file /crypto_keyfile.bin --pbkdf pbkdf2 --iter-time 100 "$device" "$TPM_KEY"
-    else
-      cryptsetup luksAddKey --pbkdf pbkdf2 --iter-time 100 "$device" "$TPM_KEY"
-    fi || { rm -f "$TPM_KEY"; die "the TPM key could not be added to $device; nothing was changed"; }
-  fi
-  # Not sealed yet: the next boot takes the TPM path, asks the passphrase,
-  # and its event log gives what to seal to.
-  mkdir -p "$esp/$ESP_DIR/tpm"
-  printf 'unsealed\n' >"$esp/$ESP_DIR/tpm/$uuid.key"
-  rm -f "$TPM_PCRS"
-  systemctl enable big-secureboot-tpm.service >/dev/null 2>&1 || true
-  say "The next start asks the disk password once more; from the one after, the TPM unlocks the disk."
-}
-
-tpm_reseal() {
-  local esp file work
-  [[ -f $TPM_KEY ]] || return 0
-  # PCR 7 of a boot without Secure Boot would let any loader unseal the key.
-  if [[ $(mokutil --sb-state 2>/dev/null) != *'SecureBoot enabled'* ]]; then
-    say "big-secureboot: Secure Boot is off, so the TPM key is not sealed again."
-    return 0
-  fi
-  esp=$(find_esp)
-  for file in "$esp/$ESP_DIR"/tpm/*.key; do break; done
-  [[ -f $file ]] || return 0
-  work=$(mktemp -d)
-  # Only a boot through our own entry tells its measurements.
-  if ! tpm_predict "${ESP_DIR#EFI}" "$work/pcrs.bin"; then
-    rm -rf "$work"
-    return 0
-  fi
-  if cmp -s "$work/pcrs.bin" "$TPM_PCRS"; then
-    rm -rf "$work"
-    return 0
-  fi
-  if tpm2_createpolicy -Q --policy-pcr -l sha256:4,7,8 -f "$work/pcrs.bin" -L "$work/policy" &&
-    tpm2_create -Q -C "$TPM_SRK" -L "$work/policy" -i "$TPM_KEY" -u "$work/pub" -r "$work/priv" -a 'fixedtpm|fixedparent|noda' &&
-    cat "$work/pub" "$work/priv" >"$work/sealed" && place "$work/sealed" "$file"; then
-    cp "$work/pcrs.bin" "$TPM_PCRS"
-    say "big-secureboot: the TPM key is sealed for this boot chain."
-  else
-    say "big-secureboot: the TPM key could not be sealed; the disk password is asked at start."
-  fi
-  rm -rf "$work"
-}
-
-tpm_disable() {
-  local esp
-  if esp=$(find_esp 2>/dev/null); then
-    rm -rf -- "${esp:?}/$ESP_DIR/tpm"
-  fi
-  if [[ -f $TPM_KEY ]]; then
-    tpm_disk
-    cryptsetup luksRemoveKey "$device" "$TPM_KEY" || die "the TPM key's slot could not be removed from $device"
-  fi
-  rm -f "$TPM_KEY" "$TPM_PCRS"
-  systemctl disable big-secureboot-tpm.service >/dev/null 2>&1 || true
-  say "The disk password is asked at every start again."
-}
-
+# Unlocking the encrypted disk with the TPM: tpm.py, run under the lock.
 cmd_tpm() {
   need_root tpm
   case ${1:-} in
-    enable) tpm_enable ;;
-    disable) tpm_disable ;;
-    reseal) tpm_reseal ;;
+    enable | disable | reseal) ;;
     *) die "usage: big-secureboot tpm enable|disable|reseal" ;;
   esac
+  take_lock
+  if [[ $1 == enable ]]; then
+    enabled || die "big-secureboot is not enabled; run big-secureboot enable first"
+    command -v tpm2_create >/dev/null || die "tpm2-tools is needed: sudo pacman -S tpm2-tools"
+    command -v python3 >/dev/null || die "python is needed: sudo pacman -S python"
+    [[ -z $(foreign_entries) ]] ||
+      die "another system on this computer boots through its own \\EFI\\big-secureboot, and GRUB would find its sealed key first"
+  elif [[ ! -f $TPM_RECORD ]]; then
+    [[ $1 == disable ]] && say "The TPM unlock is off."
+    return 0
+  fi
+  python3 -I "$TPM" "$1" "$(find_esp)"
+  # The boot unit's reseal is recorded by big-secureboot-status.service, which
+  # runs after it: mokutil spins without CAP_SYS_ADMIN, which that unit lacks.
+  [[ $1 == reseal ]] || cmd_record
 }
 
 case ${1:-} in

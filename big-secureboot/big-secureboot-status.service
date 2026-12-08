@@ -4,6 +4,8 @@
 [Unit]
 Description=Record the BigLinux Secure Boot status
 ConditionPathExists=/sys/firmware/efi
+# The TPM state it records is the one this boot's reseal left.
+After=big-secureboot-tpm.service
 
 [Service]
 # Nothing waits for it: Type=exec does not hold multi-user.target.

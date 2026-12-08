@@ -16,6 +16,8 @@
 #     linux-big included (../secureboot/README.md);
 #   - big-secureboot, which installs all that in its own ESP directory and
 #     boot entry;
+#   - the TPM unlock of an encrypted disk, when the user turns it on
+#     (boot.cfg, tpm.py; ../secureboot/TPM.md);
 #   - what Easy Anti-Cheat checks besides Secure Boot: kexec off
 #     (90-big-secureboot.conf) and the Intel IOMMU on (90-big-secureboot.cfg,
 #     a GRUB drop-in). The kernel lockdown comes from linux-big itself, which
@@ -81,6 +83,8 @@ source=(
   90-big-secureboot.cfg
   90-big-secureboot.conf
   sbat.csv.in
+  boot.cfg
+  tpm.py
   zz-big-secureboot.hook
   zz-big-secureboot-record.hook
   big-secureboot-status.service
@@ -88,6 +92,8 @@ source=(
 )
 noextract=("shim-x64-${_shimver}.x86_64.rpm")
 sha256sums=('04b7132d6316bff71427120b6aba85eb4490b2621ccb2f2559bd321ccb25f028'
+            'SKIP'
+            'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
@@ -166,41 +172,11 @@ build() {
   done
   rm -rf memdisk
   install -Dm644 -t memdisk/fonts "${fonts[@]}"
-  # The prefix is the ESP directory GRUB was started from: grub.cfg there,
-  # written by big-secureboot, finds /boot/grub and loads the real menu. A
-  # memdisk makes grub-mkimage set the prefix to (memdisk)/boot/grub, so
-  # boot.cfg sets it back, from where the firmware found the image.
-  #
-  # With a key "big-secureboot tpm enable" sealed for this disk, boot.cfg
-  # unlocks it with the TPM and loads the menu from the encrypted disk,
-  # reading nothing from the ESP but the sealed key. The key is sealed to
-  # PCR 4 (shim and this image), 7 (Secure Boot) and 8 (every GRUB command
-  # up to the unlock): a grub.cfg on the ESP runs other commands, and the
-  # TPM then keeps the key. Once the disk is open, leaving its menu (Esc)
-  # restarts the machine: going on to the ESP's grub.cfg, which nothing
-  # measured, would run whatever someone wrote there with the disk open.
-  # GRUB loops and tests run in the normal parser only, hence a file run
-  # with configfile.
-  cat > memdisk/boot.cfg <<'CFG'
-for key in $cmdpath/tpm/*.key; do
-  if regexp --set=1:uuid '/([0-9a-f-]+)\.key$' "$key"; then
-    for font in (memdisk)/fonts/*.pf2; do loadfont "$font"; done
-    tpm2_key_protector_init -s 0x81000001 -p 4,7,8 -b sha256 -k "$key"
-    if cryptomount -u "$uuid" -P tpm2; then
-      for dir in /@/boot/grub /boot/grub; do
-        if [ -f (crypto0)$dir/grub.cfg ]; then
-          set root=crypto0
-          set prefix=($root)$dir
-          configfile $prefix/grub.cfg
-        fi
-      done
-      reboot
-    fi
-  fi
-done
-set prefix=$cmdpath
-configfile $prefix/grub.cfg
-CFG
+  # GRUB reads the built-in config with its rescue parser, which knows no
+  # "for" or "if": that config only hands over to boot.cfg. A memdisk makes
+  # grub-mkimage set the prefix to (memdisk)/boot/grub; boot.cfg sets it to
+  # the ESP directory GRUB was started from.
+  install -m644 boot.cfg memdisk/boot.cfg
   bsdtar --format=ustar -cf memdisk.tar -C memdisk fonts boot.cfg
   printf '%s\n' 'configfile (memdisk)/boot.cfg' > early.cfg
   grub-mkimage -O x86_64-efi -p /EFI/big-secureboot --sbat sbat.csv \
@@ -244,7 +220,8 @@ package_big-secureboot() {
   )
   install=big-secureboot.install
   optdepends=(
-    'tpm2-tools: to read the TPM event log of the measured boot, and to unlock the disk with the TPM'
+    'tpm2-tools: to unlock the encrypted disk with the TPM'
+    'python: to unlock the encrypted disk with the TPM'
   )
   local shim="usr/lib/efi/shim/${_shimver}/EFI/fedora"
   install -Dm644 -t "$pkgdir/usr/share/big-secureboot" \
@@ -263,6 +240,7 @@ package_big-secureboot() {
   install -Dm644 big-secureboot-status.service "$pkgdir/usr/lib/systemd/system/big-secureboot-status.service"
   install -Dm644 big-secureboot-tpm.service "$pkgdir/usr/lib/systemd/system/big-secureboot-tpm.service"
   install -Dm755 big-secureboot "$pkgdir/usr/bin/big-secureboot"
+  install -Dm644 tpm.py "$pkgdir/usr/lib/big-secureboot/tpm.py"
   install -Dm644 90-big-secureboot.cfg "$pkgdir/etc/default/grub.d/90-big-secureboot.cfg"
   install -Dm644 90-big-secureboot.conf "$pkgdir/usr/lib/sysctl.d/90-big-secureboot.conf"
 }

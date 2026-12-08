@@ -193,86 +193,199 @@ class TestStub(unittest.TestCase):
         self.assertNotIn("prompt.cfg", self.stub("", themed="yes"))
 
 
+def load_tpm():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("tpm", os.path.join(ROOT, "big-secureboot", "tpm.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+tpm = load_tpm()
+UUID = "f370b1c4-7287-4a8e-bc5e-08a912ce9fad"
+
+
+def sha256(data):
+    import hashlib
+
+    return hashlib.sha256(data).digest()
+
+
+def chain(digests):
+    value = bytes(32)
+    for digest in digests:
+        value = sha256(value + digest)
+    return value
+
+
 class TestBootCfg(unittest.TestCase):
     """The boot.cfg built into big-secureboot's GRUB."""
 
+    def setUp(self):
+        with open(os.path.join(ROOT, "big-secureboot", "boot.cfg"), encoding="utf-8") as f:
+            self.lines = [line.strip() for line in f if line.strip() and not line.lstrip().startswith("#")]
+
+    def test_measured_commands_are_the_predicted_ones(self):
+        """Guards: regression: PCR 8 is predicted from tpm.PCR8_COMMANDS; a
+        boot.cfg that runs other commands up to the unlock never gets the key."""
+        key = f"/EFI/big-secureboot/tpm/{UUID}.key"
+        ran = []
+        for line in self.lines:
+            if line.startswith(("for ", "fi", "done", "else")):
+                continue
+            command = line.removeprefix("if ").removesuffix("; then")
+            command = command.replace('"$key"', key).replace('"$uuid"', UUID).replace("'", "")
+            ran.append(command)
+            if command.startswith("cryptomount ") and "-P tpm2" in command:
+                break
+        # The strings GRUB measured on the test VM (tpm2_eventlog, PCR 8).
+        self.assertEqual(ran, [c.format(uuid=UUID) for c in tpm.PCR8_COMMANDS])
+
     def test_open_disk_never_reaches_the_esp_config(self):
-        """Guards: security refusal: Esc from the menu of a disk the TPM opened
-        must not go on to the ESP's grub.cfg, which nothing measured."""
-        with open(os.path.join(ROOT, "big-secureboot", "PKGBUILD"), encoding="utf-8") as f:
-            text = f.read()
-        cfg = re.search(r"cat > memdisk/boot\.cfg <<'CFG'\n(.*?)\nCFG\n", text, re.S).group(1)
-        opened = re.search(r'\n(\s*)if cryptomount -u "\$uuid" -P tpm2; then\n(.*?)\n\1fi\n', cfg, re.S)
-        self.assertIsNotNone(opened, "the TPM unlock is not tested before the menu is loaded")
-        self.assertEqual(opened.group(2).rstrip().splitlines()[-1].strip(), "reboot")
+        """Guards: security refusal: once the TPM opened the disk, no file of
+        the ESP runs; what returns from the menu restarts the machine."""
+        start = next(i for i, line in enumerate(self.lines) if line.startswith("if cryptomount") and "-P tpm2" in line)
+        end = self.lines.index("fi", start)
+        opened = self.lines[start + 1 : end]
+        self.assertTrue(opened[-3].startswith("normal "), opened)
+        self.assertEqual(opened[-2:], ["reboot", "halt"])
+        self.assertFalse(any("$cmdpath" in line or "configfile" in line for line in opened))
 
 
-class TestTpmPredict(unittest.TestCase):
-    """big-secureboot's PCR prediction from the TPM event log."""
+def event_log(events, algorithms=((0x0004, 20), (0x000B, 32))):
+    """A crypto-agile TCG event log (TCG PC Client Platform Firmware Profile,
+    section 10): the Spec ID event in the SHA-1 format, then one event a tuple
+    (pcr, type, sha256 digest)."""
+    import struct
 
-    SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
+    spec = b"Spec ID Event03\0" + struct.pack("<IBBBBI", 0, 0, 2, 0, 2, len(algorithms))
+    spec += b"".join(struct.pack("<HH", alg, size) for alg, size in algorithms) + b"\0"
+    data = struct.pack("<II20sI", 0, tpm.EV_NO_ACTION, bytes(20), len(spec)) + spec
+    for pcr, kind, digest in events:
+        digests = b"".join(
+            struct.pack("<H", alg) + (digest if alg == 0x000B else bytes(size)) for alg, size in algorithms
+        )
+        data += struct.pack("<III", pcr, kind, len(algorithms)) + digests + struct.pack("<I", 3) + b"abc"
+    return data
 
-    @classmethod
-    def setUpClass(cls):
-        with open(cls.SCRIPT, encoding="utf-8") as f:
-            text = f.read()
-        cls.program = re.search(r"python3 -I -c '\n(.*?)\n' \"\$dir/tpm/\"", text, re.S).group(1)
 
-    @staticmethod
-    def event(num, pcr, kind, digest, command=None):
-        text = f"""- EventNum: {num}
-  PCRIndex: {pcr}
-  EventType: {kind}
-  DigestCount: 1
-  Digests:
-  - AlgorithmId: sha256
-    Digest: "{digest}"
-"""
-        if command:
-            text += f'  Event:\n    String: "grub_cmd: {command}\\0"\n'
-        return text
+class TestTpm(unittest.TestCase):
+    """tpm.py: what it reads and what it predicts for the TPM."""
 
-    def predict(self, log):
-        import hashlib
-        import tempfile
+    APP = 0x80000003
+    SEPARATOR = 0x4
+    AUTHORITY = 0x800000E0
+    IPL = 0xD
 
-        with tempfile.TemporaryDirectory() as tmp:
-            out = os.path.join(tmp, "pcrs.bin")
-            done = subprocess.run(
-                ["python3", "-I", "-c", self.program, "/EFI/big-secureboot/tpm/", out],
-                input="---\nevents:\n" + log, text=True, check=False, timeout=10,
-            )
-            if done.returncode:
-                return None
-            with open(out, "rb") as f:
-                return f.read()
+    def h(self, n):
+        return sha256(bytes([n]))
 
-    def test_every_measurement_before_the_unlock(self):
-        """Firmware apps before shim count in PCR 4; kernels loaded after the unlock do not."""
-        import hashlib
-
-        def h(n):
-            return hashlib.sha256(bytes([n])).hexdigest()
-
-        events = [
-            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(1)),  # a vendor boot manager
-            (7, "EV_EFI_VARIABLE_AUTHORITY", h(2)),
-            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(3)),  # shim
-            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(4)),  # GRUB
-            (8, "EV_IPL", h(5), "tpm2_key_protector_init -T (hd0,gpt1)/EFI/big-secureboot/tpm/x.key"),
-            (8, "EV_IPL", h(6), "cryptomount -u x -P tpm2"),
-            (4, "EV_EFI_BOOT_SERVICES_APPLICATION", h(7)),  # the kernel, after the unlock
+    def boot(self, shim, grub):
+        """A boot through a vendor boot manager, shim and GRUB, then the kernel."""
+        return [
+            (4, 0x80000007, self.h(1)),  # EV_EFI_ACTION
+            (7, self.AUTHORITY, self.h(2)),
+            (4, self.SEPARATOR, self.h(3)),
+            (4, self.APP, self.h(4)),  # a vendor boot manager
+            (4, self.APP, shim),
+            (7, self.AUTHORITY, self.h(5)),  # the CA that verified GRUB
+            (4, self.APP, grub),
+            *((8, self.IPL, sha256(c.format(uuid=UUID).encode())) for c in tpm.PCR8_COMMANDS),
+            (4, self.APP, self.h(6)),  # the kernel, after the unlock
+            (8, self.IPL, self.h(7)),
         ]
-        log = "".join(self.event(i, *e) for i, e in enumerate(events))
-        pcr = {4: bytes(32), 7: bytes(32), 8: bytes(32)}
-        for index, _, digest, *_ in events[:6]:
-            pcr[index] = hashlib.sha256(pcr[index] + bytes.fromhex(digest)).digest()
-        self.assertEqual(self.predict(log), pcr[4] + pcr[7] + pcr[8])
 
-    def test_boot_without_our_unlock(self):
-        """A boot that never ran our key protector gives no prediction."""
-        log = self.event(0, 8, "EV_IPL", "00" * 32, "cryptomount -u x")
-        self.assertIsNone(self.predict(log))
+    def live(self, events):
+        return b"".join(chain(d for p, _, d in events if p == pcr) for pcr in (4, 7, 8))
+
+    def test_event_log_round_trip(self):
+        events = self.boot(self.h(10), self.h(11))
+        self.assertEqual(tpm.read_event_log(event_log(events)), events)
+
+    def test_event_log_refusals(self):
+        """Guards: security refusal: a log without SHA-256 or cut short gives no prediction."""
+        sha1_only = event_log([(4, self.APP, self.h(1))], algorithms=((0x0004, 20),))
+        whole = event_log(self.boot(self.h(10), self.h(11)))
+        for data in (sha1_only, whole[:-2]):
+            with self.assertRaises(tpm.Refused):
+                tpm.read_event_log(data)
+
+    def test_prediction_for_the_installed_chain(self):
+        """PCR 4 keeps the firmware's events and takes the new shim and GRUB;
+        PCR 7 is this boot's up to GRUB; PCR 8 is boot.cfg's commands."""
+        shim, old_grub, new_grub = self.h(10), self.h(11), self.h(12)
+        events = self.boot(shim, old_grub)
+        values = tpm.prediction(events, self.live(events), shim, new_grub, UUID, require_grub=False)
+        commands = [
+            "search --no-floppy --set=root --file /EFI/big-secureboot/grubx64.efi",
+            "set cryptodisk_passphrase_tries=0",
+            rf"regexp --set=1:uuid /([0-9a-f-]+)\.key$ /EFI/big-secureboot/tpm/{UUID}.key",
+            f"tpm2_key_protector_init -s 0x81000001 -p 4,7,8 -b sha256 -k /EFI/big-secureboot/tpm/{UUID}.key",
+            f"cryptomount -u {UUID} -P tpm2",
+        ]
+        expected = (
+            chain([self.h(1), self.h(3), self.h(4), shim, new_grub])
+            + chain([self.h(2), self.h(5)])
+            + chain(sha256(c.encode()) for c in commands)
+        )
+        self.assertEqual(values, expected)
+
+    def test_prediction_refusals(self):
+        """Guards: security refusal: a boot that did not run the installed
+        chain, or whose log does not match the TPM, is never sealed to."""
+        shim, grub = self.h(10), self.h(11)
+        events = self.boot(shim, grub)
+        live = self.live(events)
+        cases = {
+            "another shim": (events, live, self.h(20), grub, False),
+            "another GRUB": (events, live, shim, self.h(21), True),
+            "log not the TPM's": (events, bytes(96), shim, grub, False),
+            "no GRUB measurements": ([e for e in events if e[0] != 8], self.live([e for e in events if e[0] != 8]), shim, grub, False),
+        }
+        for name, (log, values, installed_shim, installed_grub, require_grub) in cases.items():
+            with self.subTest(name), self.assertRaises(tpm.Refused):
+                tpm.prediction(log, values, installed_shim, installed_grub, UUID, require_grub)
+        tpm.prediction(events, live, shim, grub, UUID, require_grub=True)
+
+    def test_secure_boot_state(self):
+        """Guards: security refusal: shim's validation off counts as Secure Boot off."""
+        self.assertTrue(tpm.secure_boot_on("SecureBoot enabled\n"))
+        self.assertFalse(tpm.secure_boot_on("SecureBoot disabled\n"))
+        self.assertFalse(tpm.secure_boot_on("SecureBoot enabled\nSecureBoot validation is disabled in shim\n"))
+        self.assertFalse(tpm.secure_boot_on(""))
+
+    def test_layouts(self):
+        """Guards: regression: only the layouts boot.cfg opens are accepted."""
+        luks = ["cryptodisk", "luks2", "gcry_rijndael", "gcry_rijndael", "gcry_sha256"]
+        self.assertEqual(tpm.check_layout(luks, [UUID.upper()], "/@/boot/grub"), UUID)
+        self.assertEqual(tpm.check_layout(luks, [UUID], "/boot/grub"), UUID)
+        refused = {
+            "not encrypted": ([], [], "/@/boot/grub"),
+            "LVM on LUKS": (luks + ["lvm"], [UUID], "/boot/grub"),
+            "RAID": (luks + ["mdraid1x"], [UUID], "/boot/grub"),
+            "two LUKS volumes": (luks, [UUID, UUID.replace("f", "e")], "/boot/grub"),
+            "separate /boot": (luks, [UUID], "/grub"),
+            "other subvolume": (luks, [UUID], "/@root/boot/grub"),
+        }
+        for name, args in refused.items():
+            with self.subTest(name), self.assertRaises(tpm.Refused):
+                tpm.check_layout(*args)
+
+    @unittest.skipUnless(
+        os.path.exists("/usr/lib/systemd/systemd-pcrlock") and os.path.exists("/usr/lib/systemd/boot/efi/systemd-bootx64.efi"),
+        "needs systemd-pcrlock and systemd-boot as the Authenticode oracle",
+    )
+    def test_authenticode_matches_systemd(self):
+        import json
+
+        image = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+        out = subprocess.run(
+            ["/usr/lib/systemd/systemd-pcrlock", "lock-pe", "--pcr=4", image],
+            capture_output=True, text=True, check=True, timeout=30,
+        ).stdout
+        digests = [d["digest"] for r in json.loads(out)["records"] for d in r["digests"] if d["hashAlg"] == "sha256"]
+        self.assertEqual(tpm.authenticode(image).hex(), digests[0])
 
 
 if __name__ == "__main__":
