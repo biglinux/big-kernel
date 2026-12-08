@@ -441,10 +441,11 @@ def enable(esp):
     write_record({"uuid": uuid, "slot": slot, "sealed": values.hex(), "blob": sha256(blob), "state": "active"})
     if run("systemctl", "enable", UNIT, check=False).returncode:
         print(
-            f"Warning: {UNIT} could not be enabled, so nothing seals the key again after an update: "
-            f"sudo systemctl enable {UNIT}"
+            f"Warning: the TPM unlocks the disk from the next start, but {UNIT} could not be enabled, "
+            f"so nothing seals the key again after an update: sudo systemctl enable {UNIT}"
         )
-    print("Done: from the next start, the TPM unlocks the disk.")
+    else:
+        print("Done: from the next start, the TPM unlocks the disk.")
 
 
 def disable(esp):
