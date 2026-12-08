@@ -85,6 +85,7 @@ need_uefi() { [[ -d /sys/firmware/efi ]] || die "this system did not boot in UEF
 # boot unit and a command typed by hand can overlap. Held until exit.
 # Root's alone: a lock any user could open, they could also hold.
 take_lock() {
+  [[ -z ${lock:-} ]] || return 0
   local file=${RECORD%/*}/lock
   mkdir -p "${RECORD%/*}"
   (umask 077 && : >>"$file")
@@ -281,6 +282,8 @@ ensure_boot_entry() {
     (( ${#entries[@]} )) || die "the new boot entry is not in the firmware's list"
   fi
   keep=${entries[0]}
+  # An inactive entry the firmware skips, should the one kept be one.
+  efibootmgr -q -b "$keep" -a || say "Warning: could not activate the boot entry \"$LABEL\"."
   for n in "${entries[@]:1}"; do efibootmgr -q -b "$n" -B || true; done
   order=$(efibootmgr | sed -n 's/^BootOrder: //p')
   if [[ $order != "$keep"* ]]; then
@@ -402,6 +405,8 @@ retired_kernels() {
   local kernel old
   for kernel in "$MODULES"/*/vmlinuz; do
     [[ -f $kernel ]] || continue
+    # A kernel whose signatures cannot be read might need the key: stop.
+    sbverify --list "$kernel" >/dev/null 2>&1 || die "the signatures of $kernel cannot be read"
     for old in "$RETIRED"/*.der; do
       if [[ -f $old ]] && signed_by "$old" "$kernel"; then
         printf '%s\n' "$kernel"
@@ -519,8 +524,10 @@ EOF
 # big-grub-config, never at boot, where / may be a snapshot.
 cmd_refresh() {
   need_root refresh
-  [[ -d /sys/firmware/efi ]] && enabled || exit 0
+  [[ -d /sys/firmware/efi ]] || exit 0
+  # Checked under the lock: a disable that ran meanwhile is not undone.
   take_lock
+  enabled || exit 0
   local esp
   esp=$(find_esp)
   install_loaders
@@ -552,8 +559,8 @@ cmd_refresh() {
 cmd_kernels() {
   need_root kernels
   local retired=''
+  take_lock
   if [[ -d /sys/firmware/efi ]] && enabled; then
-    take_lock
     retired=$(retire_keys)
   fi
   if [[ -n $retired ]]; then
@@ -708,6 +715,7 @@ cmd_status() {
       ;;
     unknown) say "  [?]     the TPM unlock of the disk (run it with sudo to check)" ;;
     adding) say "  [?]     the TPM unlock was being turned on; if that stopped, sudo big-secureboot tpm disable undoes it" ;;
+    disabling) say "  [?]     the TPM unlock was being turned off; if that stopped, sudo big-secureboot tpm disable finishes it" ;;
   esac
   say "Easy Anti-Cheat requirements:"
   check "Secure Boot on" "$secure_boot"
@@ -758,6 +766,10 @@ cmd_tpm() {
   fi
   local esp
   esp=$(find_esp)
+  # The boot unit may write only these (big-secureboot-tpm.service).
+  if [[ $1 == enable && $esp != @(/boot/efi|/efi|/boot) ]]; then
+    die "the ESP is mounted at $esp; the TPM unlock needs it at /boot/efi, /efi or /boot"
+  fi
   python3 -I "$TPM" "$1" "$esp"
   # The boot unit's reseal is recorded by big-secureboot-status.service, which
   # runs after it: mokutil --list-enrolled spins without CAP_SYS_ADMIN, which
@@ -769,7 +781,8 @@ case ${1:-} in
   enable)  shift; cmd_enable "$@" ;;
   disable) shift; cmd_disable "$@" ;;
   refresh) cmd_refresh ;;
-  record)  cmd_record ;;
+  # The lock keeps a record taken at boot from landing after a change.
+  record)  take_lock; cmd_record ;;
   kernels) cmd_kernels ;;
   status)  shift; cmd_status "$@" ;;
   tpm)     shift; cmd_tpm "$@" ;;
