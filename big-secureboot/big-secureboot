@@ -686,6 +686,7 @@ cmd_status() {
       fail=$((fail + 1))
       ;;
     unknown) say "  [?]     the TPM unlock of the disk (run it with sudo to check)" ;;
+    adding) say "  [?]     the TPM unlock was being turned on; if that stopped, sudo big-secureboot tpm disable undoes it" ;;
   esac
   say "Easy Anti-Cheat requirements:"
   check "Secure Boot on" "$secure_boot"

@@ -76,7 +76,12 @@ TPM_ENV = {**os.environ, "TPM2TOOLS_TCTI": "device:/dev/tpmrm0"}
 
 
 def run(*argv, check=True):
-    return subprocess.run(argv, capture_output=True, check=check, timeout=120, env=TPM_ENV)
+    try:
+        return subprocess.run(argv, capture_output=True, check=check, timeout=30, env=TPM_ENV)
+    except FileNotFoundError:
+        raise Refused(f"{argv[0]} is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise Refused(f"{argv[0]} did not answer within 30 seconds") from None
 
 
 def read_event_log(data):
@@ -90,7 +95,7 @@ def read_event_log(data):
 def parse_event_log(data):
     # The first event is in the SHA-1 format and holds the Spec ID event,
     # which gives each algorithm's digest size.
-    pcr, kind, _, size = struct.unpack_from("<II20sI", data, 0)
+    _, _, _, size = struct.unpack_from("<II20sI", data, 0)
     spec = data[32 : 32 + size]
     if not spec.startswith(b"Spec ID Event03\0"):
         raise Refused("the TPM event log is not in the crypto-agile format")
@@ -332,7 +337,10 @@ def layout():
 def free_slot(device):
     dump = json.loads(run("cryptsetup", "luksDump", "--dump-json-metadata", device).stdout)
     used = {int(n) for n in dump["keyslots"]}
-    return next(n for n in range(32) if n not in used)
+    free = [n for n in range(32) if n not in used]
+    if not free:
+        raise Refused(f"{device} has no free key slot")
+    return free[0]
 
 
 WARNING = """\
@@ -371,18 +379,17 @@ def enable(esp):
         raise Refused("nothing was changed")
     # The passphrase that stays for recovery, proved before anything changes.
     if subprocess.run(["cryptsetup", "open", "--test-passphrase", device], check=False).returncode:
-        raise Refused("the disk password was not accepted; nothing was changed")
+        raise Refused("the disk password was not accepted; the disk was not changed")
     ensure_srk()
     STATE.mkdir(mode=0o700, exist_ok=True)
-    key = STATE / "tpm.key.new"
-    with open(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+    # The key under its final name and the record before the slot: a run cut
+    # short leaves what disable needs to remove the slot.
+    with open(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         f.write(os.urandom(64))
-    added = False
+    adding = False
     try:
-        blob = seal(key, values)
+        blob = seal(KEY, values)
         slot = free_slot(device)
-        # Written first, so a run cut short leaves the slot it may have added
-        # named for disable.
         write_record({"uuid": uuid, "slot": slot, "sealed": values.hex(), "state": "adding"})
         # The key is random: a slow key derivation would only slow GRUB down.
         unlock = ["--key-file", "/crypto_keyfile.bin"] if os.access("/crypto_keyfile.bin", os.R_OK) else []
@@ -397,19 +404,18 @@ def enable(esp):
             "--iter-time",
             "100",
         ]
-        added = subprocess.run([*add, device, str(key)], check=False).returncode == 0
-        if not added:
-            raise Refused(f"the TPM key could not be added to {device}; nothing was changed")
-        test = ["cryptsetup", "open", "--test-passphrase", "--key-slot", str(slot), "--key-file", str(key), device]
-        opened = run(*test, check=False)
-        if opened.returncode:
-            raise Refused(f"the new key slot {slot} does not open {device}; nothing was changed")
+        adding = True
+        if subprocess.run([*add, device, str(KEY)], check=False).returncode:
+            raise Refused(f"the TPM key could not be added to {device}; the disk was not changed")
+        test = ["cryptsetup", "open", "--test-passphrase", "--key-slot", str(slot), "--key-file", str(KEY), device]
+        if run(*test, check=False).returncode:
+            raise Refused(f"the new key slot {slot} does not open {device}")
         publish(esp, uuid, blob)
-        os.replace(key, KEY)
     except BaseException:
-        if added:
-            run("cryptsetup", "luksRemoveKey", "-q", device, str(key), check=False)
-        key.unlink(missing_ok=True)
+        # Removes the slot this key opens, if the add got that far.
+        if adding:
+            subprocess.run(["cryptsetup", "luksRemoveKey", "-q", device, str(KEY)], capture_output=True, check=False)
+        KEY.unlink(missing_ok=True)
         RECORD.unlink(missing_ok=True)
         raise
     write_record({"uuid": uuid, "slot": slot, "sealed": values.hex(), "state": "active"})
@@ -434,12 +440,14 @@ def disable(esp):
         opened = run(
             "cryptsetup", "open", "--test-passphrase", "--key-slot", slot, "--key-file", str(KEY), device, check=False
         )
-        if opened.returncode:
+        if opened.returncode == 0:
+            run("cryptsetup", "luksRemoveKey", "-q", device, str(KEY))
+            dump = json.loads(run("cryptsetup", "luksDump", "--dump-json-metadata", device).stdout)
+            if slot in dump["keyslots"]:
+                raise Refused(f"key slot {slot} of {device} is still there")
+        elif record.get("state") != "adding":
             raise Refused(f"{KEY} does not open key slot {slot} of {device}; nothing more was changed")
-        run("cryptsetup", "luksRemoveKey", "-q", device, str(KEY))
-        dump = json.loads(run("cryptsetup", "luksDump", "--dump-json-metadata", device).stdout)
-        if slot in dump["keyslots"]:
-            raise Refused(f"key slot {slot} of {device} is still there")
+        # An enable cut short before its slot was added leaves only the key.
         KEY.unlink()
     else:
         device = luks_device(uuid)
