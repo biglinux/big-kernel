@@ -655,9 +655,16 @@ cmd_status() {
   say "Easy Anti-Cheat requirements:"
   check "Secure Boot on" "$secure_boot"
   check "no MOK besides the BigLinux key" "${others:-0}" 0
-  if [[ -n $(retired_enrolled) ]]; then
-    say "          an old BigLinux key: sudo big-secureboot refresh asks to remove it"
-  fi
+  local old hint=''
+  while IFS= read -r old; do
+    [[ -n $old ]] || continue
+    if ! has_key --list-delete "$old"; then
+      hint="sudo big-secureboot refresh asks to remove it"
+      break
+    fi
+    hint="choose \"Delete MOK\" on the blue screen at the next boot (password: $PASSWORD)"
+  done <<<"$(retired_enrolled)"
+  [[ -z $hint ]] || say "          an old BigLinux key: $hint"
   check "TPM 2.0" "$tpm"
   check "kernel linux-big" "$linux_big"
   check "no unsigned module loaded" "$tainted" no
