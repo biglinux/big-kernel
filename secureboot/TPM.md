@@ -32,8 +32,8 @@ sudo big-secureboot status        # "the TPM unlocks the disk", or why not
 The layout BigLinux's installer creates: `/boot/grub` on a file system directly
 on one LUKS2 volume, at `/@/boot/grub` (btrfs) or `/boot/grub`. `tpm enable`
 refuses LUKS1, LVM or RAID on LUKS, a second LUKS volume, a separate
-`/boot` and another subvolume, and a second BigLinux whose own
-`\EFI\big-secureboot` GRUB could find first.
+`/boot` and another subvolume, an `@` beside a top-level `/boot/grub`, and a
+second BigLinux whose own `\EFI\big-secureboot` GRUB could find first.
 
 ## How it works
 

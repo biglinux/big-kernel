@@ -319,13 +319,13 @@ def luks_device(uuid):
     return out.stdout.decode().strip()
 
 
-def check_layout(abstraction, uuids, directory, subvolumes=()):
+def check_layout(abstraction, uuids, directory, at_beside=False):
     """The LUKS UUID boot.cfg can open, when grub-probe and grub-mkrelpath
     say /boot/grub is a file system directly on one LUKS2 volume, in one of
     GRUB_DIRS. LUKS1 is left out: cryptsetup dumps no LUKS1 header as JSON,
-    and the unlock was never tried on one. subvolumes are the btrfs ones of
-    that file system: boot.cfg prefers /@/boot/grub when it exists, whichever
-    one the system mounts."""
+    and the unlock was never tried on one. at_beside: that file system's top
+    holds an @ (subvolume or directory) next to /boot/grub, whose menu
+    boot.cfg would prefer."""
     if "cryptodisk" not in abstraction:
         raise Refused("/boot is not on an encrypted disk: there is no passphrase for the TPM to replace")
     other = [m for m in abstraction if m not in ("cryptodisk", "luks2") and not m.startswith("gcry_")]
@@ -334,8 +334,8 @@ def check_layout(abstraction, uuids, directory, subvolumes=()):
             "the TPM unlock supports /boot/grub on a file system directly on one LUKS2 volume, "
             f"in {' or '.join(GRUB_DIRS)}; this one is {directory} on {' '.join(abstraction)}"
         )
-    if directory == "/boot/grub" and "@" in subvolumes:
-        raise Refused("/boot/grub is outside the @ subvolume, which GRUB would load its menu from after the TPM unlock")
+    if directory == "/boot/grub" and at_beside:
+        raise Refused("/boot/grub is beside an @ at the top of its file system, whose menu GRUB would load after the TPM unlock")
     return uuids[0].lower()
 
 
@@ -343,11 +343,8 @@ def layout():
     abstraction = run("grub-probe", "--target=abstraction", "/boot/grub").stdout.decode().split()
     uuids = run("grub-probe", "--target=cryptodisk_uuid", "/boot/grub", check=False).stdout.decode().split()
     directory = run("grub-mkrelpath", "/boot/grub").stdout.decode().strip()
-    subvolumes = []
-    if run("grub-probe", "--target=fs", "/boot/grub").stdout.decode().strip() == "btrfs":
-        listed = run("btrfs", "subvolume", "list", "/boot/grub").stdout.decode().splitlines()
-        subvolumes = [line.partition(" path ")[2] for line in listed]
-    return check_layout(abstraction, uuids, directory, subvolumes)
+    # A directory of /boot/grub means that file system's top is mounted at /.
+    return check_layout(abstraction, uuids, directory, os.path.lexists("/@"))
 
 
 def keyslots(device):
@@ -437,12 +434,12 @@ def enable(esp):
         RECORD.unlink(missing_ok=True)
         raise
     write_record({"uuid": uuid, "slot": slot, "sealed": values.hex(), "blob": sha256(blob), "state": "active"})
-    print("Done: from the next start, the TPM unlocks the disk.")
     if run("systemctl", "enable", UNIT, check=False).returncode:
         print(
             f"Warning: {UNIT} could not be enabled, so nothing seals the key again after an update: "
             f"sudo systemctl enable {UNIT}"
         )
+    print("Done: from the next start, the TPM unlocks the disk.")
 
 
 def disable(esp):

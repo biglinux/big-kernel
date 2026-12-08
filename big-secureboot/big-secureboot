@@ -285,9 +285,13 @@ ensure_boot_entry() {
     (( ${#entries[@]} )) || die "the new boot entry is not in the firmware's list"
   fi
   keep=${entries[0]}
-  # The firmware skips an inactive entry.
-  efibootmgr -q -b "$keep" -a || say "Warning: could not activate the boot entry \"$LABEL\"."
-  for n in "${entries[@]:1}"; do efibootmgr -q -b "$n" -B || true; done
+  # The firmware skips an inactive entry; the duplicates stay while the kept
+  # one cannot be activated, since one of them may be the active one.
+  if efibootmgr -q -b "$keep" -a; then
+    for n in "${entries[@]:1}"; do efibootmgr -q -b "$n" -B || true; done
+  else
+    say "Warning: could not activate the boot entry \"$LABEL\"."
+  fi
   order=$(efibootmgr | sed -n 's/^BootOrder: //p')
   if [[ $order != "$keep"* ]]; then
     rest=,$order,
