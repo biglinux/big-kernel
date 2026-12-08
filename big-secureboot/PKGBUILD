@@ -172,8 +172,10 @@ build() {
   done
   rm -rf memdisk
   install -Dm644 -t memdisk/fonts "${fonts[@]}"
-  # A memdisk makes grub-mkimage set the prefix to (memdisk)/boot/grub;
-  # boot.cfg sets it to the ESP directory GRUB was started from.
+  # GRUB reads the built-in config with its rescue parser, which knows no
+  # "for" or "if": that config only hands over to boot.cfg. A memdisk makes
+  # grub-mkimage set the prefix to (memdisk)/boot/grub; boot.cfg sets it to
+  # the ESP directory GRUB was started from.
   install -m644 boot.cfg memdisk/boot.cfg
   bsdtar --format=ustar -cf memdisk.tar -C memdisk fonts boot.cfg
   printf '%s\n' 'configfile (memdisk)/boot.cfg' > early.cfg
@@ -199,8 +201,6 @@ set prefix=(memdisk)
 configfile /boot/grub/grub.cfg
 CFG
   bsdtar --format=ustar -cf live-memdisk.tar -C live-memdisk fonts boot.cfg
-  # GRUB reads the built-in config with its rescue parser, which knows no
-  # "for" or "if": that config only hands over to boot.cfg.
   printf '%s\n' 'configfile (memdisk)/boot.cfg' > live-early.cfg
   grub-mkimage -O x86_64-efi -p /EFI/BOOT --sbat sbat.csv \
     -m live-memdisk.tar -c live-early.cfg -o grubx64-live.efi "${_grub_live_modules[@]}"

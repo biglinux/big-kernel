@@ -86,8 +86,8 @@ sudo sbsign --key KEY --cert CRT --output /usr/lib/modules/VERSION/vmlinuz /usr/
 sudo cp /usr/lib/modules/VERSION/vmlinuz /boot/vmlinuz-linux-bigNN
 ```
 
-A locally built module package is not signed: the module row needs one from a
-testing build, which the CI signs.
+A locally built module package is not signed: for the module row, install a
+kernel and its module package from a testing build, which the CI signs.
 
 | Check | Expected |
 |---|---|
