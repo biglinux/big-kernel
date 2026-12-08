@@ -1,0 +1,51 @@
+# Seals the disk's TPM key again for the installed shim and GRUB when this
+# boot ran them and the values differ from the sealed ones, or the TPM lost
+# its storage key (cleared): after a shim, Secure Boot or firmware change the
+# TPM keeps the key, GRUB asks the passphrase once, and this boot tells the
+# new values. Enabled by "big-secureboot tpm enable".
+[Unit]
+Description=Seal the BigLinux disk key to the TPM for this boot chain
+ConditionPathExists=/etc/big-secureboot/tpm.conf
+# The TPM's driver may load after the unit is queued.
+After=tpm2.target
+
+[Service]
+# The status unit records the TPM state after it. It holds multi-user.target
+# for its run, a few hundred milliseconds; the login screen does not wait.
+Type=oneshot
+ExecStart=/usr/bin/big-secureboot tpm reseal
+# It reads the event log and talks to the TPM, and writes only the sealed
+# key on the ESP, its record and the lock it shares with the pacman hook in
+# /run/big-secureboot, which the status unit's record also keeps. Root owns
+# all of them, so it needs no capability. The ESP is named by its mount
+# point (find_esp's candidates): below an automounted ESP nothing exists yet
+# when the unit's namespace is set up.
+RuntimeDirectory=big-secureboot
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/big-secureboot -/boot/efi -/efi -/boot
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+DeviceAllow=/dev/tpmrm0 rw
+CapabilityBoundingSet=
+TimeoutStartSec=1min
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

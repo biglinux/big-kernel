@@ -1,0 +1,17 @@
+# install-grub (98-install-grub), big-grub-config's loader hook and
+# grub-theme-biglinux's encryption prompt copy an unsigned GRUB over
+# \EFI\BOOT\BOOTX64.EFI; with Secure Boot on, that fallback would no longer
+# start. This runs after them and puts shim back there, when big-secureboot
+# is enabled.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = grub
+Target = big-grub-config
+Target = grub-theme-biglinux
+
+[Action]
+Description = Keeping the Secure Boot loaders in place...
+When = PostTransaction
+Exec = /usr/bin/big-secureboot refresh

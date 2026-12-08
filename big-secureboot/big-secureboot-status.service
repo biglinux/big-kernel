@@ -1,0 +1,44 @@
+# Records, at each boot, what big-secureboot status --json says as root (the
+# MokList and the ESP are root's), for programs that run as a user: whether
+# the key was enrolled on the blue screen shows only after that boot.
+[Unit]
+Description=Record the BigLinux Secure Boot status
+ConditionPathExists=/sys/firmware/efi
+# The TPM state it records is the one this boot's reseal left.
+After=big-secureboot-tpm.service
+
+[Service]
+# Nothing waits for it: Type=exec does not hold multi-user.target.
+Type=exec
+ExecStart=/usr/bin/big-secureboot record
+# It only reads the ESP, the EFI variables and the kernels, and writes the
+# record into its runtime directory, kept after it exits for the readers.
+# ProtectKernelModules= would hide the kernels in /usr/lib/modules; without
+# CAP_SYS_MODULE it loads no module all the same.
+RuntimeDirectory=big-secureboot
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+# mokutil reads the MokList only with CAP_SYS_ADMIN; without it, it spins
+# instead of failing, so the run also has a time limit.
+CapabilityBoundingSet=CAP_SYS_ADMIN
+RuntimeMaxSec=1min
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
