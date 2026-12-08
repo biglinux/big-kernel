@@ -8,7 +8,7 @@ Boot on.
 ```bash
 sudo big-secureboot tpm enable    # asks to confirm, then the disk password
 sudo big-secureboot tpm disable   # the disk password is asked at every start again
-big-secureboot status             # "the TPM unlocks the disk", or why not
+sudo big-secureboot status        # "the TPM unlocks the disk", or why not
 ```
 
 ## What it protects, and what not
@@ -83,7 +83,7 @@ leaves the sealed key as it is and `status` says why (`recovery-required`).
 
 | `status` says | Do |
 |---|---|
-| Secure Boot is off, or shim's validation is | Turn Secure Boot on again; the next start unlocks. |
+| Secure Boot is off, or shim's validation is | Turn Secure Boot on again in the firmware; if it is on, shim's validation is off: `sudo mokutil --enable-validation`, confirmed on the blue screen. The next start unlocks. |
 | this boot did not run the installed GRUB | `sudo big-secureboot refresh`, then restart. |
 | this boot did not start through the installed shim | Start once through "BigLinux Secure Boot". |
 | the TPM event log does not match the TPM's PCRs | The firmware's log is unusable: turn the TPM unlock off. |

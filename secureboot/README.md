@@ -58,11 +58,14 @@ secureboot/make-keys.sh signing ~/biglinux-sb
 ```
 
 Commit the new `biglinux-secureboot-signing.crt`, put the new key and
-certificate in the `secureboot` environment, and rebuild the kernels and every
-module package together, each with a new pkgrel: a kernel trusts the modules
-signed with the key whose certificate it carries.
+certificate in the `secureboot` environment, and rebuild big-secureboot, the
+kernels and every module package together, each with a new pkgrel: a kernel
+trusts the modules signed with the key whose certificate it carries, and
+big-secureboot's GRUB is signed with the key too.
 
 A leaked signing key stays trusted by shim until its certificate is revoked
-(`mokutil --mokx --import`, confirmed on the blue screen of every machine);
-only a new CA, enrolled again by everyone, removes it for good. Keep the CA's
-key where no CI and no network reaches it.
+(`mokutil --mokx --import`, confirmed on the blue screen of every machine),
+and only a new CA, enrolled again by everyone, removes it for good. Revoke it
+only once the machines run the GRUB and kernels signed with the new key:
+shim refuses whatever the old one signed. Keep the CA's key where no CI and no
+network reaches it.
