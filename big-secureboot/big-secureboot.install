@@ -22,7 +22,10 @@ post_upgrade() {
 
 # Before the files go: the loaders and the boot entry leave the ESP.
 pre_remove() {
-  /usr/bin/big-secureboot disable || true
+  if ! /usr/bin/big-secureboot disable; then
+    echo "big-secureboot: not everything was taken out of the boot (the TPM key slot or the loaders may remain)."
+    echo "Install big-secureboot again and run: sudo big-secureboot disable"
+  fi
   systemctl disable big-secureboot-status.service big-secureboot-tpm.service >/dev/null 2>&1 || true
 }
 

@@ -154,9 +154,11 @@ build() {
   { cat /usr/lib/grub/x86_64-efi/sbat.csv; sed "s|@VERSION@|$grubver|" sbat.csv.in; } > sbat.csv
   # The lowest GRUB generation the shim's own revocations still start.
   generation=$(awk -F, '$1 == "grub" { print $2 }' sbat.csv)
-  floor=$(objcopy -O binary --only-section=.sbatlevel \
-    "usr/lib/efi/shim/${_shimver}/EFI/fedora/shimx64.efi" /dev/stdout |
-    tr -c '[:print:]' '\n' | awk -F, '$1 == "grub" && $2 > floor { floor = $2 } END { print floor + 0 }')
+  # Into a file: some objcopy versions fail to write to a pipe.
+  objcopy -O binary --only-section=.sbatlevel \
+    "usr/lib/efi/shim/${_shimver}/EFI/fedora/shimx64.efi" sbatlevel.bin
+  floor=$(tr -c '[:print:]' '\n' <sbatlevel.bin |
+    awk -F, '$1 == "grub" && $2 > floor { floor = $2 } END { print floor + 0 }')
   if [[ -z $generation ]] || (( floor == 0 )); then
     error "the GRUB generation or the shim's SBAT level could not be read"
     return 1
