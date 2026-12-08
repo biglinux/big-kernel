@@ -78,9 +78,12 @@ need_root() { (( EUID == 0 )) || die "run it as root (sudo big-secureboot $1)"; 
 need_uefi() { [[ -d /sys/firmware/efi ]] || die "this system did not boot in UEFI mode; Secure Boot needs UEFI"; }
 # One writer of the ESP and the TPM record at a time: the pacman hook, the
 # boot unit and a command typed by hand can overlap. Held until exit.
+# Root's alone: a lock any user could open, they could also hold.
 take_lock() {
+  local file=${RECORD%/*}/lock
   mkdir -p "${RECORD%/*}"
-  exec {lock}>"${RECORD%/*}/lock"
+  [[ -e $file ]] || (umask 077 && : >"$file")
+  exec {lock}>"$file"
   flock "$lock"
 }
 
@@ -565,7 +568,8 @@ cmd_disable() {
   take_lock
   # The TPM key opens the disk without the passphrase: its slot goes first.
   if [[ -f $TPM_RECORD ]]; then
-    python3 -I "$TPM" disable "$(find_esp)" || die "the TPM unlock could not be turned off; nothing more was changed"
+    esp=$(find_esp)
+    python3 -I "$TPM" disable "$esp" || die "the TPM unlock could not be turned off; nothing more was changed"
   fi
   # MokManager, which confirms the removal, starts from shim: the loaders
   # stay until the user has been through the blue screen.
@@ -730,9 +734,12 @@ cmd_tpm() {
     [[ $1 == disable ]] && say "The TPM unlock is off."
     return 0
   fi
-  python3 -I "$TPM" "$1" "$(find_esp)"
+  local esp
+  esp=$(find_esp)
+  python3 -I "$TPM" "$1" "$esp"
   # The boot unit's reseal is recorded by big-secureboot-status.service, which
-  # runs after it: mokutil spins without CAP_SYS_ADMIN, which that unit lacks.
+  # runs after it: mokutil --list-enrolled spins without CAP_SYS_ADMIN, which
+  # that unit lacks.
   [[ $1 == reseal ]] || cmd_record
 }
 
