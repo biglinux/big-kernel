@@ -51,6 +51,7 @@ gaming or not, on the hardware our users actually have.
 | **BORE CPU scheduler** | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
 | **POC idle CPU selector** | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
+| **evdev close without waiting** | [Zen kernel](https://github.com/zen-kernel/zen-kernel), by Kenny Levinsen |
 | **Intel Xe / i915 fixes** | BigLinux, sent upstream and reviewed on the kernel mailing lists |
 | **Compiler** | Clang/LLVM with ThinLTO and AutoFDO support |
 
@@ -59,9 +60,15 @@ gaming or not, on the hardware our users actually have.
 The **B**urst-**O**riented **R**esponse **E**nhancer builds on the kernel's
 EEVDF scheduler. It tracks how long each task runs in bursts and favours
 interactive work — the game, the desktop, audio — over tasks that hold the CPU
-for long stretches, such as a compiler or a background download. The effect is
-most visible exactly when the machine is busy: fewer stutters, a desktop that
-keeps responding.
+for long stretches, such as a compiler or a background download.
+
+BigLinux ships it switched off (`kernel.sched_bore=0`, set by `scx-scheds-biglinux`)
+and runs the sched_ext scheduler `scx_cosmos` instead, which replaces the fair
+scheduler while it is loaded. Measured on a Ryzen laptop with `cargo build -j16`
+beside a fullscreen 1080p60 video decoded in software, the video dropped
+227-310 frames a minute with BORE, 77-93 with plain EEVDF and 7-12 with
+`scx_cosmos`; no BORE setting brought it near EEVDF. BORE stays in the kernel,
+to be switched on with `sudo sysctl kernel.sched_bore=1`.
 
 ### POC — finding a free CPU faster
 
@@ -129,7 +136,7 @@ changes only this:
 |---|---|---|
 | Compiler | GCC | **Clang/LLVM** |
 | Link-time optimisation | none | **ThinLTO** (`CONFIG_LTO_CLANG_THIN`) |
-| CPU scheduler | EEVDF | **EEVDF + BORE** (`CONFIG_SCHED_BORE`) |
+| CPU scheduler | EEVDF | **EEVDF + BORE** (`CONFIG_SCHED_BORE`; BigLinux turns it off) |
 | Idle CPU selection | linear scan | **POC** (`CONFIG_SCHED_POC_SELECTOR`) |
 | Profile-guided optimisation | no | **ready** (`CONFIG_AUTOFDO_CLANG`) |
 | Default I/O scheduler | — | **ADIOS** (`CONFIG_MQ_IOSCHED_DEFAULT_ADIOS`) |
@@ -167,6 +174,12 @@ order its PKGBUILD lists them. The tables describe the current series, 7.3.
 | `0200-sched-bore` | BORE 7.0.1 (6.8.0 on 7.2) |
 | `0201-block-adios` | ADIOS 3.3.0r2 |
 | `0202-sched-poc-selector` | POC 3.0.0 (2.6.3 on 7.2) |
+
+**Input (7.3)**
+
+| Patch | What it does |
+|---|---|
+| `0206-evdev-call-rcu-detach` | frees a closed input-device client after the RCU grace period instead of waiting for it: closing 1000 evdev handles takes 0.013 s instead of 4.1 s (Zen) |
 
 **From the Manjaro kernel** — AMD GPU race fix and brightness curve check, USB
 VHCI suspend, Realtek audio, Intel Wi-Fi, unprivileged user namespaces sysctl,
@@ -244,8 +257,9 @@ does that by itself for testing.
 
 ```bash
 uname -r                                  # 7.3.x-N-big
-sudo dmesg | grep -i "BORE CPU Scheduler" # BORE is active
-sysctl kernel.sched_bore                  # 1 = enabled
+sudo dmesg | grep -i "BORE CPU Scheduler" # BORE is built in
+sysctl kernel.sched_bore                  # 0 on BigLinux (scx-scheds-biglinux), 1 = enabled
+cat /sys/kernel/sched_ext/root/ops       # the sched_ext scheduler loaded, if any
 sysctl kernel.sched_poc_selector          # 1 = enabled
 cat /sys/block/*/queue/scheduler          # adios is listed, the active one in [brackets]
 zgrep LTO_CLANG_THIN /proc/config.gz      # CONFIG_LTO_CLANG_THIN=y
