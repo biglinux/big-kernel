@@ -75,13 +75,13 @@ class Refused(Exception):
 TPM_ENV = {**os.environ, "TPM2TOOLS_TCTI": "device:/dev/tpmrm0"}
 
 
-def run(*argv, check=True):
+def run(*argv, check=True, timeout=30):
     try:
-        return subprocess.run(argv, capture_output=True, check=check, timeout=30, env=TPM_ENV)
+        return subprocess.run(argv, capture_output=True, check=check, timeout=timeout, env=TPM_ENV)
     except FileNotFoundError:
         raise Refused(f"{argv[0]} is not installed") from None
     except subprocess.TimeoutExpired:
-        raise Refused(f"{argv[0]} did not answer within 30 seconds") from None
+        raise Refused(f"{argv[0]} did not answer within {timeout} seconds") from None
 
 
 def read_event_log(data):
@@ -464,11 +464,15 @@ def disable(esp):
         # By the key, not the slot number: the slot may have been removed by
         # hand and its number reused, or the key moved to another slot.
         device = luks_device(uuid)
+        # The recorded slot answers at once; trying every slot costs each
+        # passphrase slot's key derivation, seconds apiece.
         test = ["cryptsetup", "open", "--test-passphrase", "--key-file", str(KEY), device]
-        if run(*test, check=False).returncode == 0:
-            run("cryptsetup", "luksRemoveKey", "-q", device, str(KEY))
-            if run(*test, check=False).returncode == 0:
-                raise Refused(f"{device} still opens with {KEY}; run disable again")
+        opens = run(*test, "--key-slot", slot, check=False).returncode == 0
+        if opens or run(*test, check=False, timeout=600).returncode == 0:
+            before = len(keyslots(device))
+            run("cryptsetup", "luksRemoveKey", "-q", device, str(KEY), timeout=600)
+            if len(keyslots(device)) != before - 1:
+                raise Refused(f"the TPM key's slot is still on {device}; run disable again")
         # It opens nothing now: removed here, by hand, or never added.
         KEY.unlink()
     else:
