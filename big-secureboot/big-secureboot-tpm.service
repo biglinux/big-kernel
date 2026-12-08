@@ -1,7 +1,7 @@
 # Seals the disk's TPM key again for the installed shim and GRUB when this
 # boot ran them and the values differ from the sealed ones, or the TPM lost
 # its storage key (cleared): after a shim, Secure Boot or firmware change the
-# TPM keeps the key, GRUB asks the passphrase once, and this boot tells the
+# TPM keeps the key, GRUB asks the passphrase once, and this boot provides the
 # new values. Enabled by "big-secureboot tpm enable".
 [Unit]
 Description=Seal the BigLinux disk key to the TPM for this boot chain

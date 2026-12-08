@@ -91,7 +91,10 @@ take_lock() {
   (umask 077 && : >>"$file")
   chmod 600 "$file"
   exec {lock}>"$file"
-  flock "$lock"
+  if ! flock -n "$lock"; then
+    say "big-secureboot: waiting for another run of big-secureboot to finish..." >&2
+    flock "$lock"
+  fi
 }
 
 # The ESP mount point: what systemd finds, or the usual places. Looking into
@@ -282,7 +285,7 @@ ensure_boot_entry() {
     (( ${#entries[@]} )) || die "the new boot entry is not in the firmware's list"
   fi
   keep=${entries[0]}
-  # An inactive entry the firmware skips, should the one kept be one.
+  # The firmware skips an inactive entry.
   efibootmgr -q -b "$keep" -a || say "Warning: could not activate the boot entry \"$LABEL\"."
   for n in "${entries[@]:1}"; do efibootmgr -q -b "$n" -B || true; done
   order=$(efibootmgr | sed -n 's/^BootOrder: //p')
@@ -588,6 +591,8 @@ cmd_kernels() {
 
 cmd_record() {
   need_root record
+  # A record taken at boot must not land after a change made meanwhile.
+  take_lock
   mkdir -p "${RECORD%/*}"
   # A name of its own: the boot unit and a pacman hook may record at once.
   local tmp
@@ -619,12 +624,20 @@ cmd_disable() {
   local old keys
   keys=$(retired_enrolled)
   key_enrolled && keys+=$'\n'$CERT
-  if (( remove_key )) && [[ -n ${keys//$'\n'/} ]]; then
+  if (( remove_key )) && [[ -z ${keys//$'\n'/} ]]; then
+    compgen -G '/sys/firmware/efi/efivars/MokListRT-*' >/dev/null ||
+      die "the enrolled keys can be read only after starting through BigLinux Secure Boot; nothing was changed"
+    say "No BigLinux key is enrolled."
+  elif (( remove_key )); then
     while IFS= read -r old; do
       [[ -z $old ]] || delete_key "$old" || die "mokutil --delete failed"
     done <<<"$keys"
     say "Key removal scheduled: confirm it on the blue screen at the next boot (password: $PASSWORD),"
     say "then run \"sudo big-secureboot disable\" to take the loaders out."
+    if [[ $(mokutil --sb-state 2>/dev/null) == *'SecureBoot enabled'* ]]; then
+      # shim no longer trusts the GRUB the key signed once it is gone.
+      say "Secure Boot is on: turn it off in the firmware settings right after confirming, or the system does not start."
+    fi
     cmd_record
     return 0
   fi
@@ -801,8 +814,7 @@ case ${1:-} in
   enable)  shift; cmd_enable "$@" ;;
   disable) shift; cmd_disable "$@" ;;
   refresh) cmd_refresh ;;
-  # The lock keeps a record taken at boot from landing after a change.
-  record)  take_lock; cmd_record ;;
+  record)  cmd_record ;;
   kernels) cmd_kernels ;;
   status)  shift; cmd_status "$@" ;;
   tpm)     shift; cmd_tpm "$@" ;;

@@ -34,8 +34,8 @@ certificates). Delete the signing key's file from that machine afterwards; the
 CA's `.key` never goes to the CI or to a repository.
 
 Rebuild linux-big, its module packages and big-secureboot, each with a new
-pkgrel: the kernel takes the signing certificate in, big-secureboot takes the
-CA in. The watcher does not rebuild a version already published, and pacman
+pkgrel: the kernel builds in the signing certificate, big-secureboot ships the
+CA. The watcher does not rebuild a version already published, and pacman
 does not replace an installed package with the same version.
 
 Publish big-secureboot before the kernels: a kernel signed with the new key
