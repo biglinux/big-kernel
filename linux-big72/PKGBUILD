@@ -211,6 +211,11 @@ _required_options=(
 )
 
 prepare() {
+  # Committed by whoever creates the keys.
+  [[ -f $startdir/../secureboot/biglinux-secureboot-signing.crt ]] || {
+    error "secureboot/biglinux-secureboot-signing.crt is missing: create the keys first (secureboot/README.md)"
+    return 1
+  }
   cd $_srcdir
 
   echo "Setting version..."
@@ -307,6 +312,10 @@ _package() {
     'scx-scheds: to use sched-ext schedulers'
     'wireless-regdb: to set the correct wireless channels of your country'
   )
+  # Signed with a key the BigLinux CA certified: an older big-secureboot
+  # never asks for the CA, and with Secure Boot on shim would refuse this
+  # kernel.
+  conflicts=('big-secureboot<1.3.0')
   provides=(
     KSMBD-MODULE
     NTSYNC-MODULE

@@ -134,6 +134,11 @@ _grub_live_modules=("${_grub_modules[@]}" datehook eval keylayouts terminal)
 _grub_themes=(biglinux community)
 
 prepare() {
+  # Committed by whoever creates the keys (../secureboot/README.md).
+  [[ -f $startdir/../secureboot/biglinux-secureboot-ca.crt ]] || {
+    error "secureboot/biglinux-secureboot-ca.crt is missing: create the keys first (secureboot/README.md)"
+    return 1
+  }
   bsdtar -xf "shim-x64-${_shimver}.x86_64.rpm"
 }
 
