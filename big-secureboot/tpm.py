@@ -308,6 +308,7 @@ def publish(esp, uuid, blob):
             os.fsync(f.fileno())
         os.replace(tmp, path)
     except OSError as error:
+        tmp.unlink(missing_ok=True)
         raise Refused(f"the sealed key could not be written to the ESP: {error.strerror}") from None
 
 
@@ -323,7 +324,8 @@ def check_layout(abstraction, uuids, directory, subvolumes=()):
     say /boot/grub is a file system directly on one LUKS2 volume, in one of
     GRUB_DIRS. LUKS1 is left out: cryptsetup dumps no LUKS1 header as JSON,
     and the unlock was never tried on one. subvolumes are the btrfs ones of
-    that file system: boot.cfg takes an @ one first, whichever is in use."""
+    that file system: boot.cfg prefers /@/boot/grub when it exists, whichever
+    one the system mounts."""
     if "cryptodisk" not in abstraction:
         raise Refused("/boot is not on an encrypted disk: there is no passphrase for the TPM to replace")
     other = [m for m in abstraction if m not in ("cryptodisk", "luks2") and not m.startswith("gcry_")]
@@ -421,8 +423,9 @@ def enable(esp):
             raise Refused(f"the new key slot {slot} does not open {device}")
         publish(esp, uuid, blob)
     except BaseException:
-        # Removes the slot this key opens, if the add got that far; a slot
-        # left keeps the key and the record, for disable.
+        # Removes the slot this key opens, if the add got that far. If the
+        # slot could not be removed, the key and the record stay so disable
+        # can remove it.
         if adding:
             subprocess.run(["cryptsetup", "luksRemoveKey", "-q", device, str(KEY)], capture_output=True, check=False)
             if str(slot) in keyslots(device):
@@ -458,17 +461,15 @@ def disable(esp):
     except OSError:
         pass
     if KEY.exists():
+        # By the key, not the slot number: the slot may have been removed by
+        # hand and its number reused, or the key moved to another slot.
         device = luks_device(uuid)
-        opened = run(
-            "cryptsetup", "open", "--test-passphrase", "--key-slot", slot, "--key-file", str(KEY), device, check=False
-        )
-        if opened.returncode == 0:
+        test = ["cryptsetup", "open", "--test-passphrase", "--key-file", str(KEY), device]
+        if run(*test, check=False).returncode == 0:
             run("cryptsetup", "luksRemoveKey", "-q", device, str(KEY))
-        # Already gone when enable stopped before adding it, or when someone
-        # removed it by hand: only the key is left to delete.
-        if slot in keyslots(device):
-            why = "is still there" if opened.returncode == 0 else f"does not open with {KEY}"
-            raise Refused(f"key slot {slot} of {device} {why}; nothing more was changed")
+            if run(*test, check=False).returncode == 0:
+                raise Refused(f"{device} still opens with {KEY}; run disable again")
+        # It opens nothing now: removed here, by hand, or never added.
         KEY.unlink()
     else:
         device = luks_device(uuid)
