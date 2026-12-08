@@ -422,6 +422,9 @@ class TestTpm(unittest.TestCase):
         luks = ["cryptodisk", "luks2", "gcry_rijndael", "gcry_rijndael", "gcry_sha256"]
         self.assertEqual(tpm.check_layout(luks, [UUID.upper()], "/@/boot/grub"), UUID)
         self.assertEqual(tpm.check_layout(luks, [UUID], "/boot/grub"), UUID)
+        self.assertEqual(tpm.check_layout(luks, [UUID], "/@/boot/grub", ["@", "@home"]), UUID)
+        with self.assertRaises(tpm.Refused, msg="an @ subvolume besides a top-level /boot/grub"):
+            tpm.check_layout(luks, [UUID], "/boot/grub", ["@", "@home"])
         refused = {
             "not encrypted": ([], [], "/@/boot/grub"),
             "LUKS1": (["cryptodisk", "luks", "gcry_rijndael", "gcry_sha256"], [UUID], "/boot/grub"),

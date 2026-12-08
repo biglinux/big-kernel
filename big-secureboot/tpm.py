@@ -254,6 +254,10 @@ def ensure_srk():
         )
 
 
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def split_blob(blob):
     """GRUB's raw key file: TPM2B_PUBLIC then TPM2B_PRIVATE."""
     (size,) = struct.unpack_from(">H", blob, 0)
@@ -314,11 +318,12 @@ def luks_device(uuid):
     return out.stdout.decode().strip()
 
 
-def check_layout(abstraction, uuids, directory):
+def check_layout(abstraction, uuids, directory, subvolumes=()):
     """The LUKS UUID boot.cfg can open, when grub-probe and grub-mkrelpath
     say /boot/grub is a file system directly on one LUKS2 volume, in one of
     GRUB_DIRS. LUKS1 is left out: cryptsetup dumps no LUKS1 header as JSON,
-    and the unlock was never tried on one."""
+    and the unlock was never tried on one. subvolumes are the btrfs ones of
+    that file system: boot.cfg takes an @ one first, whichever is in use."""
     if "cryptodisk" not in abstraction:
         raise Refused("/boot is not on an encrypted disk: there is no passphrase for the TPM to replace")
     other = [m for m in abstraction if m not in ("cryptodisk", "luks2") and not m.startswith("gcry_")]
@@ -327,6 +332,8 @@ def check_layout(abstraction, uuids, directory):
             "the TPM unlock supports /boot/grub on a file system directly on one LUKS2 volume, "
             f"in {' or '.join(GRUB_DIRS)}; this one is {directory} on {' '.join(abstraction)}"
         )
+    if directory == "/boot/grub" and "@" in subvolumes:
+        raise Refused("/boot/grub is outside the @ subvolume, which GRUB would load its menu from after the TPM unlock")
     return uuids[0].lower()
 
 
@@ -334,7 +341,11 @@ def layout():
     abstraction = run("grub-probe", "--target=abstraction", "/boot/grub").stdout.decode().split()
     uuids = run("grub-probe", "--target=cryptodisk_uuid", "/boot/grub", check=False).stdout.decode().split()
     directory = run("grub-mkrelpath", "/boot/grub").stdout.decode().strip()
-    return check_layout(abstraction, uuids, directory)
+    subvolumes = []
+    if run("grub-probe", "--target=fs", "/boot/grub").stdout.decode().strip() == "btrfs":
+        listed = run("btrfs", "subvolume", "list", "/boot/grub").stdout.decode().splitlines()
+        subvolumes = [line.partition(" path ")[2] for line in listed]
+    return check_layout(abstraction, uuids, directory, subvolumes)
 
 
 def keyslots(device):
@@ -400,34 +411,35 @@ def enable(esp):
         write_record({"uuid": uuid, "slot": slot, "sealed": values.hex(), "state": "adding"})
         # The key is random: a slow key derivation would only slow GRUB down.
         unlock = ["--key-file", "/crypto_keyfile.bin"] if os.access("/crypto_keyfile.bin", os.R_OK) else []
-        add = [
-            "cryptsetup",
-            "luksAddKey",
-            *unlock,
-            "--new-key-slot",
-            str(slot),
-            "--pbkdf",
-            "pbkdf2",
-            "--iter-time",
-            "100",
-        ]
+        add = ["cryptsetup", "luksAddKey", *unlock, "--new-key-slot", str(slot), "--pbkdf", "pbkdf2"]
+        add += ["--iter-time", "100", device, str(KEY)]
         adding = True
-        if subprocess.run([*add, device, str(KEY)], check=False).returncode:
+        if subprocess.run(add, check=False).returncode:
             raise Refused(f"the TPM key could not be added to {device}; the disk was not changed")
         test = ["cryptsetup", "open", "--test-passphrase", "--key-slot", str(slot), "--key-file", str(KEY), device]
         if run(*test, check=False).returncode:
             raise Refused(f"the new key slot {slot} does not open {device}")
         publish(esp, uuid, blob)
     except BaseException:
-        # Removes the slot this key opens, if the add got that far.
+        # Removes the slot this key opens, if the add got that far; a slot
+        # left keeps the key and the record, for disable.
         if adding:
             subprocess.run(["cryptsetup", "luksRemoveKey", "-q", device, str(KEY)], capture_output=True, check=False)
+            if str(slot) in keyslots(device):
+                print(
+                    f"big-secureboot: key slot {slot} of {device} is left: sudo big-secureboot tpm disable removes it"
+                )
+                raise
         KEY.unlink(missing_ok=True)
         RECORD.unlink(missing_ok=True)
         raise
-    write_record({"uuid": uuid, "slot": slot, "sealed": values.hex(), "state": "active"})
-    run("systemctl", "enable", UNIT, check=False)
+    write_record({"uuid": uuid, "slot": slot, "sealed": values.hex(), "blob": sha256(blob), "state": "active"})
     print("Done: from the next start, the TPM unlocks the disk.")
+    if run("systemctl", "enable", UNIT, check=False).returncode:
+        print(
+            f"Warning: {UNIT} could not be enabled, so nothing seals the key again after an update: "
+            f"sudo systemctl enable {UNIT}"
+        )
 
 
 def disable(esp):
@@ -436,6 +448,9 @@ def disable(esp):
         print("The TPM unlock is off.")
         return
     uuid, slot = record["uuid"], record["slot"]
+    # Kept until the slot is gone, so the boot reseal does not publish the
+    # sealed key again and disable can be run again.
+    write_record({**record, "state": "disabling"})
     path = blob_path(esp, uuid)
     path.unlink(missing_ok=True)
     try:
@@ -475,23 +490,29 @@ def reseal(esp, require_grub):
     shows its PCR 7 and the values differ from the sealed ones, or the sealed
     key no longer loads (a cleared TPM). Otherwise records why not."""
     record = read_record()
-    if not record or record.get("state") == "adding":
+    if not record or record.get("state") in ("adding", "disabling"):
         return
     uuid = record["uuid"]
     try:
         values = predict_now(uuid, require_grub)
         ensure_srk()
         path = blob_path(esp, uuid)
-        if values.hex() != record.get("sealed") or not path.exists() or not blob_loads(path.read_bytes()):
+        # The file on the ESP must be the one sealed to these values: one put
+        # back from a backup still loads, and GRUB still cannot unseal it.
+        current = path.exists() and sha256(path.read_bytes()) == record.get("blob")
+        if values.hex() != record.get("sealed") or not current or not blob_loads(path.read_bytes()):
             if not KEY.exists():
                 raise Refused(f"{KEY} is missing; turn the TPM unlock off and on again")
-            publish(esp, uuid, seal(KEY, values))
+            blob = seal(KEY, values)
+            publish(esp, uuid, blob)
+            record["blob"] = sha256(blob)
             print("big-secureboot: the TPM key is sealed for this boot chain.")
-    except Refused as why:
+    except (Refused, OSError, subprocess.CalledProcessError) as error:
+        why = f"{error.cmd[0]} failed" if isinstance(error, subprocess.CalledProcessError) else str(error)
         if not require_grub:
             print(f"big-secureboot: the disk password is asked once at the next start: {why}.")
             return
-        write_record({**record, "state": "recovery-required", "reason": str(why)})
+        write_record({**record, "state": "recovery-required", "reason": why})
         print(f"big-secureboot: the TPM key is left as it is: {why}.")
         return
     record.pop("reason", None)
