@@ -19,6 +19,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CA = os.path.join(ROOT, "secureboot", "biglinux-secureboot-ca.crt")
@@ -446,8 +447,10 @@ class TestTpm(unittest.TestCase):
         self.assertEqual(tpm.check_layout(luks, [UUID.upper()], "/@/boot/grub"), UUID)
         self.assertEqual(tpm.check_layout(luks, [UUID], "/boot/grub"), UUID)
         self.assertEqual(tpm.check_layout(luks, [UUID], "/@/boot/grub", at_beside=True), UUID)
-        with self.assertRaises(tpm.Refused, msg="an @ besides a top-level /boot/grub"):
+        with self.assertRaises(tpm.Refused, msg="an @ beside a top-level /boot/grub"):
             tpm.check_layout(luks, [UUID], "/boot/grub", at_beside=True)
+        with self.assertRaises(tpm.Refused, msg="a subvolume or mount named boot"):
+            tpm.check_layout(luks, [UUID], "/boot/grub", root_top=False)
         refused = {
             "not encrypted": ([], [], "/@/boot/grub"),
             "LUKS1": (["cryptodisk", "luks", "gcry_rijndael", "gcry_sha256"], [UUID], "/boot/grub"),
@@ -460,6 +463,42 @@ class TestTpm(unittest.TestCase):
         for name, args in refused.items():
             with self.subTest(name), self.assertRaises(tpm.Refused):
                 tpm.check_layout(*args)
+
+    def test_layout_reads_grub(self):
+        """Guards: regression: layout() reads grub-mkrelpath as GRUB 2.16 prints it."""
+        luks = "cryptodisk\nluks2\ngcry_rijndael\ngcry_sha256\n"
+        # (grub-mkrelpath of /, of /boot/grub, / and /boot/grub on one device, /@ exists)
+        cases = {
+            "ext4 or btrfs top at /": ("", "/boot/grub", True, False, UUID),
+            "btrfs @ at /": ("/@", "/@/boot/grub", True, True, UUID),
+            "@ beside a top-level /boot/grub": ("", "/boot/grub", True, True, None),
+            "boot subvolume beside @": ("/@", "/boot/grub", False, False, None),
+            "/boot mounted apart": ("", "/boot/grub", False, False, None),
+        }
+        for name, (root, grub, same_device, at, expected) in cases.items():
+            outputs = {
+                ("grub-probe", "--target=abstraction", "/boot/grub"): luks,
+                ("grub-probe", "--target=cryptodisk_uuid", "/boot/grub"): UUID + "\n",
+                ("grub-mkrelpath", "/"): root + "\n",
+                ("grub-mkrelpath", "/boot/grub"): grub + "\n",
+            }
+
+            def run(*argv, check=True, outputs=outputs):
+                return subprocess.CompletedProcess(argv, 0, outputs[argv].encode(), b"")
+
+            def stat(path, same_device=same_device):
+                return os.stat_result((0, 0, 1 if same_device or path == "/" else 2, 0, 0, 0, 0, 0, 0, 0))
+
+            with (
+                self.subTest(name),
+                mock.patch.object(tpm, "run", run),
+                mock.patch.object(tpm.os, "stat", stat),
+                mock.patch.object(tpm.os.path, "lexists", lambda path, at=at: path == "/@" and at),
+            ):
+                if expected:
+                    self.assertEqual(tpm.layout(), expected)
+                else:
+                    self.assertRaises(tpm.Refused, tpm.layout)
 
     @unittest.skipUnless(
         os.path.exists("/usr/lib/systemd/systemd-pcrlock") and os.path.exists("/usr/lib/systemd/boot/efi/systemd-bootx64.efi"),

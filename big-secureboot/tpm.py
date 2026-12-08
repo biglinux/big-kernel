@@ -319,13 +319,14 @@ def luks_device(uuid):
     return out.stdout.decode().strip()
 
 
-def check_layout(abstraction, uuids, directory, at_beside=False):
+def check_layout(abstraction, uuids, directory, root_top=True, at_beside=False):
     """The LUKS UUID boot.cfg can open, when grub-probe and grub-mkrelpath
     say /boot/grub is a file system directly on one LUKS2 volume, in one of
     GRUB_DIRS. LUKS1 is left out: cryptsetup dumps no LUKS1 header as JSON,
-    and the unlock was never tried on one. at_beside: that file system's top
-    holds an @ (subvolume or directory) next to /boot/grub, whose menu
-    boot.cfg would prefer."""
+    and the unlock was never tried on one. For /boot/grub, root_top says /
+    is the top of that file system (a subvolume or mount named boot gives the
+    same directory), and at_beside that / holds an @ (subvolume or directory)
+    whose menu boot.cfg would prefer."""
     if "cryptodisk" not in abstraction:
         raise Refused("/boot is not on an encrypted disk: there is no passphrase for the TPM to replace")
     other = [m for m in abstraction if m not in ("cryptodisk", "luks2") and not m.startswith("gcry_")]
@@ -334,6 +335,8 @@ def check_layout(abstraction, uuids, directory, at_beside=False):
             "the TPM unlock supports /boot/grub on a file system directly on one LUKS2 volume, "
             f"in {' or '.join(GRUB_DIRS)}; this one is {directory} on {' '.join(abstraction)}"
         )
+    if directory == "/boot/grub" and not root_top:
+        raise Refused("/boot is a separate subvolume or mount; the TPM unlock supports /boot/grub on the root file system")
     if directory == "/boot/grub" and at_beside:
         raise Refused("/boot/grub is beside an @ at the top of its file system, whose menu GRUB would load after the TPM unlock")
     return uuids[0].lower()
@@ -343,8 +346,10 @@ def layout():
     abstraction = run("grub-probe", "--target=abstraction", "/boot/grub").stdout.decode().split()
     uuids = run("grub-probe", "--target=cryptodisk_uuid", "/boot/grub", check=False).stdout.decode().split()
     directory = run("grub-mkrelpath", "/boot/grub").stdout.decode().strip()
-    # A directory of /boot/grub means that file system's top is mounted at /.
-    return check_layout(abstraction, uuids, directory, os.path.lexists("/@"))
+    # grub-mkrelpath prints nothing for the top of a file system.
+    root_top = not run("grub-mkrelpath", "/").stdout.decode().strip()
+    root_top = root_top and os.stat("/").st_dev == os.stat("/boot/grub").st_dev
+    return check_layout(abstraction, uuids, directory, root_top, os.path.lexists("/@"))
 
 
 def keyslots(device):
