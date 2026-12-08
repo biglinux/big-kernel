@@ -11,6 +11,10 @@
 #                                         once it is confirmed)
 #   big-secureboot refresh                put the loaders in place again
 #                                         (package upgrades and grub updates)
+#   big-secureboot kernels                after a kernel change: record the
+#                                         state, and request a retired key's
+#                                         removal once no kernel needs it
+#                                         (the pacman hook)
 #   big-secureboot record                 write the status where users read
 #                                         it (at boot, and after each change)
 #   big-secureboot tpm enable|disable     unlock the encrypted disk with the
@@ -55,6 +59,7 @@
 set -euo pipefail
 
 SHARE=/usr/share/big-secureboot
+MODULES=/usr/lib/modules
 ESP_DIR=EFI/big-secureboot
 FALLBACK_DIR=EFI/BOOT
 LABEL="BigLinux Secure Boot"
@@ -372,7 +377,7 @@ signed_by_ca() { signed_by "$CERT" "$1"; }
 # by a key the CA certified.
 kernel_signatures() {
   local kernel
-  for kernel in /usr/lib/modules/*/vmlinuz; do
+  for kernel in "$MODULES"/*/vmlinuz; do
     [[ -f $kernel ]] || continue
     if signed_by_ca "$kernel"; then
       printf '%s signed\n' "$kernel"
@@ -394,7 +399,7 @@ import_key() {
 # modules do not load, once that key is removed.
 retired_kernels() {
   local kernel old
-  for kernel in /usr/lib/modules/*/vmlinuz; do
+  for kernel in "$MODULES"/*/vmlinuz; do
     [[ -f $kernel ]] || continue
     for old in "$RETIRED"/*.der; do
       if [[ -f $old ]] && signed_by "$old" "$kernel"; then
@@ -410,9 +415,11 @@ retired_kernels() {
 # path hook runs it again when the kernels change. Prints the names it
 # scheduled.
 retire_keys() {
-  local old retired
+  local old retired kernels
   retired=$(retired_enrolled)
-  [[ -n $retired && -z $(retired_kernels) ]] || return 0
+  [[ -n $retired ]] || return 0
+  kernels=$(retired_kernels)
+  [[ -z $kernels ]] || return 0
   while IFS= read -r old; do
     if delete_key "$old"; then
       printf '%s\n' "${old##*/}"
@@ -507,15 +514,11 @@ EOF
 }
 
 # Puts back what install-grub undid (it copies its own GRUB over the
-# fallback) and follows the kernels: run by the pacman hook and by the
-# snapshot restore hook of big-grub-config, never at boot, where / may be a
-# snapshot. Where big-secureboot is not enabled it only records the state.
+# fallback): run by the pacman hook and by the snapshot restore hook of
+# big-grub-config, never at boot, where / may be a snapshot.
 cmd_refresh() {
   need_root refresh
-  if [[ ! -d /sys/firmware/efi ]] || ! enabled; then
-    cmd_record
-    return 0
-  fi
+  [[ -d /sys/firmware/efi ]] && enabled || exit 0
   take_lock
   local esp
   esp=$(find_esp)
@@ -538,7 +541,22 @@ cmd_refresh() {
   fi
   retired=$(retire_keys)
   if [[ -n $retired ]]; then
-    say "big-secureboot: the old BigLinux key is to be removed: on the blue screen at the next boot, also choose \"Delete MOK\" (password: $PASSWORD)."
+    say "big-secureboot: the old BigLinux key is to be removed: on the blue screen at the next boot, choose \"Delete MOK\" (password: $PASSWORD)."
+  fi
+  cmd_record
+}
+
+# After a kernel comes or goes: the state says whether a signed kernel is
+# installed, and a retired key can go once no kernel is signed with it.
+cmd_kernels() {
+  need_root kernels
+  local retired=''
+  if [[ -d /sys/firmware/efi ]] && enabled; then
+    take_lock
+    retired=$(retire_keys)
+  fi
+  if [[ -n $retired ]]; then
+    say "big-secureboot: the old BigLinux key is to be removed: on the blue screen at the next boot, choose \"Delete MOK\" (password: $PASSWORD)."
   fi
   cmd_record
 }
@@ -748,7 +766,8 @@ case ${1:-} in
   disable) shift; cmd_disable "$@" ;;
   refresh) cmd_refresh ;;
   record)  cmd_record ;;
+  kernels) cmd_kernels ;;
   status)  shift; cmd_status "$@" ;;
   tpm)     shift; cmd_tpm "$@" ;;
-  *) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

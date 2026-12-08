@@ -1,0 +1,14 @@
+# When a kernel comes or goes: the recorded state says whether a signed
+# kernel is installed, and a retired key is asked to go once no installed
+# kernel is signed with it.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Following the kernels for Secure Boot...
+When = PostTransaction
+Exec = /usr/bin/big-secureboot kernels
