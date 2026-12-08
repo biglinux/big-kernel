@@ -225,7 +225,7 @@ class TestRetiredKeys(unittest.TestCase):
     SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
     FUNCTIONS = ("has_key", "retired_enrolled", "delete_key", "signed_by", "retired_kernels", "retire_keys")
 
-    def retire(self, kernels, signed_by_old):
+    def retire(self, kernels, signed_by_old, readable=True):
         """Runs retire_keys with stand-ins for mokutil and sbverify; returns
         the certificates mokutil was asked to delete."""
         with tempfile.TemporaryDirectory() as work:
@@ -248,17 +248,21 @@ class TestRetiredKeys(unittest.TestCase):
             stand_ins = {
                 "mokutil": f'case "$1" in\n--list-enrolled) echo "SHA1 Fingerprint: {fingerprint}" ;;\n'
                 f'--delete) cat >/dev/null; echo "$2" >>{log} ;;\nesac\n',
-                "sbverify": f'[ "$1" = --help ] && exit 0\nexit {0 if signed_by_old else 1}\n',
+                "sbverify": f'[ "$1" = --help ] && exit 0\n[ "$1" = --list ] && exit {0 if readable else 1}\n'
+                f"exit {0 if signed_by_old else 1}\n",
             }
             for name, body in stand_ins.items():
                 with open(os.path.join(work, name), "w", encoding="utf-8") as f:
                     f.write("#!/bin/sh\n" + body)
                 os.chmod(os.path.join(work, name), 0o755)
             ranges = "; ".join(f"/^{name}() {{/,/^}}/p" for name in self.FUNCTIONS)
+            # Under the script's own options: set -e does not reach into a
+            # command substitution, which is what the hold must survive.
             program = (
+                "set -euo pipefail\n"
                 'die() { echo "$*" >&2; exit 1; }\nsay() { printf "%s\\n" "$*"; }\n'
                 f"eval \"$(sed -n '/^fingerprint()/p; {ranges}' {self.SCRIPT})\"\n"
-                f"CERT={old} RETIRED={retired} MODULES={work}/modules PASSWORD=big\nretire_keys\n"
+                f"CERT={old} RETIRED={retired} MODULES={work}/modules PASSWORD=big\nnames=$(retire_keys)\n"
             )
             subprocess.run(
                 ["bash", "-c", program], env={**os.environ, "PATH": f"{work}:{os.environ['PATH']}"},
@@ -270,7 +274,12 @@ class TestRetiredKeys(unittest.TestCase):
                 return [os.path.basename(line.strip()) for line in f]
 
     def test_kept_while_a_kernel_needs_it(self):
+        """Guards: security refusal: a key an installed kernel needs is kept."""
         self.assertEqual(self.retire(["7.2.15-5-big"], signed_by_old=True), [])
+
+    def test_kept_while_a_kernel_is_unreadable(self):
+        """Guards: security refusal: a kernel whose signatures cannot be read keeps the key."""
+        self.assertEqual(self.retire(["7.2.15-5-big"], signed_by_old=False, readable=False), [])
 
     def test_removed_once_no_kernel_needs_it(self):
         self.assertEqual(self.retire(["7.3.7-5-big"], signed_by_old=False), ["old.der"])

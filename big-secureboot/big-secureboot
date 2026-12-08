@@ -400,13 +400,16 @@ import_key() {
 }
 
 # The installed kernels a retired key signed: shim refuses them, and their
-# modules do not load, once that key is removed.
+# modules do not load, once that key is removed. Fails when a kernel's
+# signatures cannot be read: that kernel might need the key.
 retired_kernels() {
   local kernel old
   for kernel in "$MODULES"/*/vmlinuz; do
     [[ -f $kernel ]] || continue
-    # A kernel whose signatures cannot be read might need the key: stop.
-    sbverify --list "$kernel" >/dev/null 2>&1 || die "the signatures of $kernel cannot be read"
+    if ! sbverify --list "$kernel" >/dev/null 2>&1; then
+      say "big-secureboot: the signatures of $kernel cannot be read" >&2
+      return 1
+    fi
     for old in "$RETIRED"/*.der; do
       if [[ -f $old ]] && signed_by "$old" "$kernel"; then
         printf '%s\n' "$kernel"
@@ -421,11 +424,25 @@ retired_kernels() {
 # path hook runs it again when the kernels change. Prints the names it
 # scheduled.
 retire_keys() {
-  local old retired kernels
+  local old retired kernels pending=no
   retired=$(retired_enrolled)
   [[ -n $retired ]] || return 0
-  kernels=$(retired_kernels)
-  [[ -z $kernels ]] || return 0
+  # Checked here, not through set -e, which a command substitution drops.
+  if ! kernels=$(retired_kernels); then
+    say "big-secureboot: the old BigLinux key stays until every installed kernel can be checked." >&2
+    return 0
+  fi
+  if [[ -n $kernels ]]; then
+    # A kernel signed with it came back (a downgrade): a removal already
+    # requested is withdrawn.
+    while IFS= read -r old; do
+      has_key --list-delete "$old" && pending=yes
+    done <<<"$retired"
+    if [[ $pending == yes ]] && mokutil --revoke-delete >/dev/null 2>&1; then
+      say "big-secureboot: an installed kernel is signed with the old BigLinux key again, so its removal was withdrawn." >&2
+    fi
+    return 0
+  fi
   while IFS= read -r old; do
     if delete_key "$old"; then
       printf '%s\n' "${old##*/}"
@@ -720,12 +737,15 @@ cmd_status() {
   say "Easy Anti-Cheat requirements:"
   check "Secure Boot on" "$secure_boot"
   check "no MOK besides the BigLinux key" "${others:-0}" 0
-  local old hint=''
+  local old hint='' kernels
   while IFS= read -r old; do
     [[ -n $old ]] || continue
     if has_key --list-delete "$old"; then
       hint="choose \"Delete MOK\" on the blue screen at the next boot (password: $PASSWORD)"
-    elif [[ -n $(retired_kernels) ]]; then
+    elif ! kernels=$(retired_kernels 2>/dev/null); then
+      hint="an installed kernel's signatures cannot be read, so it stays"
+      break
+    elif [[ -n $kernels ]]; then
       hint="it still signs an installed kernel, and goes once that kernel is updated"
       break
     else
