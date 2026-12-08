@@ -388,18 +388,36 @@ import_key() {
     die "mokutil --import failed"
 }
 
+# The installed kernels a retired key signed: shim refuses them, and their
+# modules do not load, once that key is removed.
+retired_kernels() {
+  local kernel old
+  for kernel in /usr/lib/modules/*/vmlinuz; do
+    [[ -f $kernel ]] || continue
+    for old in "$RETIRED"/*.der; do
+      if [[ -f $old ]] && signed_by "$old" "$kernel"; then
+        printf '%s\n' "$kernel"
+        break
+      fi
+    done
+  done
+}
+
 # Schedules the removal of the retired keys still enrolled, confirmed on the
-# same blue screen as the CA. Prints the names it scheduled.
+# same blue screen as the CA, once no installed kernel needs them: the kernel
+# path hook runs it again when the kernels change. Prints the names it
+# scheduled.
 retire_keys() {
-  local old
+  local old retired
+  retired=$(retired_enrolled)
+  [[ -n $retired && -z $(retired_kernels) ]] || return 0
   while IFS= read -r old; do
-    [[ -n $old ]] || continue
     if delete_key "$old"; then
       printf '%s\n' "${old##*/}"
     else
       say "Warning: could not schedule the removal of the old key ${old##*/}." >&2
     fi
-  done <<<"$(retired_enrolled)"
+  done <<<"$retired"
 }
 
 cmd_enable() {
@@ -487,18 +505,24 @@ EOF
 }
 
 # Puts back what install-grub undid (it copies its own GRUB over the
-# fallback): run by the pacman hook and by the snapshot restore hook of
-# big-grub-config, never at boot, where / may be a snapshot.
+# fallback) and follows the kernels: run by the pacman hook and by the
+# snapshot restore hook of big-grub-config, never at boot, where / may be a
+# snapshot. Where big-secureboot is not enabled it only records the state.
 cmd_refresh() {
   need_root refresh
-  [[ -d /sys/firmware/efi ]] && enabled || exit 0
+  if [[ ! -d /sys/firmware/efi ]] || ! enabled; then
+    cmd_record
+    return 0
+  fi
   take_lock
+  local esp
+  esp=$(find_esp)
   install_loaders
   ensure_boot_entry
   # The TPM key, sealed again for the new shim and GRUB where this boot tells
   # their measurements; otherwise the disk password is asked once.
   if [[ -f $TPM_RECORD ]]; then
-    python3 -I "$TPM" predict "$(find_esp)" || say "Warning: the TPM key was not sealed for the new boot loaders."
+    python3 -I "$TPM" predict "$esp" || say "Warning: the TPM key was not sealed for the new boot loaders."
   fi
   # A machine set up with an earlier key starts the new GRUB and kernels only
   # once the CA is enrolled: shim shows its blue screen first at the next boot.
@@ -665,11 +689,15 @@ cmd_status() {
   local old hint=''
   while IFS= read -r old; do
     [[ -n $old ]] || continue
-    if ! has_key --list-delete "$old"; then
+    if has_key --list-delete "$old"; then
+      hint="choose \"Delete MOK\" on the blue screen at the next boot (password: $PASSWORD)"
+    elif [[ -n $(retired_kernels) ]]; then
+      hint="it still signs an installed kernel, and goes once that kernel is updated"
+      break
+    else
       hint="sudo big-secureboot refresh asks to remove it"
       break
     fi
-    hint="choose \"Delete MOK\" on the blue screen at the next boot (password: $PASSWORD)"
   done <<<"$(retired_enrolled)"
   [[ -z $hint ]] || say "          an old BigLinux key: $hint"
   check "TPM 2.0" "$tpm"

@@ -86,13 +86,11 @@ source=(
   boot.cfg
   tpm.py
   zz-big-secureboot.hook
-  zz-big-secureboot-record.hook
   big-secureboot-status.service
   big-secureboot-tpm.service
 )
 noextract=("shim-x64-${_shimver}.x86_64.rpm")
 sha256sums=('04b7132d6316bff71427120b6aba85eb4490b2621ccb2f2559bd321ccb25f028'
-            'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
@@ -236,7 +234,7 @@ package_big-secureboot() {
     openssl x509 -in "$old" -outform DER \
       -out "$pkgdir/usr/share/big-secureboot/retired/$(basename "$old" .crt).der"
   done
-  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" zz-big-secureboot.hook zz-big-secureboot-record.hook
+  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" zz-big-secureboot.hook
   install -Dm644 big-secureboot-status.service "$pkgdir/usr/lib/systemd/system/big-secureboot-status.service"
   install -Dm644 big-secureboot-tpm.service "$pkgdir/usr/lib/systemd/system/big-secureboot-tpm.service"
   install -Dm755 big-secureboot "$pkgdir/usr/bin/big-secureboot"

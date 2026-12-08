@@ -89,7 +89,7 @@ sbsign --key KEY --cert CRT --output FILE FILE   # /usr/share/big-secureboot/gru
 | Secure Boot on in the firmware, then `big-secureboot status` | Every line `[ok]`, but the IOMMU in a VM without one. |
 | `cat /sys/kernel/security/lockdown` | `[integrity]` |
 | A module package (`linux-bigNN-v4l2loopback`) | Loads; `modinfo -F signer` names the signing key. |
-| A machine set up with big-secureboot 1.2.1, upgraded | One blue screen with "Enroll MOK" and "Delete MOK"; then `status` has no MOK besides the BigLinux key. |
+| A machine set up with the published big-secureboot 1.2.1, upgraded together with the kernels | One blue screen with "Enroll MOK" and "Delete MOK"; then `status` has no MOK besides the BigLinux key. |
 | An encrypted install, `sudo big-secureboot tpm enable` | The next starts skip the disk password (`secureboot/TPM.md`). |
 
 ### 5. Publish, in this order
@@ -103,6 +103,11 @@ sbsign --key KEY --cert CRT --output FILE FILE   # /usr/share/big-secureboot/gru
    the one that requests the CA.
 3. Their module packages, which the module watcher sends once each kernel is
    published.
+
+A machine set up with an earlier key is asked to remove it only once no
+installed kernel is signed with it: shim would refuse that kernel, and its
+modules would not load. On most machines the request comes with the kernel
+update, on the same blue screen as the CA when both arrive together.
 
 The watcher does not rebuild a version already published, and pacman does not
 replace an installed package of the same version: a package already published
