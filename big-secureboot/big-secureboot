@@ -290,9 +290,8 @@ ensure_boot_entry() {
 # the key ("already in the built-in trusted keyring").
 fingerprint() { openssl x509 -inform DER -in "${1:-$CERT}" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f'; }
 # has_key LIST [CERT]: whether CERT, the CA by default, is in mokutil's LIST.
-# Read the whole list before searching it: "mokutil | grep -q" under pipefail
-# fails once grep stops reading and mokutil, still printing the certificates
-# that follow, dies of SIGPIPE (141), so an enrolled key looked missing.
+# Read the whole list before searching it: under pipefail "mokutil | grep -q"
+# fails when grep stops early and mokutil dies of SIGPIPE.
 has_key() {
   local list print
   print=$(fingerprint "${2:-}") || return 1

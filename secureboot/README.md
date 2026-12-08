@@ -76,12 +76,18 @@ In biglinux/build-package:
 
 On a test machine, or a VM with OVMF's Secure Boot firmware, Microsoft's keys
 in its variables (`virt-fw-vars --enroll-microsoft`) and a TPM (swtpm). Build
-big-secureboot and a kernel locally, then sign them as the CI does, with the
-signing key, before installing:
+big-secureboot and a kernel locally and install them, then sign the GRUB and
+the kernel image in place, as the CI does (big-secureboot leaves the ESP alone
+until its GRUB is signed):
 
 ```bash
-sbsign --key KEY --cert CRT --output FILE FILE   # /usr/share/big-secureboot/grubx64.efi, /usr/lib/modules/*/vmlinuz
+sudo sbsign --key KEY --cert CRT --output /usr/share/big-secureboot/grubx64.efi /usr/share/big-secureboot/grubx64.efi
+sudo sbsign --key KEY --cert CRT --output /usr/lib/modules/VERSION/vmlinuz /usr/lib/modules/VERSION/vmlinuz
+sudo cp /usr/lib/modules/VERSION/vmlinuz /boot/vmlinuz-linux-bigNN
 ```
+
+A locally built module package is not signed: the module row needs one from a
+testing build, which the CI signs.
 
 | Check | Expected |
 |---|---|

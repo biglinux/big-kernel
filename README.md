@@ -449,11 +449,10 @@ The package brings:
 - The CA certificate, which the user enrolls as a MOK, and the keys enrolled
   before it, whose removal an upgrade requests on the same blue screen.
 - `big-secureboot-status.service`, which records the state at each boot for
-  the driver manager.
+  the driver manager, sandboxed.
 - `big-secureboot-tpm.service`, enabled by `big-secureboot tpm enable`, which
   seals the disk key again for the installed shim and GRUB when the boot
-  chain changed (`secureboot/TPM.md`).
-- Both units run sandboxed as root.
+  chain changed (`secureboot/TPM.md`), sandboxed.
 - What Easy Anti-Cheat Linux v2 checks besides Secure Boot: kexec off
   (`/usr/lib/sysctl.d/90-big-secureboot.conf`) and the Intel IOMMU on
   (`intel_iommu=on`, through `/etc/default/grub.d/90-big-secureboot.cfg`).

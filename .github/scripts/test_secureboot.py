@@ -10,9 +10,14 @@ into every kernel so the out-of-tree modules load whatever chain booted it.
 Run from the repository root: python3 -m unittest discover -s .github/scripts
 """
 
+import hashlib
+import importlib.util
+import json
 import os
 import re
+import struct
 import subprocess
+import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -133,7 +138,6 @@ class TestPackage(unittest.TestCase):
             self.assertIn(name, self.text)
 
 
-
 class TestStub(unittest.TestCase):
     """The grub.cfg big-secureboot writes next to its GRUB, run against a
     grub-probe that answers as it does on BigLinux's encrypted install."""
@@ -141,8 +145,6 @@ class TestStub(unittest.TestCase):
     SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
 
     def stub(self, abstraction, themed="no"):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as bin_dir:
             # grub-probe's own output on that install: one module a line.
             answers = {
@@ -194,8 +196,6 @@ class TestStub(unittest.TestCase):
 
 
 def load_tpm():
-    import importlib.util
-
     spec = importlib.util.spec_from_file_location("tpm", os.path.join(ROOT, "big-secureboot", "tpm.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -207,8 +207,6 @@ UUID = "f370b1c4-7287-4a8e-bc5e-08a912ce9fad"
 
 
 def sha256(data):
-    import hashlib
-
     return hashlib.sha256(data).digest()
 
 
@@ -239,7 +237,8 @@ class TestBootCfg(unittest.TestCase):
             ran.append(command)
             if command.startswith("cryptomount ") and "-P tpm2" in command:
                 break
-        # The strings GRUB measured on the test VM (tpm2_eventlog, PCR 8).
+        # PCR8_COMMANDS holds the strings GRUB measured on a test VM
+        # (tpm2_eventlog, PCR 8).
         self.assertEqual(ran, [c.format(uuid=UUID) for c in tpm.PCR8_COMMANDS])
 
     def test_open_disk_never_reaches_the_esp_config(self):
@@ -257,8 +256,6 @@ def event_log(events, algorithms=((0x0004, 20), (0x000B, 32))):
     """A crypto-agile TCG event log (TCG PC Client Platform Firmware Profile,
     section 10): the Spec ID event in the SHA-1 format, then one event a tuple
     (pcr, type, sha256 digest)."""
-    import struct
-
     spec = b"Spec ID Event03\0" + struct.pack("<IBBBBI", 0, 0, 2, 0, 2, len(algorithms))
     spec += b"".join(struct.pack("<HH", alg, size) for alg, size in algorithms) + b"\0"
     data = struct.pack("<II20sI", 0, tpm.EV_NO_ACTION, bytes(20), len(spec)) + spec
@@ -383,8 +380,6 @@ class TestTpm(unittest.TestCase):
         "needs systemd-pcrlock and systemd-boot as the Authenticode oracle",
     )
     def test_authenticode_matches_systemd(self):
-        import json
-
         image = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
         out = subprocess.run(
             ["/usr/lib/systemd/systemd-pcrlock", "lock-pe", "--pcr=4", image],

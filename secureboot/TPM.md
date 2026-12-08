@@ -88,11 +88,16 @@ leaves the sealed key as it is and `status` says why (`recovery-required`).
 | this boot did not start through the installed shim | Start once through "BigLinux Secure Boot". |
 | the TPM event log does not match the TPM's PCRs | The firmware's log is unusable: turn the TPM unlock off. |
 
+A boot whose firmware measures something unusual into PCR 4 (a one-time
+choice in the firmware's boot menu, on some machines) asks the password, and
+the key is sealed for it; the next ordinary boot asks once more and seals it
+back.
+
 `disable` removes the sealed key, then the slot, after checking the key in
 `/etc/big-secureboot` opens it. When that key is missing (a restored
 snapshot), it names the slot instead of guessing which one to remove.
 
-## Against the official practices
+## Compared with the official practices
 
 Sources: GNU GRUB Manual 2.16, [TPM2 key protector in GRUB](https://www.gnu.org/software/grub/manual/grub/html_node/TPM2-key-protector.html);
 UAPI Group, [Linux TPM PCR Registry](https://uapi-group.org/specifications/specs/linux_tpm_pcr_registry/);

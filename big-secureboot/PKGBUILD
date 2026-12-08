@@ -170,10 +170,8 @@ build() {
   done
   rm -rf memdisk
   install -Dm644 -t memdisk/fonts "${fonts[@]}"
-  # GRUB reads the built-in config with its rescue parser, which knows no
-  # "for" or "if": that config only hands over to boot.cfg. A memdisk makes
-  # grub-mkimage set the prefix to (memdisk)/boot/grub; boot.cfg sets it to
-  # the ESP directory GRUB was started from.
+  # A memdisk makes grub-mkimage set the prefix to (memdisk)/boot/grub;
+  # boot.cfg sets it to the ESP directory GRUB was started from.
   install -m644 boot.cfg memdisk/boot.cfg
   bsdtar --format=ustar -cf memdisk.tar -C memdisk fonts boot.cfg
   printf '%s\n' 'configfile (memdisk)/boot.cfg' > early.cfg
