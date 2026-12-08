@@ -81,6 +81,13 @@ def run(*argv, check=True):
 
 def read_event_log(data):
     """The events of a crypto-agile TCG event log, as (pcr, type, sha256)."""
+    try:
+        return parse_event_log(data)
+    except struct.error:
+        raise Refused("the TPM event log is truncated") from None
+
+
+def parse_event_log(data):
     # The first event is in the SHA-1 format and holds the Spec ID event,
     # which gives each algorithm's digest size.
     pcr, kind, _, size = struct.unpack_from("<II20sI", data, 0)
@@ -93,7 +100,7 @@ def read_event_log(data):
         raise Refused("the TPM event log has no SHA-256 digests")
     events = []
     offset = 32 + size
-    while offset + 12 <= len(data):
+    while offset < len(data):
         pcr, kind, count = struct.unpack_from("<III", data, offset)
         offset += 12
         digest = None
@@ -200,6 +207,8 @@ def prediction(events, live, shim, grub, uuid, require_grub):
 
 def predict_now(uuid, require_grub):
     """The prediction for the shim and GRUB pacman installed, from this boot."""
+    if not Path("/dev/tpmrm0").exists() or not EVENT_LOG.exists():
+        raise Refused("this computer has no TPM 2.0 with an event log")
     if not secure_boot_on(run("mokutil", "--sb-state", check=False).stdout.decode()):
         raise Refused(
             "Secure Boot is off, or shim's validation is: without it the TPM would release the key to any boot loader"
@@ -247,6 +256,8 @@ def split_blob(blob):
 
 
 def blob_loads(blob):
+    if len(blob) < 4 or 2 + struct.unpack_from(">H", blob, 0)[0] >= len(blob):
+        return False
     with tempfile.TemporaryDirectory() as work:
         pub, priv = (Path(work, n) for n in ("pub", "priv"))
         public, private = split_blob(blob)
@@ -297,14 +308,15 @@ def luks_device(uuid):
 
 def check_layout(abstraction, uuids, directory):
     """The LUKS UUID boot.cfg can open, when grub-probe and grub-mkrelpath
-    say /boot/grub is a file system directly on one LUKS volume, in one of
-    GRUB_DIRS."""
+    say /boot/grub is a file system directly on one LUKS2 volume, in one of
+    GRUB_DIRS. LUKS1 is left out: cryptsetup dumps no LUKS1 header as JSON,
+    and the unlock was never tried on one."""
     if "cryptodisk" not in abstraction:
         raise Refused("/boot is not on an encrypted disk: there is no passphrase for the TPM to replace")
-    other = [m for m in abstraction if m not in ("cryptodisk", "luks", "luks2") and not m.startswith("gcry_")]
+    other = [m for m in abstraction if m not in ("cryptodisk", "luks2") and not m.startswith("gcry_")]
     if other or len(uuids) != 1 or directory not in GRUB_DIRS:
         raise Refused(
-            "the TPM unlock supports /boot/grub on a file system directly on one LUKS volume, "
+            "the TPM unlock supports /boot/grub on a file system directly on one LUKS2 volume, "
             f"in {' or '.join(GRUB_DIRS)}; this one is {directory} on {' '.join(abstraction)}"
         )
     return uuids[0].lower()
@@ -345,8 +357,6 @@ Unlocking the disk with the TPM
 def enable(esp):
     if RECORD.exists():
         raise Refused("the TPM unlock is already on; big-secureboot tpm disable turns it off")
-    if not Path("/dev/tpmrm0").exists() or not EVENT_LOG.exists():
-        raise Refused("this computer has no TPM 2.0 with an event log")
     uuid = layout()
     device = luks_device(uuid)
     values = predict_now(uuid, require_grub=True)
@@ -455,8 +465,8 @@ def reseal(esp, require_grub):
         return
     uuid = record["uuid"]
     try:
-        ensure_srk()
         values = predict_now(uuid, require_grub)
+        ensure_srk()
         path = blob_path(esp, uuid)
         if values.hex() != record.get("sealed") or not path.exists() or not blob_loads(path.read_bytes()):
             if not KEY.exists():

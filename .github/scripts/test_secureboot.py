@@ -307,7 +307,7 @@ class TestTpm(unittest.TestCase):
         """Guards: security refusal: a log without SHA-256 or cut short gives no prediction."""
         sha1_only = event_log([(4, self.APP, self.h(1))], algorithms=((0x0004, 20),))
         whole = event_log(self.boot(self.h(10), self.h(11)))
-        for data in (sha1_only, whole[:-2]):
+        for data in (sha1_only, whole[:-2], whole + bytes(5), whole[:20]):
             with self.assertRaises(tpm.Refused):
                 tpm.read_event_log(data)
 
@@ -348,6 +348,11 @@ class TestTpm(unittest.TestCase):
                 tpm.prediction(log, values, installed_shim, installed_grub, UUID, require_grub)
         tpm.prediction(events, live, shim, grub, UUID, require_grub=True)
 
+    def test_damaged_sealed_key_does_not_load(self):
+        """A key file cut short on the ESP reads as one to seal again."""
+        for blob in (b"", b"\x00", b"\x00\x10" + bytes(8)):
+            self.assertFalse(tpm.blob_loads(blob))
+
     def test_secure_boot_state(self):
         """Guards: security refusal: shim's validation off counts as Secure Boot off."""
         self.assertTrue(tpm.secure_boot_on("SecureBoot enabled\n"))
@@ -362,6 +367,7 @@ class TestTpm(unittest.TestCase):
         self.assertEqual(tpm.check_layout(luks, [UUID], "/boot/grub"), UUID)
         refused = {
             "not encrypted": ([], [], "/@/boot/grub"),
+            "LUKS1": (["cryptodisk", "luks", "gcry_rijndael", "gcry_sha256"], [UUID], "/boot/grub"),
             "LVM on LUKS": (luks + ["lvm"], [UUID], "/boot/grub"),
             "RAID": (luks + ["mdraid1x"], [UUID], "/boot/grub"),
             "two LUKS volumes": (luks, [UUID, UUID.replace("f", "e")], "/boot/grub"),

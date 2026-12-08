@@ -520,9 +520,12 @@ cmd_refresh() {
 cmd_record() {
   need_root record
   mkdir -p "${RECORD%/*}"
-  cmd_status --json >"$RECORD.new"
-  chmod 644 "$RECORD.new"
-  mv -f "$RECORD.new" "$RECORD"
+  # A name of its own: the boot unit and a pacman hook may record at once.
+  local tmp
+  tmp=$(mktemp "$RECORD.XXXXXX")
+  cmd_status --json >"$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$RECORD"
 }
 
 cmd_disable() {
@@ -650,7 +653,10 @@ cmd_status() {
   check "a kernel signed for Secure Boot installed" "$signed"
   case $unlock in
     active) say "  [ok]    the TPM unlocks the disk" ;;
-    recovery-required) say "  [no]    the TPM unlocks the disk: the disk password is asked, since $reason" ;;
+    recovery-required)
+      say "  [no]    the TPM unlocks the disk: the disk password is asked, since $reason"
+      fail=$((fail + 1))
+      ;;
     unknown) say "  [?]     the TPM unlock of the disk (run it with sudo to check)" ;;
   esac
   say "Easy Anti-Cheat requirements:"
