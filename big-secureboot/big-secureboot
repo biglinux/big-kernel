@@ -79,7 +79,8 @@ need_uefi() { [[ -d /sys/firmware/efi ]] || die "this system did not boot in UEF
 # One writer of the ESP and the TPM record at a time: the pacman hook, the
 # boot unit and a command typed by hand can overlap. Held until exit.
 take_lock() {
-  exec {lock}>/run/lock/big-secureboot.lock
+  mkdir -p "${RECORD%/*}"
+  exec {lock}>"${RECORD%/*}/lock"
   flock "$lock"
 }
 

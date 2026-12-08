@@ -13,10 +13,13 @@ ConditionPathExists=/etc/big-secureboot/tpm.conf
 Type=oneshot
 ExecStart=/usr/bin/big-secureboot tpm reseal
 # It reads the event log and talks to the TPM, and writes only the sealed
-# key on the ESP (find_esp's candidates), its record and the lock shared with
-# the pacman hook. Root owns all of them, so it needs no capability.
+# key on the ESP (find_esp's candidates), its record and the lock it shares
+# with the pacman hook in /run/big-secureboot, which the status unit's record
+# also keeps. Root owns all of them, so it needs no capability.
+RuntimeDirectory=big-secureboot
+RuntimeDirectoryPreserve=yes
 ProtectSystem=strict
-ReadWritePaths=/etc/big-secureboot /run/lock -/boot/efi -/efi -/boot
+ReadWritePaths=/etc/big-secureboot -/boot/efi -/efi -/boot
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes
