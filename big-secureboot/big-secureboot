@@ -437,10 +437,12 @@ retire_keys() {
   fi
   if [[ -n $kernels ]]; then
     # A kernel signed with it came back (a downgrade): a removal already
-    # requested is withdrawn.
+    # requested is withdrawn. mokutil withdraws every pending removal at
+    # once, so not when the CA's is among them: disable --remove-key asked.
     while IFS= read -r old; do
       has_key --list-delete "$old" && pending=yes
     done <<<"$retired"
+    has_key --list-delete "$CERT" && pending=no
     if [[ $pending == yes ]] && mokutil --revoke-delete >/dev/null 2>&1; then
       say "big-secureboot: an installed kernel is signed with the old BigLinux key again, so its removal was withdrawn." >&2
     fi
@@ -613,6 +615,9 @@ cmd_disable() {
     shift
   done
   take_lock
+  if (( remove_key )) && [[ -d /sys/firmware/efi ]] && ! compgen -G '/sys/firmware/efi/efivars/MokListRT-*' >/dev/null; then
+    die "the enrolled keys can be read only after starting through BigLinux Secure Boot; nothing was changed"
+  fi
   # The TPM key opens the disk without the passphrase: its slot goes first.
   if [[ -f $TPM_RECORD ]]; then
     esp=$(find_esp)
@@ -625,9 +630,12 @@ cmd_disable() {
   keys=$(retired_enrolled)
   key_enrolled && keys+=$'\n'$CERT
   if (( remove_key )) && [[ -z ${keys//$'\n'/} ]]; then
-    compgen -G '/sys/firmware/efi/efivars/MokListRT-*' >/dev/null ||
-      die "the enrolled keys can be read only after starting through BigLinux Secure Boot; nothing was changed"
     say "No BigLinux key is enrolled."
+    # A request never confirmed would ask for the key again at the next
+    # boot; mokutil withdraws every pending enrollment at once.
+    if key_pending && mokutil --revoke-import >/dev/null 2>&1; then
+      say "Its request, never confirmed on the blue screen, was withdrawn."
+    fi
   elif (( remove_key )); then
     while IFS= read -r old; do
       [[ -z $old ]] || delete_key "$old" || die "mokutil --delete failed"

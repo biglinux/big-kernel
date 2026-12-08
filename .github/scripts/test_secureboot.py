@@ -225,29 +225,35 @@ class TestRetiredKeys(unittest.TestCase):
     SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
     FUNCTIONS = ("has_key", "retired_enrolled", "delete_key", "signed_by", "retired_kernels", "retire_keys")
 
-    def retire(self, kernels, signed_by_old, readable=True):
-        """Runs retire_keys with stand-ins for mokutil and sbverify; returns
-        the certificates mokutil was asked to delete."""
+    def retire(self, kernels, signed_by_old, readable=True, pending=()):
+        """Runs retire_keys with stand-ins for mokutil and sbverify, with the
+        retired key enrolled and the removals named in pending ("old", "ca")
+        already requested; returns what mokutil was asked to do."""
         with tempfile.TemporaryDirectory() as work:
             retired = os.path.join(work, "retired")
             os.mkdir(retired)
-            old = os.path.join(retired, "old.der")
-            subprocess.run(
-                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-subj", "/CN=old", "-days", "1",
-                 "-keyout", os.path.join(work, "old.key"), "-outform", "DER", "-out", old],
-                capture_output=True, check=True, timeout=60,
-            )
-            fingerprint = subprocess.run(
-                ["openssl", "x509", "-inform", "DER", "-in", old, "-noout", "-fingerprint", "-sha1"],
-                capture_output=True, text=True, check=True, timeout=30,
-            ).stdout.split("=")[1].replace(":", "").strip().lower()
+            certificates = {"old": os.path.join(retired, "old.der"), "ca": os.path.join(work, "ca.der")}
+            fingerprints = {}
+            for name, path in certificates.items():
+                subprocess.run(
+                    ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-subj", f"/CN={name}", "-days", "1",
+                     "-keyout", os.path.join(work, f"{name}.key"), "-outform", "DER", "-out", path],
+                    capture_output=True, check=True, timeout=60,
+                )
+                fingerprints[name] = subprocess.run(
+                    ["openssl", "x509", "-inform", "DER", "-in", path, "-noout", "-fingerprint", "-sha1"],
+                    capture_output=True, text=True, check=True, timeout=30,
+                ).stdout.split("=")[1].replace(":", "").strip().lower()
             for version in kernels:
                 os.makedirs(os.path.join(work, "modules", version))
                 open(os.path.join(work, "modules", version, "vmlinuz"), "wb").close()
-            log = os.path.join(work, "deleted")
+            log = os.path.join(work, "mokutil.log")
+            requested = "".join(f"echo 'SHA1 Fingerprint: {fingerprints[n]}'; " for n in pending)
             stand_ins = {
-                "mokutil": f'case "$1" in\n--list-enrolled) echo "SHA1 Fingerprint: {fingerprint}" ;;\n'
-                f'--delete) cat >/dev/null; echo "$2" >>{log} ;;\nesac\n',
+                "mokutil": f'case "$1" in\n--list-enrolled) echo "SHA1 Fingerprint: {fingerprints["old"]}" ;;\n'
+                f"--list-delete) {requested}: ;;\n"
+                f'--delete) cat >/dev/null; echo "delete ${{2##*/}}" >>{log} ;;\n'
+                f"--revoke-delete) echo revoke-delete >>{log} ;;\nesac\n",
                 "sbverify": f'[ "$1" = --help ] && exit 0\n[ "$1" = --list ] && exit {0 if readable else 1}\n'
                 f"exit {0 if signed_by_old else 1}\n",
             }
@@ -256,13 +262,14 @@ class TestRetiredKeys(unittest.TestCase):
                     f.write("#!/bin/sh\n" + body)
                 os.chmod(os.path.join(work, name), 0o755)
             ranges = "; ".join(f"/^{name}() {{/,/^}}/p" for name in self.FUNCTIONS)
-            # Under the script's own options: set -e does not reach into a
-            # command substitution, which is what the hold must survive.
+            # Under the script's own options and in a command substitution, as
+            # its callers run it: set -e does not reach inside one.
             program = (
                 "set -euo pipefail\n"
                 'die() { echo "$*" >&2; exit 1; }\nsay() { printf "%s\\n" "$*"; }\n'
                 f"eval \"$(sed -n '/^fingerprint()/p; {ranges}' {self.SCRIPT})\"\n"
-                f"CERT={old} RETIRED={retired} MODULES={work}/modules PASSWORD=big\nnames=$(retire_keys)\n"
+                f"CERT={certificates['ca']} RETIRED={retired} MODULES={work}/modules PASSWORD=big\n"
+                "names=$(retire_keys)\n"
             )
             subprocess.run(
                 ["bash", "-c", program], env={**os.environ, "PATH": f"{work}:{os.environ['PATH']}"},
@@ -271,7 +278,7 @@ class TestRetiredKeys(unittest.TestCase):
             if not os.path.exists(log):
                 return []
             with open(log, encoding="utf-8") as f:
-                return [os.path.basename(line.strip()) for line in f]
+                return f.read().split("\n")[:-1]
 
     def test_kept_while_a_kernel_needs_it(self):
         """Guards: security refusal: a key an installed kernel needs is kept."""
@@ -282,8 +289,15 @@ class TestRetiredKeys(unittest.TestCase):
         self.assertEqual(self.retire(["7.2.15-5-big"], signed_by_old=False, readable=False), [])
 
     def test_removed_once_no_kernel_needs_it(self):
-        self.assertEqual(self.retire(["7.3.7-5-big"], signed_by_old=False), ["old.der"])
-        self.assertEqual(self.retire([], signed_by_old=True), ["old.der"])
+        """Guards: regression: the retired key goes once no kernel needs it."""
+        self.assertEqual(self.retire(["7.3.7-5-big"], signed_by_old=False), ["delete old.der"])
+        self.assertEqual(self.retire([], signed_by_old=True), ["delete old.der"])
+
+    def test_removal_withdrawn_when_a_kernel_needs_it_again(self):
+        """Guards: security refusal: a downgrade withdraws a pending removal,
+        but not one disable --remove-key asked for along with the CA's."""
+        self.assertEqual(self.retire(["7.2.15-5-big"], signed_by_old=True, pending=["old"]), ["revoke-delete"])
+        self.assertEqual(self.retire(["7.2.15-5-big"], signed_by_old=True, pending=["old", "ca"]), [])
 
 
 class TestBootCfg(unittest.TestCase):
