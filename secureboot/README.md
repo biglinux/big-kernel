@@ -49,7 +49,9 @@ more, and the new GRUB and kernels start once the CA is confirmed there.
 Before it expires (five years), or at once if it leaked:
 
 ```bash
-mv ~/biglinux-sb/biglinux-secureboot-signing.key ~/biglinux-sb/old-signing.key
+# Keep the old certificate: revoking the old key needs it. Its private key
+# was deleted after it went to the CI.
+mv ~/biglinux-sb/biglinux-secureboot-signing.crt ~/biglinux-sb/old-signing.crt
 secureboot/make-keys.sh signing ~/biglinux-sb
 ```
 

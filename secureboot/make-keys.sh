@@ -44,7 +44,9 @@ signing)
 	[[ -r $ca_key && -r $ca_crt ]] || { echo "make-keys.sh: $dir has no CA; run make-keys.sh ca $dir first" >&2; exit 1; }
 	key=$dir/biglinux-secureboot-signing.key
 	crt=$dir/biglinux-secureboot-signing.crt
-	[[ -e $key ]] && { echo "make-keys.sh: $key exists; move it away to make a new one" >&2; exit 1; }
+	[[ -e $key ]] && { echo "make-keys.sh: $key exists; delete it to make a new one" >&2; exit 1; }
+	# Revoking the old key (secureboot/README.md) needs its certificate.
+	[[ -e $crt ]] && { echo "make-keys.sh: $crt exists; rename it (keep it) to make a new one" >&2; exit 1; }
 	extensions=$(mktemp)
 	trap 'rm -f "$extensions" "$dir/signing.csr"' EXIT
 	# Code signing, without the module-only purpose (1.3.6.1.4.1.2312.16.1.2):
