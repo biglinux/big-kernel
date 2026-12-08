@@ -32,8 +32,6 @@ _kpkgver=$(sed -n 's/^pkgver=//p' "$_kernel_pkgbuild")
 _kpkgrel=$(sed -n 's/^pkgrel=//p' "$_kernel_pkgbuild")
 _kernel="${_kpkgver}-${_kpkgrel}"
 _kernver="${_kernel}-big"
-# Secure Boot signing (see ../secureboot/sign.sh).
-source ../secureboot/sign.sh
 
 # pkgrel encodes the kernel, so every new linux-big is an upgrade of this
 # package too: 7.2.7-2 -> 7020702, 7.3.0-1 -> 7030001.
@@ -129,13 +127,32 @@ sha256sums=('ce1572381988e5551c17c8eae627629ecefe79d02cd191b3eba5f547b64a359c'
 # 2026-10-08 it published Manjaro's own dkms package to BigCommunity.
 _testing_src=manjaro-testing-${_testing_file%.pkg.tar.zst}.tar.zst
 if [[ $_testing != "$_stable" ]]; then
-  source+=("$_testing_src::$_manjaro_testing/$_testing_file")
-  sha256sums+=("$_testing_sum")
+  source+=("$_testing_src::$_manjaro_testing/$_testing_file"
+           "$_testing_src.signature::$_manjaro_testing/$_testing_file.sig")
+  sha256sums+=("$_testing_sum" 'SKIP')
   noextract=("$_testing_src")
 fi
 
 prepare() {
+  # The sha256 comes from the same server as the package: Manjaro's signature
+  # is what proves the sources the CI signs for Secure Boot are Manjaro's.
+  # gpgv reads the keyring pacman ships, in the binary form it takes (the
+  # build user cannot read pacman's own), and a key Manjaro revoked is
+  # refused. The signature is not named *.sig: makepkg would check that one
+  # against the build user's empty keyring and stop.
   if [[ $_testing != "$_stable" ]]; then
+    local verdict signer
+    gpg --batch --dearmor </usr/share/pacman/keyrings/manjaro.gpg >"$srcdir/manjaro.keyring"
+    # GOODSIG only for a key neither expired nor revoked (EXPKEYSIG and
+    # REVKEYSIG take its place); VALIDSIG names the primary key last.
+    verdict=$(gpgv --status-fd 1 --keyring "$srcdir/manjaro.keyring" \
+      "$_testing_src.signature" "$_testing_src") || verdict=
+    signer=$(awk '$2 == "VALIDSIG" { print $NF }' <<<"$verdict")
+    if [[ $verdict != *'[GNUPG:] GOODSIG '* || -z $signer ]] ||
+      grep -qxF "$signer" /usr/share/pacman/keyrings/manjaro-revoked; then
+      error "$_testing_file is not signed by a valid Manjaro key"
+      return 1
+    fi
     mkdir -p testing
     bsdtar -xf "$_testing_src" -C testing usr/src
   fi
@@ -160,7 +177,6 @@ package() {
     install -Dt "$pkgdir/usr/lib/modules/$_kernver/extramodules/$_kernel_pkg-nvidia-open/$driver" \
       -m644 "dkms/nvidia/$driver/$_kernver/$CARCH/module/"*.ko*
   done
-  _sb_sign_modules "$pkgdir" "$_kernver"
   find "$pkgdir" -name '*.ko' -exec zstd --rm -19 {} +
   # Named after the kernel: each series' package brings its own, and both
   # series are installed side by side.
