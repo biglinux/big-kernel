@@ -3,8 +3,8 @@
 # container, a boot without UEFI) and says how to enable it later.
 
 post_install() {
-  # Enabling works offline too, in the chroot of an installation; the status
-  # it records at each boot is what biglinux-driver-manager shows.
+  # The unit is enabled offline too, in the chroot of an installation; the
+  # status it records at each boot is what biglinux-driver-manager shows.
   systemctl enable big-secureboot-status.service >/dev/null 2>&1 || true
   /usr/bin/big-secureboot enable --auto || true
 }
