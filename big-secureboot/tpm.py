@@ -295,13 +295,16 @@ def publish(esp, uuid, blob):
     """Puts the sealed key on the ESP through a temporary name: FAT has no
     journal, so the bytes reach the disk before the name points at them."""
     path = blob_path(esp, uuid)
-    path.parent.mkdir(exist_ok=True)
     tmp = path.with_suffix(".new")
-    with open(tmp, "wb") as f:
-        f.write(blob)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        path.parent.mkdir(exist_ok=True)
+        with open(tmp, "wb") as f:
+            f.write(blob)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError as error:
+        raise Refused(f"the sealed key could not be written to the ESP: {error.strerror}") from None
 
 
 def luks_device(uuid):
@@ -334,9 +337,13 @@ def layout():
     return check_layout(abstraction, uuids, directory)
 
 
+def keyslots(device):
+    """The LUKS2 key slots in use, by number as text."""
+    return json.loads(run("cryptsetup", "luksDump", "--dump-json-metadata", device).stdout)["keyslots"]
+
+
 def free_slot(device):
-    dump = json.loads(run("cryptsetup", "luksDump", "--dump-json-metadata", device).stdout)
-    used = {int(n) for n in dump["keyslots"]}
+    used = {int(n) for n in keyslots(device)}
     free = [n for n in range(32) if n not in used]
     if not free:
         raise Refused(f"{device} has no free key slot")
@@ -442,12 +449,11 @@ def disable(esp):
         )
         if opened.returncode == 0:
             run("cryptsetup", "luksRemoveKey", "-q", device, str(KEY))
-            dump = json.loads(run("cryptsetup", "luksDump", "--dump-json-metadata", device).stdout)
-            if slot in dump["keyslots"]:
-                raise Refused(f"key slot {slot} of {device} is still there")
-        elif record.get("state") != "adding":
-            raise Refused(f"{KEY} does not open key slot {slot} of {device}; nothing more was changed")
-        # An enable cut short before its slot was added leaves only the key.
+        # Already gone when enable stopped before adding it, or when someone
+        # removed it by hand: only the key is left to delete.
+        if slot in keyslots(device):
+            why = "is still there" if opened.returncode == 0 else f"does not open with {KEY}"
+            raise Refused(f"key slot {slot} of {device} {why}; nothing more was changed")
         KEY.unlink()
     else:
         device = luks_device(uuid)
