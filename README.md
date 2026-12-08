@@ -51,6 +51,7 @@ gaming or not, on the hardware our users actually have.
 | **BORE CPU scheduler** | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
 | **POC idle CPU selector** | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
+| **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, as [XanMod](https://xanmod.org) carries it |
 | **evdev close without waiting** | [Zen kernel](https://github.com/zen-kernel/zen-kernel), by Kenny Levinsen |
 | **Intel Xe / i915 fixes** | BigLinux, sent upstream and reviewed on the kernel mailing lists |
 | **Compiler** | Clang/LLVM with ThinLTO and AutoFDO support |
@@ -86,6 +87,29 @@ disk and adjusts its scheduling to it. It matters when the disk is contended —
 game loading while Steam downloads an update or the system indexes files — which
 is when loading hitches appear. It is the kernel's default I/O scheduler in
 linux-big (see [System tuning stays in BigLinux](#system-tuning-stays-in-biglinux)).
+
+### le9uo — the desktop stays in memory
+
+Under memory pressure the kernel reclaims whatever looks oldest, and on a
+desktop that is often what the person is looking at: the video player's
+libraries, the compositor's pages, the file cache of the app in front. le9uo
+keeps clean page cache out of reclaim while it is under 15% of the node's RAM
+(`vm.clean_min_ratio`), and anonymous memory under its own 15% floor
+(`vm.anon_min_ratio`) while the page cache is above its floor, so a build or a
+large download pays for its own memory instead of the desktop's. Measured on a
+4-core laptop with 4 GB, a video beside six compilers stalled on memory 5-10
+times less and the compositor stopped faulting; the build did about 20% less
+work in the same minute. On a 34 GB machine file refaults fell to zero at no
+cost to the build.
+
+linux-big also keeps shrinking the slab caches while le9uo protects the rest,
+which XanMod's version stops doing once swap is off or full. Without swap, the
+OOM killer still ends a runaway job at the same point: on the same laptop it
+ended one at about 2.9 GB with le9uo on and off alike, and with it on, about
+590 MB of dentry cache built up for the test had been shrunk to 20-40 MB first.
+With XanMod's version on, nearly all of that cache stayed in memory and the OOM
+killer ended the job at about 2.1 GB.
+`sudo sysctl vm.workingset_protection=0` turns le9uo off.
 
 ### Clang ThinLTO — a faster binary
 
@@ -140,6 +164,7 @@ changes only this:
 | Idle CPU selection | linear scan | **POC** (`CONFIG_SCHED_POC_SELECTOR`) |
 | Profile-guided optimisation | no | **ready** (`CONFIG_AUTOFDO_CLANG`) |
 | Default I/O scheduler | — | **ADIOS** (`CONFIG_MQ_IOSCHED_DEFAULT_ADIOS`) |
+| Working-set protection | no | **le9uo** (`vm.workingset_protection`) |
 | Intel Xe TLB workaround | no | **yes** (`Wa_22016122933`) |
 | Kernel name | `-MANJARO` | `-big` |
 
@@ -175,11 +200,14 @@ order its PKGBUILD lists them. The tables describe the current series, 7.3.
 | `0201-block-adios` | ADIOS 3.3.0r2 |
 | `0202-sched-poc-selector` | POC 3.0.0 (2.6.3 on 7.2) |
 
-**Input (7.3)**
+**Memory and input (7.3)**
 
 | Patch | What it does |
 |---|---|
+| `0205-le9uo-working-set-protection` | keeps clean page cache and anonymous memory from reclaim under their floors (XanMod) |
 | `0206-evdev-call-rcu-detach` | frees a closed input-device client after the RCU grace period instead of waiting for it: closing 1000 evdev handles takes 0.013 s instead of 4.1 s (Zen) |
+| `0207-le9uo-keep-shrinking-slab` | keeps le9uo from skipping the slab shrink while it protects the LRU (BigLinux) |
+| `0208-le9uo-compute-floors-per-node` | computes le9uo's floors from each node's own RAM on every reclaim pass, so concurrent reclaim on two NUMA nodes never uses the other node's floors (BigLinux) |
 
 **From the Manjaro kernel** — AMD GPU race fix and brightness curve check, USB
 VHCI suspend, Realtek audio, Intel Wi-Fi, unprivileged user namespaces sysctl,
@@ -261,6 +289,7 @@ sudo dmesg | grep -i "BORE CPU Scheduler" # BORE is built in
 sysctl kernel.sched_bore                  # 0 on BigLinux (scx-scheds-biglinux), 1 = enabled
 cat /sys/kernel/sched_ext/root/ops       # the sched_ext scheduler loaded, if any
 sysctl kernel.sched_poc_selector          # 1 = enabled
+sysctl vm.workingset_protection           # 1 = le9uo enabled
 cat /sys/block/*/queue/scheduler          # adios is listed, the active one in [brackets]
 zgrep LTO_CLANG_THIN /proc/config.gz      # CONFIG_LTO_CLANG_THIN=y
 ```
