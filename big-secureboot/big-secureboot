@@ -67,13 +67,15 @@ die() { printf 'big-secureboot: %s\n' "$*" >&2; exit 1; }
 need_root() { (( EUID == 0 )) || die "run it as root (sudo big-secureboot $1)"; }
 need_uefi() { [[ -d /sys/firmware/efi ]] || die "this system did not boot in UEFI mode; Secure Boot needs UEFI"; }
 
-# The ESP mount point: what systemd finds, or the usual places.
+# The ESP mount point: what systemd finds, or the usual places. Looking into
+# EFI mounts an automounted ESP, which findmnt then lists after its autofs
+# entry.
 find_esp() {
   local esp
   esp=$(bootctl --print-esp-path 2>/dev/null) || esp=
   if [[ -z $esp ]]; then
     for esp in /boot/efi /efi /boot; do
-      [[ $(findmnt -fno FSTYPE "$esp" 2>/dev/null) == vfat ]] && break
+      [[ -d $esp/EFI ]] && findmnt -fn -t vfat "$esp" >/dev/null && break
       esp=
     done
   fi
@@ -514,8 +516,11 @@ cmd_status() {
   [[ $(cat /proc/sys/kernel/kexec_load_disabled 2>/dev/null) == 1 ]] && kexec=yes
   [[ $(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null) == 2 ]] && tpm=yes
   [[ $(uname -r) == *-big ]] && linux_big=yes
-  taint=$(cat /proc/sys/kernel/tainted 2>/dev/null) || taint=0
-  (( (taint & 8192) != 0 )) && tainted=yes
+  if { taint=$(</proc/sys/kernel/tainted); } 2>/dev/null && [[ $taint == +([0-9]) ]]; then
+    (( (taint & 8192) != 0 )) && tainted=yes
+  else
+    tainted=unknown
+  fi
   [[ ,$(cat /sys/kernel/security/lsm 2>/dev/null), == *,bpf,* ]] && bpf=yes
   if [[ ${1:-} == --json ]]; then
     printf '{"uefi":"%s","secure_boot":"%s","firmware_trusts_shim":"%s","loaders":"%s","boot_entry":"%s","fallback":"%s","key":"%s","other_moks":%s,"signed_kernel":"%s","lockdown":"%s","iommu":"%s","kexec_disabled":"%s","tpm2":"%s","linux_big":"%s","unsigned_module_loaded":"%s","bpf_lsm":"%s"}\n' \
