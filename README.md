@@ -251,6 +251,7 @@ Each kernel series is a package of its own, as in Manjaro (`linux72`,
 | `linux-big72`, `linux-big72-headers` | the 7.2 series, kept for the machines that boot it |
 | `linux-big73-nvidia`, `linux-big72-zfs`, … | each series' modules |
 | `linux-big`, `linux-big-headers`, `linux-big-<module>` | metapackages: they install nothing, and depend on the same package of every series in `_series` — today `linux-big73` and `linux-big72` |
+| `linux-big-lts`, `linux-big-lts-headers`, `linux-big-lts-<module>` | the same metapackages for the long-term series, kept for the whole year — today `linux-big73`; the ISOs install these |
 
 Every series has its own boot image, initramfs, `/usr/src/linux-bigNN` and
 modules, so a new series never takes away the one that was working.
