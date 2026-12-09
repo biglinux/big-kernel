@@ -241,6 +241,7 @@ def main():
     stable_patch = downloads[f"patch-{latest}.xz"]
     patch_sha256 = hashlib.sha256(open(stable_patch, "rb").read()).hexdigest()
 
+    original = text
     text = bump(text, latest, patch_sha256)
 
     kernel_dir = os.path.dirname(pkgbuild)
@@ -251,9 +252,15 @@ def main():
         for patch in upstreamed_patches(tree, patches):
             log(f"{os.path.basename(patch)}: already in {latest}, dropped")
             dropped.append(os.path.basename(patch))
+    # Kept to put the series back when prepare() fails: the workflow goes on
+    # to commit other changes, and a pull --rebase refuses a dirty tree.
+    removed = {}
     for name in dropped:
         text = drop_patch(text, name)
-        os.remove(os.path.join(kernel_dir, name))
+        path = os.path.join(kernel_dir, name)
+        with open(path, "rb") as data:
+            removed[path] = data.read()
+        os.remove(path)
     with open(pkgbuild, "w", encoding="utf-8") as out:
         out.write(text)
 
@@ -274,6 +281,11 @@ def main():
         os.remove(os.path.join(kernel_dir, os.path.basename(path)))
     shutil.rmtree(os.path.join(kernel_dir, "src"), ignore_errors=True)
     if run.returncode != 0:
+        with open(pkgbuild, "w", encoding="utf-8") as out:
+            out.write(original)
+        for path, data in removed.items():
+            with open(path, "wb") as out:
+                out.write(data)
         return finish("failed", to=latest, dropped=dropped, reasons=failure_reasons(run.stdout + run.stderr))
     return finish("bumped", to=latest, dropped=dropped, prepared=True)
 
