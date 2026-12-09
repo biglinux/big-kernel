@@ -198,7 +198,7 @@ order its PKGBUILD lists them. The tables describe the current series, 7.3.
 |---|---|
 | `0200-sched-bore` | BORE 7.0.1 (6.8.0 on 7.2) |
 | `0201-block-adios` | ADIOS 3.3.0r2 |
-| `0202-sched-poc-selector` | POC 3.0.0 (2.6.3 on 7.2) |
+| `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory and input (7.3)**
 

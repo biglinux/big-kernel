@@ -19,8 +19,8 @@
 
 _basekernel=7.3
 pkgbase=linux-big73
-pkgver=7.3.7
-pkgrel=4
+pkgver=7.3.8
+pkgrel=1
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -107,7 +107,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # Schedulers
         0200-sched-bore-7.0.1.patch
         0201-block-adios-3.3.0r2.patch
-        0202-sched-poc-selector-v3.0.0.patch
+        0202-sched-poc-selector-v3.0.2.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
         # each is under its floor (le9uo, as XanMod carries it;
         # vm.workingset_protection)
@@ -130,7 +130,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
-            '7a53f55a22c96e36e092bc48b503762825fcb8992c24cae7dc25be5175ead9dc'
+            '3ae93412aa342bc40fe1bc372308c435505c01b2e266b73c01f55d2ef801523c'
             '795039ffe12700402a88eedf58384dcbc225777327b1cd3e9471a22922b3504c'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
@@ -170,7 +170,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'eb4be3acedd744b5c03522fc87af945fe4a3253a4b758f8e0ef715f7a48b1781'
             '59349771e5cde001b5456b29b9d302f5dca9cdbe60beb43d1161a85b21c1a82d'
             '4f186fa06bfb0e0e08320cb53a38afebe6d9eaa5c820396015c59f993bf8e1b6'
-            'bab29f068a0041f49693d200f24377b30c588ca380107838d0e3fca543732b66'
+            'c22730f2c67d86ed8bf20a2873652140eef60a87303678b20da0091b2a5f4658'
             'b6959fae413a4537f7dedbde18c20d767ef63c33b9d1ec0a9f21d0251672408f'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             'e99d1aa9b7daccaffd4d106151217e708c714ae81826a3691db5bafbf2efdc9c'
