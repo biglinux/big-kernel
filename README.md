@@ -15,9 +15,10 @@ fixes for Intel graphics.
 The goal is simple: a kernel that feels faster under load, whether you are
 gaming or not, on the hardware our users actually have.
 
-> **Status:** 7.2 is the recommended series (`linux-big` brings it), 7.3 is in
-> testing. Each kernel series is a package of its own (`linux-big72`,
-> `linux-big73`) and they install side by side.
+> **Status:** 7.3 is the current series (`linux-big` brings it) and the
+> long-term one for this year (`linux-big-lts`). Each kernel series is a
+> package of its own (`linux-big72`, `linux-big73`) and they install side by
+> side.
 > See [Kernel series](#kernel-series) and the [roadmap](#roadmap).
 
 ---
@@ -250,26 +251,30 @@ Each kernel series is a package of its own, as in Manjaro (`linux72`,
 | `linux-big73`, `linux-big73-headers` | the 7.3 series |
 | `linux-big72`, `linux-big72-headers` | the 7.2 series, kept for the machines that boot it |
 | `linux-big73-nvidia`, `linux-big72-zfs`, … | each series' modules |
-| `linux-big`, `linux-big-headers`, `linux-big-<module>` | metapackages: they install nothing, and depend on the same package of every series in `_series` — today `linux-big73` and `linux-big72` |
-| `linux-big-lts`, `linux-big-lts-headers`, `linux-big-lts-<module>` | the same for the long-term series, which the ISO installs — today `linux-big73` |
+| `linux-big`, `linux-big-headers`, `linux-big-<module>` | metapackages for the current series: they depend on the same package of the one series in `_series` — today `linux-big73` |
+| `linux-big-lts`, `linux-big-lts-headers`, `linux-big-lts-<module>` | the same metapackages for the long-term series, kept for a whole year — today `linux-big73` |
 
 Every series has its own boot image, initramfs, `/usr/src/linux-bigNN` and
 modules, so a new series never takes away the one that was working.
 
-The metapackages are what the ISO and users ask for, and how a machine moves
-on, in two steps:
+The metapackages are what the ISOs and users ask for, and how a machine moves
+on. Each ISO installs one set: the LTS ISO `linux-big-lts`, which brings only
+long-term series, and the ISO with the newest kernel `linux-big`, which follows
+the current series. When a set moves to its next series, that series replaces
+the old one in its `_series`, and the metapackage goes to testing and then to
+stable as any update. Machines get the new series and keep the old one; both
+show up in GRUB, each with its own modules. The metapackages' pacman hook
+marks every installed series as explicitly installed
+([`keep-series`](linux-big/keep-series)), so the series a metapackage left is
+no orphan: it stays until its user removes it. For each module installed
+for the series a kernel metapackage follows (`linux-big73-broadcom-wl`,
+however it was installed), it also installs that metapackage's module
+metapackage (`linux-big-lts-broadcom-wl`), so the next series gets its
+modules in the update that brings it. The work runs in a service once
+pacman's transaction ends, and again at boot until it succeeds.
 
-1. **Now.** Before the series were split, `linux-big` was the 7.2 kernel
-   itself. A machine that has it — every install of the 7.2 ISO — gets on its
-   next update `linux-big72`, the same 7.2.15 under its new name, and for
-   each module it had, the `linux-big72-` one. 7.3 is published to testing,
-   but no metapackage brings it: on testing, whoever wants it installs
-   `linux-big73` by name and keeps both.
-2. **When 7.3 is approved for everyone.** It is put first in `_series`, next
-   to 7.2, and the metapackage goes to testing and then to stable as any
-   update. Machines get `linux-big73` **and** keep `linux-big72`; both show up
-   in GRUB, each with its own modules. Once 7.3 has proven itself, 7.2 is
-   dropped from `_series`, and machines keep it until they remove it.
+A series in the repository but in no `_series` (one in testing) reaches only
+who installs it by name.
 
 `linux-big72` is 7.2.15-**2**, the same 7.2.15 as the old package: with the
 old release, `/usr/lib/modules/7.2.15-1-big` would only change owner, and
@@ -352,10 +357,19 @@ moving to the next series, and refreshing a patch that stopped applying.
 2. In the kernel: `pkgbase`, `_basekernel`, `pkgver`, the config and the
    patches.
 3. When it is approved for everyone, in [`linux-big/PKGBUILD`](linux-big/PKGBUILD):
-   put it first in `_series` and set `pkgver` to it. Until then it is only in
-   testing, installed by name.
-4. Once the oldest series is no longer needed, take it out of `_series` and
-   delete its directories.
+   make it the one entry of `_series` and set `pkgver` to it. Until then it
+   is only in testing, installed by name. Machines keep the series they had,
+   which the hook already marked as explicitly installed.
+4. Once a year, when the next long-term series is chosen, do the same in
+   [`linux-big-lts/PKGBUILD`](linux-big-lts/PKGBUILD); until then it keeps
+   its series whatever `linux-big` follows.
+5. A series no metapackage follows stays installed on the machines that had
+   it, with its modules, and its NVIDIA modules pin the `nvidia-utils`
+   versions they were built for. Deleting its directories stops those
+   builds, so decide first: keep building them for new NVIDIA releases, or
+   ask its users to move to a newer series. A last release without the upper
+   bound keeps `pacman -Syu` working, but its NVIDIA driver stops loading
+   after the next `nvidia-utils` update.
 
 The watchers pick the new directories up by themselves.
 
@@ -601,6 +615,9 @@ you have.
 - To tweak the configuration, edit `linux-big73/config`. The options listed in
   `_required_options` in the PKGBUILD must stay: the build refuses to go on
   without them.
+- [`systemd-exposure.json`](systemd-exposure.json) records the reviewed
+  exposure (`systemd-analyze security`) of each systemd unit shipped here; a
+  change to a unit that scores higher is reviewed and recorded there.
 
 ### How the official packages are built
 
@@ -631,7 +648,7 @@ big-kernel/
 - [x] One package per kernel series, side by side; 7.3 with BORE 7.0.1 and POC 3.0.0
 - [x] Built ready for AutoFDO
 - [ ] Validation on Intel (Arrow Lake) and AMD (Zen 2) machines, and with NVIDIA DKMS
-- [ ] **linux-big-lts** — 7.3 for the ISO, tested in a Secure Boot VM and promoted to stable automatically
+- [x] **linux-big-lts**: the long-term series, kept for a year (7.3), tested in a Secure Boot VM and promoted to stable automatically
 - [x] The 15 kernel modules Manjaro builds for its kernels, kept in step automatically
 - [x] New releases of the kernel series picked up, checked and built for testing automatically
 - [ ] Selectable in the BigLinux ISO builder

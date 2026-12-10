@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# keep-series: keeps every installed kernel series, and gives the series each
+# kernel metapackage follows the modules the machine uses with it.
+#   - Marks every installed series package (linux-bigNN, its headers and its
+#     modules) as explicitly installed. A metapackage depends on one series;
+#     when it moves to the next, the series it left stays installed, and no
+#     orphan cleanup takes it, until its user removes it.
+#   - For each module installed for the series a kernel metapackage follows
+#     (linux-big73-broadcom-wl beside linux-big-lts on 7.3), installs that
+#     metapackage's module metapackage (linux-big-lts-broadcom-wl), which moves
+#     with it and brings the next series' module in the update that brings
+#     the next series.
+#
+#   keep-series --request   from the metapackages' pacman hook
+#   keep-series             the work, from <metapackage>-keep-series.service
+#
+# pacman holds its lock until the transaction ends, hooks included, so the
+# hook leaves a request and starts the service, which waits for the lock. A
+# request stays until the work succeeds, and the service also runs at boot:
+# for one left by a reboot, by no network or by an installation's chroot.
+set -euo pipefail
+
+state=/var/lib/big-kernel-series
+pending=$state/pending
+working=$state/working
+# Left by linux-big.install: see restore_presplit.
+presplit=$state/presplit
+lock=/var/lib/pacman/db.lck
+
+if [[ ${1-} == --request ]]; then
+	install -d -m 0755 -- "$state"
+	: >"$pending"
+	# Not from a chroot (an ISO build, an installation), whose /run may be the
+	# host's: the request waits for that system's boot.
+	if [[ $(stat -Lc %d:%i /) == "$(stat -Lc %d:%i /proc/1/root/ 2>/dev/null)" &&
+	-d /run/systemd/system ]]; then
+		directory=${0%/keep-series}
+		systemctl start --no-block "${directory##*/}-keep-series.service"
+	fi
+	exit 0
+fi
+
+# pacman refuses to start while another transaction holds its lock: wait for
+# it (a DKMS build may take a while), and try again when one took it in
+# between, half an hour in all. Giving up keeps the request for the next run.
+run_pacman() {
+	local output deadline=$((SECONDS + 1800))
+	while ((SECONDS < deadline)); do
+		while [[ -e $lock ]] && ((SECONDS < deadline)); do
+			sleep 5
+		done
+		if output=$(LC_ALL=C pacman "$@" 2>&1); then
+			return 0
+		fi
+		if [[ $output != *"unable to lock database"* ]]; then
+			printf '%s\n' "$output" >&2
+			return 1
+		fi
+	done
+	return 1
+}
+
+mark_series_explicit() {
+	local package
+	local -a series=()
+	while IFS= read -r package; do
+		if [[ $package =~ ^linux-big[0-9]+(-|$) ]]; then
+			series+=("$package")
+		fi
+	done < <(pacman -Qqd)
+	((${#series[@]} == 0)) || run_pacman -D --asexplicit -- "${series[@]}" >/dev/null
+}
+
+# field PACKAGE NAME [-Q|-S]: a field of pacman's description of PACKAGE;
+# empty when PACKAGE is not installed (-Q) or in no repository (-S).
+field() {
+	{ LC_ALL=C pacman "${3:--Q}"i -- "$1" 2>/dev/null || :; } |
+		awk -F' *: ' -v name="$2" '$1 == name { print $2; exit }'
+}
+
+# Before the series were split, linux-big was the 7.2 kernel itself and
+# linux-big-<module> its modules. Upgrading them to the metapackages removes
+# that kernel; it comes back as linux-big72, with the 7.2 builds of the
+# modules the machine now has for the current series.
+restore_presplit() {
+	local package
+	local -a wanted=(linux-big72)
+	while IFS= read -r package; do
+		if [[ $package =~ ^linux-big[0-9]+-(.+)$ ]] && [[ -n $(field "linux-big72-${BASH_REMATCH[1]}" Version -S) ]]; then
+			wanted+=("linux-big72-${BASH_REMATCH[1]}")
+		fi
+	done < <(pacman -Qq)
+	run_pacman -S --needed --noconfirm -- "${wanted[@]}"
+	rm -f -- "$presplit"
+}
+
+# The work itself; a module metapackage it installs runs the hook, whose new
+# request the loop below takes.
+keep() {
+	local package meta version series module available
+	local -a wanted=()
+	if [[ -e $presplit ]]; then
+		restore_presplit
+	fi
+	mark_series_explicit
+
+	declare -A installed=()
+	while IFS= read -r package; do
+		installed[$package]=1
+	done < <(pacman -Qq)
+
+	for meta in linux-big linux-big-lts; do
+		[[ -v installed[$meta] ]] || continue
+		version=$(field "$meta" Version)
+		# The one series it depends on: linux-big73.
+		read -r series _ <<<"$(field "$meta" "Depends On")"
+		# The modules installed for that series, and those an earlier run had
+		# to leave for later.
+		local -A modules=()
+		local -a later=()
+		for package in "${!installed[@]}"; do
+			if [[ $package == "$series"-* && $package != "$series"-headers ]]; then
+				modules[${package#"$series"-}]=1
+			fi
+		done
+		if [[ -f $state/later-$meta ]]; then
+			while IFS= read -r module; do
+				[[ -n $module ]] && modules[$module]=1
+			done <"$state/later-$meta"
+		fi
+		for module in "${!modules[@]}"; do
+			[[ -v installed[$meta-$module] ]] && continue
+			available=$(field "$meta-$module" Version -S)
+			if [[ $available == "$version" ]]; then
+				# Pinned: a database refreshed meanwhile may offer a newer one.
+				wanted+=("$meta-$module=$version")
+			elif [[ -z $available ]]; then
+				# No metapackage follows this module (one built elsewhere): it
+				# stays with the series it was installed for.
+				continue
+			fi
+			# Remembered until it is installed: with the repositories ahead of
+			# the installed metapackage, a newer one would move it, and the
+			# kernel, ahead of the system's update, so it waits for the update
+			# that moves both; a failed install leaves it for the next run.
+			later+=("$module")
+		done
+		if ((${#later[@]})); then
+			printf '%s\n' "${later[@]}" >"$state/later-$meta"
+		else
+			rm -f -- "$state/later-$meta"
+		fi
+		unset modules
+	done
+	if ((${#wanted[@]})); then
+		# Explicitly installed: nothing else depends on them, and an orphan cleanup
+		# would take them before they bring the next series' modules.
+		run_pacman -S --needed --noconfirm -- "${wanted[@]}"
+		# The modules those metapackages brought.
+		mark_series_explicit
+	fi
+}
+
+# Both metapackages' services run this, one at a time.
+exec {serialize}>"$state/lock"
+flock "$serialize"
+while [[ -e $pending || -e $working ]]; do
+	if [[ -e $pending ]]; then
+		mv -f -- "$pending" "$working"
+	fi
+	keep
+	rm -f -- "$working"
+done

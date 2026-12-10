@@ -726,6 +726,11 @@ class FollowsSeries:
         self.assertLessEqual(set(series), set(watch.kernel_packages(ROOT)))
         self.assertEqual(len(series), len(set(series)))
 
+    def test_it_follows_one_series(self):
+        # Two series would put two kernels in each ISO; the series it leaves
+        # stays installed through keep-series.
+        self.assertEqual(len(watch.array_value(self.text, "_series", "meta")), 1)
+
     def test_its_version_names_the_series_it_follows(self):
         current = f"{watch.META}{watch.array_value(self.text, '_series', 'meta')[0]}"
         with open(os.path.join(ROOT, current, "PKGBUILD"), encoding="utf-8") as pkgbuild:

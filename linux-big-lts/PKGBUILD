@@ -2,13 +2,13 @@
 #
 # linux-big-lts: the names that follow BigLinux's long-term kernel series.
 #
-# Like linux-big (../linux-big/PKGBUILD), these packages install nothing:
-# linux-big-lts, linux-big-lts-headers and linux-big-lts-<module> depend on
-# the same package of the series in _series. linux-big follows the newest
-# series; linux-big-lts stays on one series for longer and is what the ISO
-# installs. It moves to the next long-term series once that series is
-# approved for everyone; machines keep the old one installed until they
-# remove it.
+# The same metapackages as linux-big (see linux-big/PKGBUILD), for the
+# series kept for the whole year: linux-big-lts, linux-big-lts-headers and
+# linux-big-lts-<module> each depend on the same package of the one series in
+# _series. The LTS ISO installs these, so an installed system gets only
+# long-term series, each kept for a year. When the next one replaces the
+# current one in _series, machines get it on their next update and keep the
+# one that was working: see linux-big/keep-series.
 #
 # Publish this only after every package it depends on is in the branch, or
 # pacman cannot update: the module watcher does that for testing.
@@ -16,9 +16,10 @@
 # Do not reference the pkgname or url variables anywhere in this file: a
 # testing build in the CI expands them textually.
 
-# The long-term series. The ISO installs the series named by pkgver.
+# The long-term series.
 _series=(73)
-# The same list as linux-big's _modules; a test keeps them equal.
+# The kernel modules every series is built with: one directory per series,
+# linux-big<NN>-<module>.
 _modules=(
   acpi_call
   broadcom-wl
@@ -37,13 +38,16 @@ _modules=(
 )
 
 pkgbase=linux-big-lts
+# The current long-term series.
 pkgver=7.3
-pkgrel=1
+# linux-big/keep-series and the files beside it ship here too: a change to
+# them raises pkgrel in both PKGBUILDs.
+pkgrel=2
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=('GPL-2.0-only')
 
-# What linux-big-lts<suffix> depends on: linux-big73<suffix>.
+# What linux-big-lts<suffix> depends on: linux-big73<suffix>, ...
 _each_series() {
   local series
   for series in "${_series[@]}"; do
@@ -54,16 +58,23 @@ _each_series() {
 _package() {
   pkgdesc="The BigLinux kernel, long-term series ($pkgver)"
   depends=($(_each_series ""))
+  install -Dm755 "$startdir/../linux-big/keep-series" "$pkgdir/usr/lib/linux-big-lts/keep-series"
+  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$startdir/linux-big-lts.hook"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$startdir/linux-big-lts-keep-series.service"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../linux-big-lts-keep-series.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 }
 
+# The headers and module metapackages need their kernel metapackage at the
+# same release: they move with it, and go with it.
 _package-headers() {
   pkgdesc="Headers for the BigLinux kernel, long-term series ($pkgver)"
-  depends=($(_each_series -headers))
+  depends=("$pkgbase=${epoch:+$epoch:}$pkgver-$pkgrel" $(_each_series -headers))
 }
 
 _package_module() {
   pkgdesc="The $1 module for the BigLinux kernel, long-term series ($pkgver)"
-  depends=($(_each_series "-$1"))
+  depends=("$pkgbase=${epoch:+$epoch:}$pkgver-$pkgrel" $(_each_series "-$1"))
 }
 
 pkgname=(

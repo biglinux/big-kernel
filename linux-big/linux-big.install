@@ -1,0 +1,8 @@
+# Before the series were split, linux-big was the 7.2 kernel itself: this
+# upgrade removes it, and keep-series installs it back as linux-big72.
+post_upgrade() {
+  if (( $(vercmp "$2" 1:0) < 0 )); then
+    mkdir -p /var/lib/big-kernel-series
+    : >/var/lib/big-kernel-series/presplit
+  fi
+}
