@@ -1,0 +1,80 @@
+# Maintainer: Tales A. Mendonça <talesam@gmail.com>
+#
+# linux-big-lts: the names that follow BigLinux's long-term kernel series.
+#
+# Like linux-big (../linux-big/PKGBUILD), these packages install nothing:
+# linux-big-lts, linux-big-lts-headers and linux-big-lts-<module> depend on
+# the same package of the series in _series. linux-big follows the newest
+# series; linux-big-lts stays on one series for longer and is what the ISO
+# installs. It moves to the next long-term series once that series is
+# approved for everyone; machines keep the old one installed until they
+# remove it.
+#
+# Publish this only after every package it depends on is in the branch, or
+# pacman cannot update: the module watcher does that for testing.
+#
+# Do not reference the pkgname or url variables anywhere in this file: a
+# testing build in the CI expands them textually.
+
+# The long-term series. The ISO installs the series named by pkgver.
+_series=(73)
+# The same list as linux-big's _modules; a test keeps them equal.
+_modules=(
+  acpi_call
+  broadcom-wl
+  nvidia
+  nvidia-390xx
+  nvidia-580xx
+  nvidia-580xx-open
+  nvidia-open
+  r8168
+  rtl8723bu
+  tp_smapi
+  v4l2loopback
+  vhba-module
+  virtualbox-host-modules
+  zfs
+)
+
+pkgbase=linux-big-lts
+pkgver=7.3
+pkgrel=1
+arch=('x86_64')
+url="https://github.com/biglinux/big-kernel"
+license=('GPL-2.0-only')
+
+# What linux-big-lts<suffix> depends on: linux-big73<suffix>.
+_each_series() {
+  local series
+  for series in "${_series[@]}"; do
+    echo "linux-big$series$1"
+  done
+}
+
+_package() {
+  pkgdesc="The BigLinux kernel, long-term series ($pkgver)"
+  depends=($(_each_series ""))
+}
+
+_package-headers() {
+  pkgdesc="Headers for the BigLinux kernel, long-term series ($pkgver)"
+  depends=($(_each_series -headers))
+}
+
+_package_module() {
+  pkgdesc="The $1 module for the BigLinux kernel, long-term series ($pkgver)"
+  depends=($(_each_series "-$1"))
+}
+
+pkgname=(
+  "$pkgbase"
+  "$pkgbase-headers"
+  "${_modules[@]/#/$pkgbase-}"
+)
+eval "package_$pkgbase() { _package; }"
+eval "package_$pkgbase-headers() { _package-headers; }"
+for _m in "${_modules[@]}"; do
+  eval "package_$pkgbase-$_m() { _package_module $_m; }"
+done
+
+# vim:set ts=8 sts=2 sw=2 et:

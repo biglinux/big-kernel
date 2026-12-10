@@ -240,7 +240,7 @@ class Plan(unittest.TestCase):
     def test_every_module_directory_is_watched(self):
         directories = {d for d in os.listdir(ROOT) if d.startswith("linux-big") and os.path.isfile(os.path.join(ROOT, d, "PKGBUILD"))}
         series = watch.kernel_packages(ROOT)
-        expected = {watch.META, *series, *(watch.module_package(k, m) for k in series for m in watch.MODULES)}
+        expected = {watch.META, watch.LTS_META, *series, *(watch.module_package(k, m) for k in series for m in watch.MODULES)}
         self.assertEqual(directories, expected)
 
     def test_a_driver_missing_from_manjaro_is_skipped_not_fatal(self):
@@ -703,17 +703,19 @@ def everything_published(meta_text):
     return {package: "1-1" for package in watch.meta_packages(meta_text)}
 
 
-class Meta(unittest.TestCase):
-    """linux-big, linux-big-headers and linux-big-<module> follow the series."""
+class FollowsSeries:
+    """What linux-big and linux-big-lts, each with its siblings, share."""
+
+    meta: str
 
     def setUp(self):
         watch.log = lambda _message: None
-        with open(os.path.join(ROOT, watch.META, "PKGBUILD"), encoding="utf-8") as pkgbuild:
+        with open(os.path.join(ROOT, self.meta, "PKGBUILD"), encoding="utf-8") as pkgbuild:
             self.text = pkgbuild.read()
         self.expected = watch.meta_version(self.text)
 
     def plan(self, testing):
-        return watch.plan_meta(ROOT, databases({}, testing))
+        return watch.plan_meta(ROOT, databases({}, testing), self.meta)
 
     def test_it_lists_every_module_and_only_series_in_the_repository(self):
         # A series may be in the repository and not in _series (7.3 while it
@@ -730,29 +732,51 @@ class Meta(unittest.TestCase):
             base = watch.text_value(pkgbuild.read(), "_basekernel", current)
         self.assertEqual(watch.text_value(self.text, "pkgver", "meta"), base)
 
+    def test_it_waits_for_everything_it_depends_on(self):
+        testing = everything_published(self.text)
+        series = watch.array_value(self.text, "_series", "meta")[-1]
+        del testing[watch.module_package(f"{watch.META}{series}", "zfs")]
+        self.assertEqual(self.plan(testing), [])
+
+    def test_it_is_built_once_everything_is_there(self):
+        testing = everything_published(self.text)
+        self.assertEqual(self.plan(testing), [("testing", "stable", self.meta, self.expected)])
+        testing[self.meta] = "7.2.15-1"  # the kernel itself, from before the split
+        self.assertEqual(self.plan(testing), [("testing", "stable", self.meta, self.expected)])
+
+    def test_nothing_when_published(self):
+        testing = dict(everything_published(self.text), **{self.meta: self.expected})
+        self.assertEqual(self.plan(testing), [])
+
+    def test_a_newer_one_published_by_hand_is_left_alone(self):
+        testing = dict(everything_published(self.text), **{self.meta: "9:9.9-1"})
+        self.assertEqual(self.plan(testing), [])
+
+
+class Meta(FollowsSeries, unittest.TestCase):
+    """linux-big, linux-big-headers and linux-big-<module> follow the series."""
+
+    meta = watch.META
+
     def test_it_is_above_every_package_from_before_the_split(self):
         for old in ("7.2.15-1", "9.9.99-9", "615.71.09-7021501", "610.57.04+615.71.09-7021501".replace("+", ".")):
             with self.subTest(old=old):
                 self.assertGreater(watch.meta_key(self.expected), watch.meta_key(old))
 
-    def test_it_waits_for_everything_it_depends_on(self):
-        testing = everything_published(self.text)
-        del testing[watch.module_package(watch.kernel_packages(ROOT)[0], "zfs")]
-        self.assertEqual(self.plan(testing), [])
 
-    def test_it_is_built_once_everything_is_there(self):
-        testing = everything_published(self.text)
-        self.assertEqual(self.plan(testing), [("testing", "stable", watch.META, self.expected)])
-        testing[watch.META] = "7.2.15-1"  # the kernel itself, from before the split
-        self.assertEqual(self.plan(testing), [("testing", "stable", watch.META, self.expected)])
+class LtsMeta(FollowsSeries, unittest.TestCase):
+    """linux-big-lts and its siblings follow the long-term series."""
 
-    def test_nothing_when_published(self):
-        testing = dict(everything_published(self.text), **{watch.META: self.expected})
-        self.assertEqual(self.plan(testing), [])
+    meta = watch.LTS_META
 
-    def test_a_newer_one_published_by_hand_is_left_alone(self):
-        testing = dict(everything_published(self.text), **{watch.META: "9:9.9-1"})
-        self.assertEqual(self.plan(testing), [])
+    def test_its_modules_are_linux_big_s(self):
+        with open(os.path.join(ROOT, watch.META, "PKGBUILD"), encoding="utf-8") as pkgbuild:
+            current = watch.array_value(pkgbuild.read(), "_modules", "meta")
+        self.assertEqual(watch.array_value(self.text, "_modules", "lts"), current)
+
+    def test_it_is_followed_after_dispatch(self):
+        match = watch.FOLLOWED.fullmatch(f"testing:{self.meta}={self.expected}")
+        self.assertEqual(match.groups(), ("testing", self.meta, self.expected))
 
 
 class SecureBoot(unittest.TestCase):
