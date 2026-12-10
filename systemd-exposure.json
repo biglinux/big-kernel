@@ -1,4 +1,6 @@
 {
   "big-secureboot-status.service": 2.0,
-  "big-secureboot-tpm.service": 1.5
+  "big-secureboot-tpm.service": 1.5,
+  "lts-gate-stage.service": 9.4,
+  "lts-gate.service": 9.4
 }
