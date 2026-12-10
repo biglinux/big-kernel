@@ -27,7 +27,7 @@ since the build needs the headers of that exact version.
 
 linux-big, linux-big-headers and linux-big-<module> are metapackages that
 depend on the same package of every series (see linux-big/PKGBUILD), and
-linux-big-lts and its own do the same for the long-term series. They are
+linux-big-lts and its siblings the same for the long-term series. They are
 sent to testing once everything they depend on is there, never before: a
 metapackage published ahead of its dependencies would stop pacman -Syu.
 """
@@ -70,12 +70,10 @@ MODULES = {
 
 # A kernel series' directory and package: linux-big72, linux-big73.
 KERNEL_PACKAGE = re.compile(r"linux-big[0-9]+")
-# The metapackages' directory and the name of the first of them; it also
-# prefixes every series (linux-big73).
+# The metapackages' directory and the name of the first of them.
 META = "linux-big"
-# Each set of metapackages, one directory each: the current series and the
-# long-term one.
-METAS = (META, "linux-big-lts")
+# The long-term series' metapackages, the same shape as META's.
+LTS_META = "linux-big-lts"
 # The Secure Boot package: shim, the signed GRUB and the key. Built when its
 # PKGBUILD is ahead of testing; bump_secureboot.py raises its pkgrel when the
 # grub or the theme fonts it is built from change.
@@ -467,7 +465,7 @@ def meta_packages(text, where=f"{META}/PKGBUILD"):
 
 
 def plan_meta(root, fetch_database, meta=META):
-    """The build of one set of metapackages for testing, once all they depend on is there."""
+    """The metapackages' build for testing, once all they depend on is there."""
     where = f"{meta}/PKGBUILD"
     try:
         text = Tree(root).read(where)
@@ -521,9 +519,12 @@ def plan_all(root, fetch_database, refs=None, find=find_commit):
         builds += plan(root, fetch_database, kernel_pkg, refs=series_refs, find=find)
         if series_refs and refs is not None:
             refs[kernel_pkg] = series_refs
-    for meta in METAS:
-        builds += plan_meta(root, fetch_database, meta)
-    return builds + plan_secureboot(root, fetch_database)
+    return (
+        builds
+        + plan_meta(root, fetch_database)
+        + plan_meta(root, fetch_database, LTS_META)
+        + plan_secureboot(root, fetch_database)
+    )
 
 
 def payload(branch, manjaro_branch, module, ref="main"):

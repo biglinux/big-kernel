@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for a new long-term linux-big in testing every half hour
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=30min
+
+[Install]
+WantedBy=timers.target

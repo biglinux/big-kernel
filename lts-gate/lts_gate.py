@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Test the long-term kernel series in testing and promote it to stable.
+
+Each run reads both BigLinux repositories. When testing holds new packages of
+the series linux-big-lts depends on (or of linux-big-lts itself), and every
+module package of the series was rebuilt for the kernel, it boots a VM three
+times (guest/): BigLinux stable with Secure Boot off, to set up the signed
+chain; on, to install the kernel under test; on again, to load each module
+package. When all of it passes it asks Repo Management to move exactly the
+packages testing holds to stable.
+
+A failure is recorded and not retested until testing holds other versions.
+"""
+
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".github" / "scripts"))
+from watch_manjaro import kernel_rel  # noqa: E402
+
+REPO = "https://packages.biglinux.com.br"
+PROMOTE = "https://repo-adm.biglinux.com.br/api/v1/promote"
+LTS_META = "linux-big-lts"
+HERE = Path(__file__).resolve().parent
+STATE = (
+    Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "lts-gate"
+)
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "lts-gate"
+TOKEN = (
+    Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    / "lts-gate/repo-adm-token"
+)
+# The MokList owner shim uses for the keys it trusts.
+SHIM_GUID = "605dab50-e046-4300-abb6-3dd810dd8b23"
+# edk2 with Secure Boot and its variables template, as Arch, Debian and Fedora
+# install them.
+OVMF = (
+    (
+        "/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd",
+        "/usr/share/edk2/x64/OVMF_VARS.4m.fd",
+    ),
+    ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+    ("/usr/share/edk2/ovmf/OVMF_CODE.secboot.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd"),
+)
+BOOT_TIMEOUT = 1800
+PROMOTE_TIMEOUT = 1800
+
+
+class GateError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Package:
+    name: str
+    version: str
+    filename: str
+    sha256: str
+    depends: tuple[str, ...]
+    branch: str
+
+
+@dataclass(frozen=True)
+class Plan:
+    series: str
+    # Every package of the series, testing's where it has one.
+    test: dict[str, Package]
+    # What testing holds of the series and of linux-big-lts: name -> version.
+    promote: dict[str, str]
+    # Module packages not yet rebuilt for the kernel under test.
+    behind: list[str]
+
+    @property
+    def kernel(self) -> Package:
+        return self.test[f"linux-big{self.series}"]
+
+
+def parse_db(branch: str, data: bytes) -> dict[str, Package]:
+    packages = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as db:
+        for member in db:
+            desc = db.extractfile(member) if member.name.endswith("/desc") else None
+            if desc is None:
+                continue
+            fields: dict[str, list[str]] = {}
+            key = None
+            for line in desc.read().decode().splitlines():
+                if line.startswith("%") and line.endswith("%"):
+                    key = line[1:-1]
+                    fields[key] = []
+                elif line and key:
+                    fields[key].append(line)
+            package = Package(
+                name=fields["NAME"][0],
+                version=fields["VERSION"][0],
+                filename=fields["FILENAME"][0],
+                sha256=fields["SHA256SUM"][0],
+                depends=tuple(fields.get("DEPENDS", ())),
+                branch=branch,
+            )
+            packages[package.name] = package
+    return packages
+
+
+def make_plan(testing: dict[str, Package], stable: dict[str, Package]) -> Plan | None:
+    meta = testing.get(LTS_META) or stable.get(LTS_META)
+    if meta is None:
+        raise GateError(f"{LTS_META} is in neither repository")
+    series = next(
+        (m[1] for dep in meta.depends if (m := re.fullmatch(r"linux-big(\d+)", dep))),
+        None,
+    )
+    if series is None:
+        raise GateError(f"{LTS_META} {meta.version} depends on no linux-bigNN")
+    kernel = f"linux-big{series}"
+
+    def of_series(name: str) -> bool:
+        return name == kernel or name.startswith(f"{kernel}-")
+
+    promote = {
+        name: package.version
+        for name, package in testing.items()
+        if of_series(name) or name == LTS_META or name.startswith(f"{LTS_META}-")
+    }
+    if not promote:
+        return None
+    test = {name: package for name, package in stable.items() if of_series(name)}
+    test |= {name: package for name, package in testing.items() if of_series(name)}
+    if kernel not in test:
+        raise GateError(f"{kernel} is in neither repository")
+    version = test[kernel].version
+    rel = kernel_rel(*version.rsplit("-", 1))
+    behind = []
+    for name, package in sorted(test.items()):
+        if name == kernel:
+            continue
+        if name == f"{kernel}-headers":
+            built_for_kernel = package.version == version
+        else:
+            built_for_kernel = package.version.rsplit("-", 1)[1].split(".")[0] == rel
+        if not built_for_kernel:
+            behind.append(f"{name} {package.version}")
+    return Plan(series, test, promote, behind)
+
+
+def fetch(url: str) -> bytes:
+    with urllib.request.urlopen(url, timeout=120) as reply:
+        return reply.read()
+
+
+def read_repo(branch: str) -> dict[str, Package]:
+    return parse_db(
+        branch, fetch(f"{REPO}/biglinux-{branch}/x86_64/biglinux-{branch}.db")
+    )
+
+
+def download(packages: list[Package], directory: Path) -> None:
+    directory.mkdir(parents=True)
+    for package in packages:
+        base = f"{REPO}/biglinux-{package.branch}/x86_64/{package.filename}"
+        digest = hashlib.sha256()
+        with (
+            urllib.request.urlopen(base, timeout=120) as reply,
+            open(directory / package.filename, "wb") as out,
+        ):
+            while chunk := reply.read(1 << 20):
+                digest.update(chunk)
+                out.write(chunk)
+        if digest.hexdigest() != package.sha256:
+            raise GateError(
+                f"{package.filename}: sha256 differs from the {package.branch} database"
+            )
+        (directory / f"{package.filename}.sig").write_bytes(fetch(f"{base}.sig"))
+
+
+def gate_lines(log: Path) -> list[str]:
+    """The text after "GATE: " on each line of a serial log, whatever the console printed before it."""
+    lines = []
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        start = line.find("GATE: ")
+        if start >= 0:
+            lines.append(line[start + 6 :].rstrip("\r "))
+    return lines
+
+
+def missing_lines(lines: list[str], expected: list[str]) -> list[str]:
+    return [
+        start for start in expected if not any(line.startswith(start) for line in lines)
+    ]
+
+
+def boot(stage: str, script: str, kernel: str, code: str, vars_fd: Path) -> list[str]:
+    """Boot the VM once with guest/SCRIPT; return its GATE lines."""
+    script_file = CACHE / f"{stage}.sh"
+    script_file.write_text(
+        f"kernel_pkg={kernel}\n" + (HERE / "guest" / script).read_text()
+    )
+    log = STATE / "logs" / f"{stage}.log"
+    sock = CACHE / "swtpm.sock"
+    sock.unlink(missing_ok=True)
+    (CACHE / "tpm").mkdir(exist_ok=True)
+    subprocess.run(
+        [
+            "swtpm",
+            "socket",
+            "--tpmstate",
+            f"dir={CACHE / 'tpm'}",
+            "--tpm2",
+            "--ctrl",
+            f"type=unixio,path={sock}",
+            "--daemon",
+            "--terminate",
+        ],
+        check=True,
+        timeout=30,
+    )
+    qemu = [
+        "qemu-system-x86_64",
+        "-machine",
+        "q35,smm=on,kernel-irqchip=split",
+        "-accel",
+        "kvm",
+        "-cpu",
+        "host",
+        "-m",
+        "2048",
+        "-smp",
+        "2",
+        "-global",
+        "driver=cfi.pflash01,property=secure,value=on",
+        "-drive",
+        f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
+        "-drive",
+        f"if=pflash,format=raw,unit=1,file={vars_fd}",
+        "-drive",
+        f"file={CACHE / 'disk.raw'},format=raw,if=virtio",
+        "-drive",
+        f"file={CACHE / 'extra.tar'},format=raw,if=virtio,readonly=on",
+        "-device",
+        "intel-iommu,intremap=on",
+        "-chardev",
+        f"socket,id=tpm,path={sock}",
+        "-tpmdev",
+        "emulator,id=tpm0,chardev=tpm",
+        "-device",
+        "tpm-tis,tpmdev=tpm0",
+        "-fw_cfg",
+        f"name=opt/lts-gate,file={script_file}",
+        "-nic",
+        "none",
+        "-display",
+        "none",
+        "-serial",
+        f"file:{log}",
+        # A reboot the stage did not ask for (a panic) ends the VM instead of
+        # running the script again.
+        "-no-reboot",
+    ]
+    try:
+        subprocess.run(qemu, check=True, timeout=BOOT_TIMEOUT, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return [*gate_lines(log), f"timeout: killed after {BOOT_TIMEOUT} s"]
+    return gate_lines(log)
+
+
+def run_gate(plan: Plan) -> str | None:
+    """Test PLAN in the VM; return why it failed, or None."""
+    try:
+        code, template = next(
+            (c, v) for c, v in OVMF if Path(c).exists() and Path(v).exists()
+        )
+    except StopIteration:
+        raise GateError(
+            f"no edk2 with Secure Boot (looked for {', '.join(c for c, _ in OVMF)})"
+        ) from None
+    kernel = plan.kernel
+    shutil.rmtree(CACHE, ignore_errors=True)
+    shutil.rmtree(STATE / "logs", ignore_errors=True)
+    (STATE / "logs").mkdir(parents=True)
+    download(list(plan.test.values()), CACHE / "pkgs")
+    with tarfile.open(CACHE / "extra.tar", "w") as extra:
+        for path in sorted((CACHE / "pkgs").iterdir()):
+            extra.add(path, arcname=path.name)
+    shutil.rmtree(CACHE / "pkgs")
+    subprocess.run([HERE / "image.sh", CACHE, plan.series], check=True)
+    vars_fd = CACHE / "vars.fd"
+    subprocess.run(
+        [
+            "virt-fw-vars",
+            "--input",
+            template,
+            "--output",
+            vars_fd,
+            "--enroll-generate",
+            "lts-gate",
+            "--microsoft-kek",
+            "all",
+            "--microsoft-db",
+            "all",
+            "--add-mok",
+            SHIM_GUID,
+            CACHE / "ca.der",
+            # Enrolling turns Secure Boot on; the first boot runs without it.
+            "--set-false",
+            "SecureBootEnable",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    secure = ["boot secureboot=SecureBoot enabled", "boot lockdown=none [integrity]"]
+    stages = (
+        ("1-setup", "setup.sh", ["setup ok"]),
+        (
+            "2-upgrade",
+            "upgrade.sh",
+            [*secure, "base status ok", f"upgrade ok {kernel.name} {kernel.version}"],
+        ),
+        (
+            "3-check",
+            "check.sh",
+            [
+                *secure,
+                f"boot kernel={kernel.version}-big",
+                "check status ok",
+                "modules signer",
+            ],
+        ),
+    )
+    for stage, script, expected in stages:
+        lines = boot(stage, script, kernel.name, code, vars_fd)
+        missing = missing_lines(lines, [*expected, "script rc=0", "end"])
+        failures = [
+            line
+            for line in lines
+            if line.startswith(("FAIL", "timeout")) or line.endswith("failed")
+        ]
+        failures += [
+            line for line in lines if line.startswith("module ") and " failed" in line
+        ]
+        if missing or failures:
+            return f"{stage}: missing {missing}; {failures}"
+        print(f"{stage}: passed", flush=True)
+        if stage == "1-setup":
+            subprocess.run(
+                ["virt-fw-vars", "--input", vars_fd, "--output", vars_fd, "--sb"],
+                check=True,
+                capture_output=True,
+                timeout=60,
+            )
+    return None
+
+
+def request_json(request: urllib.request.Request) -> tuple[int, dict]:
+    try:
+        with urllib.request.urlopen(request, timeout=90) as reply:
+            status, body = reply.status, reply.read()
+    except urllib.error.HTTPError as error:
+        status, body = error.code, error.read()
+    try:
+        return status, json.loads(body)
+    except ValueError:
+        return status, {"body": body[:300].decode(errors="replace")}
+
+
+def promote(packages: dict[str, str], token: str) -> dict:
+    """Move PACKAGES (name -> version) from testing to stable through Repo Management."""
+    headers = {"Authorization": f"Bearer {token}"}
+    request = urllib.request.Request(
+        PROMOTE,
+        data=json.dumps({"packages": packages}).encode(),
+        headers={**headers, "Content-Type": "application/json"},
+        method="POST",
+    )
+    deadline = time.monotonic() + PROMOTE_TIMEOUT
+    while True:
+        status, reply = request_json(request)
+        if status == 200:
+            return reply
+        if status != 202:
+            raise GateError(f"promote answered {status}: {reply}")
+        url = reply.get("status_url", "")
+        # The token goes nowhere but Repo Management.
+        if not url.startswith(f"{PROMOTE}/"):
+            raise GateError(f"promote answered a status_url outside {PROMOTE}: {url}")
+        if time.monotonic() > deadline:
+            raise GateError(f"promote still running after {PROMOTE_TIMEOUT} s: {url}")
+        time.sleep(15)
+        request = urllib.request.Request(url, headers=headers)
+
+
+def save_state(state: dict) -> None:
+    path = STATE / "state.json"
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, indent=1, sort_keys=True))
+    temporary.replace(path)
+
+
+def main() -> int:
+    STATE.mkdir(parents=True, exist_ok=True)
+    plan = make_plan(read_repo("testing"), read_repo("stable"))
+    if plan is None:
+        print("testing holds nothing of the long-term series")
+        return 0
+    kernel = plan.kernel
+    if plan.behind:
+        print(
+            f"waiting for module packages built for {kernel.name} {kernel.version}: {', '.join(plan.behind)}"
+        )
+        return 0
+    try:
+        state = json.loads((STATE / "state.json").read_text())
+    except FileNotFoundError:
+        state = {}
+    if state.get("candidate") != plan.promote:
+        print(
+            f"testing {kernel.name} {kernel.version} ({len(plan.test)} packages)",
+            flush=True,
+        )
+        reason = run_gate(plan)
+        state = {"candidate": plan.promote, "failure": reason}
+        save_state(state)
+    if state["failure"]:
+        print(
+            f"{kernel.name} {kernel.version} failed: {state['failure']}; logs in {STATE / 'logs'}",
+            file=sys.stderr,
+        )
+        return 1
+    reply = promote(plan.promote, TOKEN.read_text().strip())
+    print(
+        f"stable: {reply['status']}: {', '.join(f'{n} {v}' for n, v in sorted(plan.promote.items()))}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except GateError as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)
