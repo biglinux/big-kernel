@@ -71,9 +71,11 @@ mark_series_explicit() {
 	((${#series[@]} == 0)) || run_pacman -D --asexplicit -- "${series[@]}" >/dev/null
 }
 
-# field PACKAGE NAME [-Q|-S]: a field of pacman's description of PACKAGE.
+# field PACKAGE NAME [-Q|-S]: a field of pacman's description of PACKAGE;
+# empty when PACKAGE is not installed (-Q) or in no repository (-S).
 field() {
-	LC_ALL=C pacman "${3:--Q}"i -- "$1" 2>/dev/null | awk -F' *: ' -v name="$2" '$1 == name { print $2; exit }'
+	{ LC_ALL=C pacman "${3:--Q}"i -- "$1" 2>/dev/null || :; } |
+		awk -F' *: ' -v name="$2" '$1 == name { print $2; exit }'
 }
 
 # Before the series were split, linux-big was the 7.2 kernel itself and
@@ -133,6 +135,8 @@ keep() {
 				# Pinned: a database refreshed meanwhile may offer a newer one.
 				wanted+=("$meta-$module=$version")
 			elif [[ -z $available ]]; then
+				# No metapackage follows this module (one built elsewhere): it
+				# stays with the series it was installed for.
 				continue
 			fi
 			# Remembered until it is installed: with the repositories ahead of
