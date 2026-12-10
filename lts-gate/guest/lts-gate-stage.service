@@ -1,0 +1,13 @@
+[Unit]
+Description=lts-gate test stage
+After=multi-user.target
+
+[Service]
+Type=oneshot
+StandardOutput=tty
+TTYPath=/dev/ttyS0
+ExecStart=/usr/local/bin/lts-gate-stage
+ExecStartPost=/usr/bin/systemctl poweroff
+
+[Install]
+WantedBy=multi-user.target

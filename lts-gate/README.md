@@ -1,0 +1,99 @@
+# lts-gate: the long-term kernel goes to stable only after a VM boots it
+
+The ISO installs `linux-big-lts`, so its kernel goes from testing to stable
+without anyone moving it by hand, but only after it has booted with Secure
+Boot and loaded every module package. `lts_gate.py` does that on a machine
+with KVM, run by a systemd timer every half hour:
+
+1. It reads the BigLinux testing and stable databases. The series is the one
+   `linux-big-lts` depends on (`linux-big73`). Nothing of the series or of
+   `linux-big-lts*` in testing: nothing to do.
+2. It waits until every module package of the series carries the kernel's
+   release in its pkgrel (`7030901` for 7.3.9-1) and the headers match the
+   kernel. The CI builds the modules after the kernel, over a few hours.
+3. It downloads the series (testing's packages where testing has them,
+   stable's otherwise), checks each against the database's sha256, and builds
+   a fresh disk image of BigLinux stable as users have it (`image.sh`, in a
+   podman or docker container, without privileges).
+4. It boots the image three times in QEMU with edk2, a TPM (swtpm) and the
+   BigLinux key already in MokList, as on a machine where the user enrolled
+   it:
+
+   | Boot | Secure Boot | Kernel | Script | Checks |
+   |---|---|---|---|---|
+   | 1 | off | stable | `guest/setup.sh` | GRUB and `big-secureboot enable` |
+   | 2 | on | stable | `guest/upgrade.sh` | `big-secureboot status`, then installs the kernel and headers under test |
+   | 3 | on | under test | `guest/check.sh` | the kernel, lockdown, `big-secureboot status`, every module package |
+
+   Boot 3 loads each module package's modules with `modprobe`. The VM has
+   none of their hardware: "No such device" counts, since the kernel calls
+   a module's init only after accepting its signature and symbols. Modules
+   that depend on one of those (nvidia-drm on nvidia) are checked by
+   `depmod -e` against the headers' `Module.symvers`, and every module's
+   vermagic and signer by `modinfo`. nvidia-390xx gets only these checks:
+   its blob has no IBT landing pads, and on a CPU that enforces them its
+   init oopses even without a GPU (its users boot with `ibt=off`).
+5. When all of it passes, it asks Repo Management, through its promote API,
+   to move to stable exactly the versions testing holds of the series and of
+   `linux-big-lts*`. The move is
+   all or nothing: a newer build that reached testing after the test stays
+   there, and the next run tests it.
+
+A failure is recorded in `~/.local/state/lts-gate/state.json` and not
+retested until testing holds other versions; the service stays failed until
+then. Each boot's serial console is in `~/.local/state/lts-gate/logs/`, and
+the lines that matter start with `GATE:`. To test the same versions again,
+delete `state.json`.
+
+## The machine
+
+- KVM (`/dev/kvm` readable and writable by the user), 4 GB of RAM free for the
+  VM and the container, 25 GB of disk.
+- `qemu-system-x86_64`, `swtpm`, edk2 with Secure Boot (`edk2-ovmf` on Arch
+  and Fedora, `ovmf` on Debian), podman or docker, Python 3.11 or newer, git.
+- [virt-firmware](https://gitlab.com/kraxel/virt-firmware), which writes the
+  keys into the UEFI variables. The distribution's package is often too old
+  for `--microsoft-kek`; the venv below is the tested one.
+
+In an LXC container, `/dev/kvm` has to be passed in and nesting enabled for
+podman. No GPU is needed.
+
+As the user that runs the tests:
+
+```bash
+git clone https://github.com/biglinux/big-kernel ~/big-kernel
+python3 -m venv ~/.local/share/lts-gate/venv
+~/.local/share/lts-gate/venv/bin/pip install virt-firmware
+install -Dm600 /dev/null ~/.config/lts-gate/repo-adm-token
+# paste the token into that file with an editor, never on a command line
+mkdir -p ~/.config/systemd/user
+ln -s ~/big-kernel/lts-gate/lts-gate.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now lts-gate.timer
+loginctl enable-linger "$USER"   # runs without anyone logged in
+```
+
+The token is created in Repo Management under Settings → Automation, for the
+BigLinux distro, with the patterns `linux-big73* linux-big-lts*`. When
+`linux-big-lts` moves to another series, the token needs that series'
+pattern too. The first build of `linux-big-lts` on a new series goes to
+stable by hand, with its kernel: the image installs the series from stable.
+
+To update: `git -C ~/big-kernel pull`. What it did:
+`journalctl --user -u lts-gate`.
+
+Neither unit is sandboxed, and `systemd-exposure.json` pins their exposure
+where it is: `lts-gate-stage.service` runs as root inside a VM that exists to
+be thrown away, installing kernels and loading modules, and `lts-gate.service`
+starts rootless podman, which needs the user namespaces and setuid helpers a
+sandbox would take away.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s lts-gate
+```
+
+The tests cover what the gate decides from the databases and from the
+console. The VM itself is tested by running it: `run_gate()` on the packages
+stable already holds goes through all three boots and promotes nothing.

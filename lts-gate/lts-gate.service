@@ -1,0 +1,14 @@
+[Unit]
+Description=Test the long-term linux-big in testing and promote it to stable
+Documentation=https://github.com/biglinux/big-kernel/tree/main/lts-gate
+
+[Service]
+Type=oneshot
+ExecStart=%h/big-kernel/lts-gate/lts_gate.py
+# virt-fw-vars from its venv (README).
+Environment=PATH=%h/.local/share/lts-gate/venv/bin:/usr/local/bin:/usr/bin:/bin
+# A whole run, image and three boots, takes about 7 minutes; this only stops a
+# step that hangs.
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=idle

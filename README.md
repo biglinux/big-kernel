@@ -251,6 +251,7 @@ Each kernel series is a package of its own, as in Manjaro (`linux72`,
 | `linux-big72`, `linux-big72-headers` | the 7.2 series, kept for the machines that boot it |
 | `linux-big73-nvidia`, `linux-big72-zfs`, … | each series' modules |
 | `linux-big`, `linux-big-headers`, `linux-big-<module>` | metapackages: they install nothing, and depend on the same package of every series in `_series` — today `linux-big73` and `linux-big72` |
+| `linux-big-lts`, `linux-big-lts-headers`, `linux-big-lts-<module>` | the same for the long-term series, which the ISO installs — today `linux-big73` |
 
 Every series has its own boot image, initramfs, `/usr/src/linux-bigNN` and
 modules, so a new series never takes away the one that was working.
@@ -274,6 +275,15 @@ on, in two steps:
 old release, `/usr/lib/modules/7.2.15-1-big` would only change owner, and
 mkinitcpio would leave `/boot/vmlinuz-linux-big` behind as a third GRUB
 entry.
+
+`linux-big-lts` ([`linux-big-lts/PKGBUILD`](linux-big-lts/PKGBUILD)) stays
+on one series while `linux-big` moves to the newest: 7.3 is the long-term
+series, and 7.4 becomes the newest once it is out. When a later series becomes
+long-term, it goes in `linux-big-lts`'s `_series` and `pkgver`, once approved
+for everyone, as for `linux-big`. The long-term series reaches stable on its
+own: [`lts-gate/`](lts-gate/README.md) boots each new build in a VM with
+Secure Boot, loads every module package, and promotes it when all of that
+passes.
 
 The metapackages are published only after everything they depend on is in
 the branch — before that, `pacman -Syu` could not update. The module watcher
@@ -601,10 +611,12 @@ holds one directory per package, and the CI builds the one it is asked for.
 ```
 big-kernel/
 ├── linux-big/                  # the metapackages: linux-big, linux-big-headers, linux-big-<module>
+├── linux-big-lts/              # the same for the long-term series: linux-big-lts, ...
 ├── linux-big73/                # the 7.3 kernel: PKGBUILD, config, patches
 ├── linux-big73-nvidia*/        # its NVIDIA modules
 ├── linux-big73-broadcom-wl/    # its Broadcom Wi-Fi module, and so on
 ├── linux-big72/, linux-big72-*/  # the 7.2 kernel and its modules
+├── lts-gate/                   # tests the long-term series in a VM and promotes it to stable
 └── .github/
     ├── workflows/              # the kernel and module watchers
     ├── scripts/                # the watchers and their tests
@@ -619,7 +631,7 @@ big-kernel/
 - [x] One package per kernel series, side by side; 7.3 with BORE 7.0.1 and POC 3.0.0
 - [x] Built ready for AutoFDO
 - [ ] Validation on Intel (Arrow Lake) and AMD (Zen 2) machines, and with NVIDIA DKMS
-- [ ] **linux-big-lts** — the 6.18 long-term series, as a conservative fallback
+- [ ] **linux-big-lts** — 7.3 for the ISO, tested in a Secure Boot VM and promoted to stable automatically
 - [x] The 15 kernel modules Manjaro builds for its kernels, kept in step automatically
 - [x] New releases of the kernel series picked up, checked and built for testing automatically
 - [ ] Selectable in the BigLinux ISO builder
