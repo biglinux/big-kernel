@@ -355,9 +355,12 @@ moving to the next series, and refreshing a patch that stopped applying.
    [`linux-big-lts/PKGBUILD`](linux-big-lts/PKGBUILD); until then it keeps
    its series whatever `linux-big` follows.
 5. A series no metapackage follows stays installed on the machines that had
-   it, with its modules. Before deleting its directories, publish a last
-   release of its NVIDIA modules without the upper bound on `nvidia-utils`,
-   or the next NVIDIA update would stop `pacman -Syu` on those machines.
+   it, with its modules, and its NVIDIA modules pin the `nvidia-utils`
+   versions they were built for. Deleting its directories stops those
+   builds, so decide first: keep building them for new NVIDIA releases, or
+   ask its users to move to a newer series. A last release without the upper
+   bound keeps `pacman -Syu` working, but its NVIDIA driver stops loading
+   after the next `nvidia-utils` update.
 
 The watchers pick the new directories up by themselves.
 

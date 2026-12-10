@@ -23,6 +23,8 @@ set -euo pipefail
 state=/var/lib/big-kernel-series
 pending=$state/pending
 working=$state/working
+# Left by linux-big.install: see restore_presplit.
+presplit=$state/presplit
 lock=/var/lib/pacman/db.lck
 
 if [[ ${1-} == --request ]]; then
@@ -75,11 +77,30 @@ field() {
 	LC_ALL=C pacman "${3:--Q}"i -- "$1" 2>/dev/null | awk -F' *: ' -v name="$2" '$1 == name { print $2; exit }'
 }
 
+# Before the series were split, linux-big was the 7.2 kernel itself and
+# linux-big-<module> its modules. Upgrading them to the metapackages removes
+# that kernel; it comes back as linux-big72, with the 7.2 builds of the
+# modules the machine now has for the current series.
+restore_presplit() {
+	local package
+	local -a wanted=(linux-big72)
+	while IFS= read -r package; do
+		if [[ $package =~ ^linux-big[0-9]+-(.+)$ ]] && [[ -n $(field "linux-big72-${BASH_REMATCH[1]}" Version -S) ]]; then
+			wanted+=("linux-big72-${BASH_REMATCH[1]}")
+		fi
+	done < <(pacman -Qq)
+	run_pacman -S --needed --noconfirm -- "${wanted[@]}"
+	rm -f -- "$presplit"
+}
+
 # The work itself; a module metapackage it installs runs the hook, whose new
 # request the loop below takes.
 keep() {
 	local package meta version series module
 	local -a wanted=()
+	if [[ -e $presplit ]]; then
+		restore_presplit
+	fi
 	mark_series_explicit
 
 	declare -A installed=()
@@ -98,7 +119,8 @@ keep() {
 			# Only the release of the installed metapackage: a newer one would
 			# move it, and the kernel, ahead of the system's update.
 			if [[ ! -v installed[$meta-$module] && $(field "$meta-$module" Version -S) == "$version" ]]; then
-				wanted+=("$meta-$module")
+				# Pinned: a database refreshed meanwhile may offer a newer one.
+				wanted+=("$meta-$module=$version")
 			fi
 		done
 	done

@@ -69,6 +69,7 @@ _each_series() {
 _package() {
   pkgdesc="The BigLinux kernel, current series ($pkgver)"
   depends=($(_each_series ""))
+  install=linux-big.install
   install -Dm755 "$startdir/keep-series" "$pkgdir/usr/lib/linux-big/keep-series"
   install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$startdir/linux-big.hook"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$startdir/linux-big-keep-series.service"
