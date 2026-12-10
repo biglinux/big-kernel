@@ -1,0 +1,22 @@
+# See linux-big/keep-series.
+[Unit]
+Description=Keep the installed BigLinux kernel series and their modules
+Documentation=https://github.com/biglinux/big-kernel
+ConditionPathExists=|/var/lib/big-kernel-series/pending
+ConditionPathExists=|/var/lib/big-kernel-series/working
+# Not in a live session, which never updates its kernel.
+ConditionKernelCommandLine=!misobasedir
+# Those two may delete pacman's lock or rebuild its keyring at boot. No wait
+# for the network: without it the request stays for the next run.
+After=auto-unlock-pacman.service pacman-init.service
+
+[Service]
+Type=oneshot
+# pacman installs packages: their files, scriptlets and hooks reach the whole
+# system, so only what no package writes is closed.
+ProtectHome=read-only
+PrivateTmp=yes
+ExecStart=/usr/lib/linux-big/keep-series
+
+[Install]
+WantedBy=multi-user.target

@@ -726,6 +726,11 @@ class Meta(unittest.TestCase):
         self.assertLessEqual(set(series), set(watch.kernel_packages(ROOT)))
         self.assertEqual(len(series), len(set(series)))
 
+    def test_it_follows_one_series(self):
+        # Two series would put two kernels in each ISO; the series it leaves
+        # stays installed through its hook.
+        self.assertEqual(len(watch.array_value(self.text, "_series", "meta")), 1)
+
     def test_its_version_names_the_series_it_follows(self):
         current = f"{watch.META}{watch.array_value(self.text, '_series', 'meta')[0]}"
         with open(os.path.join(ROOT, current, "PKGBUILD"), encoding="utf-8") as pkgbuild:
@@ -773,10 +778,6 @@ class MetaLts(Meta):
 
     def test_the_kernel_from_before_the_split_is_replaced(self):
         self.skipTest("linux-big-lts is new: no package came before it")
-
-    def test_it_follows_one_series(self):
-        # The ISOs install it: two series would put two kernels in each image.
-        self.assertEqual(len(watch.array_value(self.text, "_series", "meta")), 1)
 
 
 class SecureBoot(unittest.TestCase):

@@ -1,0 +1,13 @@
+# See linux-big/keep-series.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = linux-big
+Target = linux-big-*
+Target = linux-big[0-9]*
+
+[Action]
+Description = Keeping the installed kernel series and their modules...
+When = PostTransaction
+Exec = /usr/lib/linux-big/keep-series --request

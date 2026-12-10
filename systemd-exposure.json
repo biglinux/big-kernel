@@ -1,4 +1,6 @@
 {
   "big-secureboot-status.service": 2.0,
-  "big-secureboot-tpm.service": 1.5
+  "big-secureboot-tpm.service": 1.5,
+  "linux-big-keep-series.service": 9.1,
+  "linux-big-lts-keep-series.service": 9.1
 }

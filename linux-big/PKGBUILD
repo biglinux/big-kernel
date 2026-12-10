@@ -8,19 +8,16 @@
 # /boot/vmlinuz-linux-bigNN, so a new series never takes away the one that
 # was working.
 #
-# The packages built here install nothing. linux-big, linux-big-headers and
-# linux-big-<module> each depend on the same package of every series in
-# _series, so:
-#   - an ISO or a user that asks for linux-big gets the series listed;
-#   - a machine that has linux-big from before the series were split (it
-#     was the 7.2 kernel itself) moves to these on its next update: to
-#     linux-big72, the same 7.2.15 under its new name;
-#   - a series in the repository but not in _series (7.3, while it is in
-#     testing) reaches only who installs it by name: linux-big73;
-#   - when that series is approved for everyone it is put first in _series,
-#     next to the one machines have, so they get it without losing the one
-#     that was working; the older one is dropped later, and machines keep it
-#     installed until they remove it.
+# linux-big, linux-big-headers and linux-big-<module> each depend on the same
+# package of the one series in _series, so:
+#   - an ISO or a user that asks for linux-big gets that series, and follows
+#     the current series from then on (linux-big-lts follows the long-term
+#     one instead);
+#   - a series in the repository but not in _series (one in testing) reaches
+#     only who installs it by name: linux-big74;
+#   - when the next series replaces the current one in _series, machines get
+#     it on their next update and keep the one that was working: see
+#     keep-series, which linux-big installs with its hook and service.
 #
 # Publish this only after every package it depends on is in the branch, or
 # pacman cannot update: the module watcher does that for testing.
@@ -28,9 +25,8 @@
 # Do not reference the pkgname or url variables anywhere in this file: a
 # testing build in the CI expands them textually.
 
-# The series linux-big follows, current first. 7.2 stays next to 7.3 so
-# machines keep the series that was working until 7.3 has proven itself.
-_series=(73 72)
+# The current series: always one.
+_series=(73)
 # The kernel modules every series is built with: one directory per series,
 # linux-big<NN>-<module>.
 _modules=(
@@ -54,13 +50,15 @@ pkgbase=linux-big
 # The current series. The epoch puts these above every linux-big* package
 # from before the split (linux-big 7.2.15-1, linux-big-nvidia 615.71.09-...).
 pkgver=7.3
-pkgrel=1
+# keep-series and the files beside it ship in linux-big-lts too: a change
+# to them raises pkgrel in both PKGBUILDs.
+pkgrel=2
 epoch=1
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=('GPL-2.0-only')
 
-# What linux-big<suffix> depends on: linux-big73<suffix>, linux-big72<suffix>, ...
+# What linux-big<suffix> depends on: linux-big73<suffix>, ...
 _each_series() {
   local series
   for series in "${_series[@]}"; do
@@ -71,16 +69,23 @@ _each_series() {
 _package() {
   pkgdesc="The BigLinux kernel, current series ($pkgver)"
   depends=($(_each_series ""))
+  install -Dm755 "$startdir/keep-series" "$pkgdir/usr/lib/linux-big/keep-series"
+  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$startdir/linux-big.hook"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$startdir/linux-big-keep-series.service"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../linux-big-keep-series.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 }
 
+# The headers and module metapackages need their kernel metapackage at the
+# same release: they move with it, and go with it.
 _package-headers() {
   pkgdesc="Headers for the BigLinux kernel, current series ($pkgver)"
-  depends=($(_each_series -headers))
+  depends=("$pkgbase=${epoch:+$epoch:}$pkgver-$pkgrel" $(_each_series -headers))
 }
 
 _package_module() {
   pkgdesc="The $1 module for the BigLinux kernel, current series ($pkgver)"
-  depends=($(_each_series "-$1"))
+  depends=("$pkgbase=${epoch:+$epoch:}$pkgver-$pkgrel" $(_each_series "-$1"))
 }
 
 pkgname=(

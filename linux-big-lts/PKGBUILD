@@ -5,12 +5,10 @@
 # The same metapackages as linux-big (see linux-big/PKGBUILD), for the
 # series kept for the whole year: linux-big-lts, linux-big-lts-headers and
 # linux-big-lts-<module> each depend on the same package of the one series in
-# _series. The ISOs install these, so an installed system follows the
-# long-term series. When the next one is chosen it replaces the current one
-# in _series: machines get it on their next update and keep the one that was
-# working, installed as a dependency, until they remove it. One series only,
-# unlike linux-big: the ISOs install these metapackages, and two series would
-# put two kernels in every image.
+# _series. The LTS ISO installs these, so an installed system gets only
+# long-term series, each kept for a year. When the next one replaces the
+# current one in _series, machines get it on their next update and keep the
+# one that was working: see linux-big/keep-series.
 #
 # Publish this only after every package it depends on is in the branch, or
 # pacman cannot update: the module watcher does that for testing.
@@ -42,6 +40,8 @@ _modules=(
 pkgbase=linux-big-lts
 # The current long-term series.
 pkgver=7.3
+# linux-big/keep-series and the files beside it ship here too: a change to
+# them raises pkgrel in both PKGBUILDs.
 pkgrel=1
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
@@ -58,16 +58,23 @@ _each_series() {
 _package() {
   pkgdesc="The BigLinux kernel, long-term series ($pkgver)"
   depends=($(_each_series ""))
+  install -Dm755 "$startdir/../linux-big/keep-series" "$pkgdir/usr/lib/linux-big-lts/keep-series"
+  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$startdir/linux-big-lts.hook"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$startdir/linux-big-lts-keep-series.service"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../linux-big-lts-keep-series.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 }
 
+# The headers and module metapackages need their kernel metapackage at the
+# same release: they move with it, and go with it.
 _package-headers() {
   pkgdesc="Headers for the BigLinux kernel, long-term series ($pkgver)"
-  depends=($(_each_series -headers))
+  depends=("$pkgbase=${epoch:+$epoch:}$pkgver-$pkgrel" $(_each_series -headers))
 }
 
 _package_module() {
   pkgdesc="The $1 module for the BigLinux kernel, long-term series ($pkgver)"
-  depends=($(_each_series "-$1"))
+  depends=("$pkgbase=${epoch:+$epoch:}$pkgver-$pkgrel" $(_each_series "-$1"))
 }
 
 pkgname=(
