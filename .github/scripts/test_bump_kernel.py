@@ -186,10 +186,12 @@ class Main(unittest.TestCase):
         sums = "\n            ".join(f"'{s}'" for s in self.sums)
         open(os.path.join(self.kernel, "PKGBUILD"), "w").write(PKGBUILD % (entries, sums))
 
-    def run_watcher(self, listed):
+    def run_watcher(self, listed, prepare=False):
         json.dump(listed, open(self.releases, "w"))
         argv = ["bump_kernel.py", "--root", self.root, "--kernel", "linux-big72", "--cache", self.cache,
-                "--releases", self.releases, "--result", self.result, "--no-prepare"]
+                "--releases", self.releases, "--result", self.result]
+        if not prepare:
+            argv.append("--no-prepare")
         old, sys.argv = sys.argv, argv
         try:
             self.assertEqual(bump.main(), 0)
@@ -290,6 +292,30 @@ class Main(unittest.TestCase):
         result = self.run_watcher(releases(("stable", "7.2.9", True)))
         self.assertEqual((result["status"], result["to"], result["eol"]), ("bumped", "7.2.9", True))
         self.assertIn("pkgver=7.2.9\n", self.pkgbuild())
+
+    def test_failed_prepare_restores_the_series(self):
+        # A failed bump left the PKGBUILD changed and a dropped patch deleted,
+        # and the workflow's next git pull --rebase refused the dirty tree.
+        self.series([
+            ("0001-ours.patch", diff("a.c", A, A_OURS)),
+            ("0002-merged.patch", diff("b.c", B, B_FIXED)),
+        ])
+        before = {name: open(os.path.join(self.kernel, name)).read() for name in os.listdir(self.kernel)}
+        bin_dir = os.path.join(self.work.name, "bin")
+        os.makedirs(bin_dir)
+        makepkg = os.path.join(bin_dir, "makepkg")
+        with open(makepkg, "w") as out:
+            out.write("#!/bin/sh\necho '==> ERROR: A failure occurred in prepare().'\nexit 1\n")
+        os.chmod(makepkg, 0o755)
+        old_path = os.environ["PATH"]
+        os.environ["PATH"] = bin_dir + os.pathsep + old_path
+        try:
+            result = self.run_watcher(KERNEL_ORG, prepare=True)
+        finally:
+            os.environ["PATH"] = old_path
+        self.assertEqual((result["status"], result["dropped"]), ("failed", ["0002-merged.patch"]))
+        after = {name: open(os.path.join(self.kernel, name)).read() for name in os.listdir(self.kernel)}
+        self.assertEqual(after, before)
 
     def test_end_of_life_on_the_last_release_is_reported_not_acted_on(self):
         self.series([("0001-ours.patch", diff("a.c", A, A_OURS))])
