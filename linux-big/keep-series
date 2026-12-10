@@ -41,13 +41,12 @@ if [[ ${1-} == --request ]]; then
 fi
 
 # pacman refuses to start while another transaction holds its lock: wait for
-# it, half an hour at most (a DKMS build may take a while), and try again when
-# one took it in between. Giving up keeps the request for the next run.
+# it (a DKMS build may take a while), and try again when one took it in
+# between, half an hour in all. Giving up keeps the request for the next run.
 run_pacman() {
-	local attempt waited output
-	for ((attempt = 0; attempt < 30; attempt++)); do
-		waited=0
-		while [[ -e $lock ]] && ((waited++ < 360)); do
+	local output deadline=$((SECONDS + 1800))
+	while ((SECONDS < deadline)); do
+		while [[ -e $lock ]] && ((SECONDS < deadline)); do
 			sleep 5
 		done
 		if output=$(LC_ALL=C pacman "$@" 2>&1); then
@@ -96,7 +95,7 @@ restore_presplit() {
 # The work itself; a module metapackage it installs runs the hook, whose new
 # request the loop below takes.
 keep() {
-	local package meta version series module
+	local package meta version series module available
 	local -a wanted=()
 	if [[ -e $presplit ]]; then
 		restore_presplit
@@ -113,16 +112,41 @@ keep() {
 		version=$(field "$meta" Version)
 		# The one series it depends on: linux-big73.
 		read -r series _ <<<"$(field "$meta" "Depends On")"
+		# The modules installed for that series, and those an earlier run had
+		# to leave for later.
+		local -A modules=()
+		local -a later=()
 		for package in "${!installed[@]}"; do
-			[[ $package == "$series"-* && $package != "$series"-headers ]] || continue
-			module=${package#"$series"-}
-			# Only the release of the installed metapackage: a newer one would
-			# move it, and the kernel, ahead of the system's update.
-			if [[ ! -v installed[$meta-$module] && $(field "$meta-$module" Version -S) == "$version" ]]; then
-				# Pinned: a database refreshed meanwhile may offer a newer one.
-				wanted+=("$meta-$module=$version")
+			if [[ $package == "$series"-* && $package != "$series"-headers ]]; then
+				modules[${package#"$series"-}]=1
 			fi
 		done
+		if [[ -f $state/later-$meta ]]; then
+			while IFS= read -r module; do
+				[[ -n $module ]] && modules[$module]=1
+			done <"$state/later-$meta"
+		fi
+		for module in "${!modules[@]}"; do
+			[[ -v installed[$meta-$module] ]] && continue
+			available=$(field "$meta-$module" Version -S)
+			if [[ $available == "$version" ]]; then
+				# Pinned: a database refreshed meanwhile may offer a newer one.
+				wanted+=("$meta-$module=$version")
+			elif [[ -z $available ]]; then
+				continue
+			fi
+			# Remembered until it is installed: with the repositories ahead of
+			# the installed metapackage, a newer one would move it, and the
+			# kernel, ahead of the system's update, so it waits for the update
+			# that moves both; a failed install leaves it for the next run.
+			later+=("$module")
+		done
+		if ((${#later[@]})); then
+			printf '%s\n' "${later[@]}" >"$state/later-$meta"
+		else
+			rm -f -- "$state/later-$meta"
+		fi
+		unset modules
 	done
 	if ((${#wanted[@]})); then
 		# Explicitly installed: nothing else depends on them, and an orphan cleanup
