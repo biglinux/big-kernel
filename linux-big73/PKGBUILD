@@ -20,7 +20,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.8
-pkgrel=1
+pkgrel=2
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -125,13 +125,24 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # Follow-up to 0103 by Navon John Lukose: map those buffers WC on the CPU
         # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
+        # Open Gaming Collective: handheld and gaming laptop support (device IDs,
+        # quirks, MSI Claw and MSI laptop drivers, card readers)
+        0400-ayaneo-ec-new-devices.patch
+        0401-bmi270-handheld-pnp-ids.patch
+        0402-btusb-rtl8821ce-13d3-3556.patch
+        0403-realtek-genesys-card-reader-fixes.patch
+        0404-msi-wmi-platform-fans-profiles-charge.patch
+        0405-msi-claw-pci-usb-quirks.patch
+        0406-hid-msi-suspend-and-rgb-fixes.patch
+        0407-oxpec-new-devices.patch
+        0408-panel-orientation-handhelds.patch
         # BigLinux: lock down in Secure Boot mode, as Fedora, Ubuntu and
         # Debian do (big-secureboot)
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '3ae93412aa342bc40fe1bc372308c435505c01b2e266b73c01f55d2ef801523c'
-            '795039ffe12700402a88eedf58384dcbc225777327b1cd3e9471a22922b3504c'
+            '480a66e086a62bf59ced33b25d443e57341e0416d1f69468725c9372d7a64119'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
@@ -178,6 +189,15 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '85689db7f888c5fba374b1fcc803e3e26ffc927fdef4d87a022ae9f275635449'
             '91bdd01e6a8ec2de0ca198c0a1916fb588e801abfb28cbdd7e745e7a5e2c9492'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
+            'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
+            'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
+            'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
+            'ba434849e9c8995c015c1265337c7db7293ad981d6bc80ff3df0435ddb8be799'
+            'c55880bbd4e7580c8c8b469ffa4ab1e57ee1df1809cdcc42731b44d8a91bd946'
+            '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
+            '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
+            '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
+            '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
             '44be4bc1911684ea1126b2bcda90c4a443b4b66befe28be5ea8eab02c9adf04e')
 
 _srcdir="linux-${_basekernel}"

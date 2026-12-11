@@ -1,0 +1,320 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Matthew Schwartz <matthew.schwartz@linux.dev>
+Date: Sat, 20 Dec 2025 19:57:41 -0800
+Subject: [PATCH] [FROM-ML] mmc: rtsx_pci_sdmmc: drop MMC_CAP_AGGRESSIVE_PM for
+ RTS525A
+
+Using MMC_CAP_AGGRESSIVE_PM on RTS525A card readers causes game
+performance issues when the card reader comes back from idle into active
+use. This can be observed in Hades II when loading new sections of the
+game or menu after the card reader puts itself into idle, and presents
+as a 1-2 second hang.
+
+Disabling this capability for RTS525A eliminates the performance issues.
+
+Signed-off-by: Matthew Schwartz <matthew.schwartz@linux.dev>
+---
+ drivers/mmc/host/rtsx_pci_sdmmc.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/rtsx_pci_sdmmc.c b/drivers/mmc/host/rtsx_pci_sdmmc.c
+index d25d4cb..5a64912 100644
+--- a/drivers/mmc/host/rtsx_pci_sdmmc.c
++++ b/drivers/mmc/host/rtsx_pci_sdmmc.c
+@@ -1421,7 +1421,7 @@ static void realtek_init_host(struct realtek_pci_sdmmc *host)
+ 	mmc->caps = MMC_CAP_4_BIT_DATA | MMC_CAP_SD_HIGHSPEED |
+ 		MMC_CAP_MMC_HIGHSPEED | MMC_CAP_BUS_WIDTH_TEST |
+ 		MMC_CAP_UHS_SDR12 | MMC_CAP_UHS_SDR25;
+-	if (pcr->rtd3_en)
++	if (pcr->rtd3_en && PCI_PID(pcr) != PID_525A)
+ 		mmc->caps = mmc->caps | MMC_CAP_AGGRESSIVE_PM;
+ 	mmc->caps2 = MMC_CAP2_NO_PRESCAN_POWERUP | MMC_CAP2_FULL_PWR_CYCLE |
+ 		MMC_CAP2_NO_SDIO;
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Matthew Schwartz <matthew.schwartz@linux.dev>
+Date: Sat, 20 Dec 2025 19:59:53 -0800
+Subject: [PATCH] [FROM-ML] misc: rtsx_pcr: prevent pm_schedule_suspend for
+ RTS525A
+
+The chip's pm_schedule_suspend sequence can sometimes cause SD card
+reinitialization failures with "__mmc_poll_for_busy" after reaching the
+end of its operations.
+
+As a workaround, skip pm_schedule_suspend for RTS525A card readers.
+
+Signed-off-by: Matthew Schwartz <matthew.schwartz@linux.dev>
+---
+ drivers/misc/cardreader/rtsx_pcr.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/misc/cardreader/rtsx_pcr.c b/drivers/misc/cardreader/rtsx_pcr.c
+index c6e6025..5838072 100644
+--- a/drivers/misc/cardreader/rtsx_pcr.c
++++ b/drivers/misc/cardreader/rtsx_pcr.c
+@@ -1762,7 +1762,7 @@ static int rtsx_pci_runtime_idle(struct device *device)
+ 
+ 	mutex_unlock(&pcr->pcr_mutex);
+ 
+-	if (pcr->rtd3_en)
++	if (pcr->rtd3_en && PCI_PID(pcr) != PID_525A)
+ 		pm_schedule_suspend(device, 10000);
+ 
+ 	return -EBUSY;
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Matthew Schwartz <matthew.schwartz@linux.dev>
+Date: Sat, 20 Dec 2025 19:49:24 -0800
+Subject: [PATCH] [FROM-ML] mmc: rtsx_pci_sdmmc: increase delay after power on
+ for SD cards
+
+An mdelay of 1 leads to unreliable SD card initialization on some cards,
+such as SanDisk Extreme PRO UHS-I microSD models, where they will be in a
+"card stuck busy" state after power on. Increasing the delay to 10 ms
+improves reliability from a 20% failure rate to 0% on two devices with
+RTS525A card readers after testing 30 s2idle/resume cycles.
+
+Signed-off-by: Matthew Schwartz <matthew.schwartz@linux.dev>
+---
+ drivers/mmc/host/rtsx_pci_sdmmc.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/rtsx_pci_sdmmc.c b/drivers/mmc/host/rtsx_pci_sdmmc.c
+index 5a64912..7ad022d 100644
+--- a/drivers/mmc/host/rtsx_pci_sdmmc.c
++++ b/drivers/mmc/host/rtsx_pci_sdmmc.c
+@@ -937,7 +937,7 @@ static int sd_power_on(struct realtek_pci_sdmmc *host, unsigned char power_mode)
+ 	if (err < 0)
+ 		return err;
+ 
+-	mdelay(1);
++	mdelay(10);
+ 
+ 	err = rtsx_pci_write_register(pcr, CARD_OE, SD_OUTPUT_EN, SD_OUTPUT_EN);
+ 	if (err < 0)
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Matthew Schwartz <matthew.schwartz@linux.dev>
+Date: Wed, 4 Nov 2026 11:35:21 -0800
+Subject: [PATCH] [FROM-ML] mmc: sdhci-pci-gli: GL9767: Wait for UHS-II wakeup
+ before LPM
+
+sdhci_gl9767_set_clock() re-enables low power negotiation right after
+releasing the UHS-II PHY reset. If the bus then goes idle before the
+UHS-II wakeup has finished, every SDHCI MMIO read returns all-ones for
+about 250 us. sdhci_uhs2_interface_detect() takes that as IF_DETECT and
+LANE_SYNC set, so a UHS-I only microSD card is treated as UHS-II. The
+attach then either fails with "SDHCI_UHS2_CAPS_PTR(65535) is wrong" or,
+if the registers come back before the CAPS_PTR read, runs DEVICE_INIT
+30 times with a 10 second timeout each and delays card detection by 5
+minutes.
+
+Bit 13 of the UHS-II Status register at config offset 0x8CC is
+UHS2_WAKEUP_ACTIVATE. It stays set for about 250-300 us after the PHY
+reset release. Poll it before re-enabling low power negotiation. With
+the wait in place 12 of 12 UHS-II probes of a UHS-I card correctly
+found no UHS-II interface.
+
+Fixes: 27dd3b82557a ("mmc: sdhci-pci-gli: enable UHS-II mode for GL9767")
+Tested-by: Ben Chuang <ben.chuang@genesyslogic.com.tw>
+Acked-by: Adrian Hunter <adrian.hunter@intel.com>
+Signed-off-by: Matthew Schwartz <matthew.schwartz@linux.dev>
+---
+ drivers/mmc/host/sdhci-pci-gli.c | 29 ++++++++++++++++++++++++++++-
+ 1 file changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/sdhci-pci-gli.c b/drivers/mmc/host/sdhci-pci-gli.c
+index b556185..263bb09 100644
+--- a/drivers/mmc/host/sdhci-pci-gli.c
++++ b/drivers/mmc/host/sdhci-pci-gli.c
+@@ -205,6 +205,9 @@
+ #define   PCIE_GLI_9767_COMBO_MUX_CTL_RST_EN		  BIT(6)
+ #define   PCIE_GLI_9767_COMBO_MUX_CTL_WAIT_PERST_EN	  BIT(10)
+ 
++#define PCIE_GLI_9767_UHS2_STS				0x8CC
++#define   PCIE_GLI_9767_UHS2_STS_WAKEUP_ACTIVATE	  BIT(13)
++
+ #define PCIE_GLI_9767_PWR_MACRO_CTL					0x8D0
+ #define   PCIE_GLI_9767_PWR_MACRO_CTL_LOW_VOLTAGE			  GENMASK(3, 0)
+ #define   PCIE_GLI_9767_PWR_MACRO_CTL_LD0_LOW_OUTPUT_VOLTAGE		  GENMASK(15, 12)
+@@ -1190,6 +1193,27 @@ static void gl9767_set_low_power_negotiation(struct pci_dev *pdev, bool enable)
+ 	gl9767_vhs_read(pdev);
+ }
+ 
++static u32 gl9767_read_uhs2_sts(struct pci_dev *pdev)
++{
++	u32 value;
++
++	pci_read_config_dword(pdev, PCIE_GLI_9767_UHS2_STS, &value);
++
++	return value;
++}
++
++static void sdhci_gl9767_uhs2_wait_wakeup(struct sdhci_host *host)
++{
++	struct sdhci_pci_slot *slot = sdhci_priv(host);
++	struct pci_dev *pdev = slot->chip->pdev;
++	u32 value;
++
++	if (read_poll_timeout(gl9767_read_uhs2_sts, value,
++			      !(value & PCIE_GLI_9767_UHS2_STS_WAKEUP_ACTIVATE),
++			      20, 10000, false, pdev))
++		pr_warn("%s: UHS-II wakeup did not complete.\n", mmc_hostname(host->mmc));
++}
++
+ static void sdhci_gl9767_uhs2_phy_reset(struct sdhci_host *host, bool assert)
+ {
+ 	struct sdhci_pci_slot *slot = sdhci_priv(host);
+@@ -1276,9 +1300,12 @@ static void sdhci_gl9767_set_clock(struct sdhci_host *host, unsigned int clock)
+ 
+ 	sdhci_enable_clk(host, clk);
+ 
+-	if (mmc_card_uhs2(host->mmc))
++	if (mmc_card_uhs2(host->mmc)) {
+ 		/* De-assert reset */
+ 		sdhci_gl9767_uhs2_phy_reset(host, false);
++		/* Low power negotiation during UHS-II wakeup makes MMIO read all-ones */
++		sdhci_gl9767_uhs2_wait_wakeup(host);
++	}
+ 
+ 	gl9767_set_low_power_negotiation(pdev, true);
+ }
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lukas Wunner <lukas@wunner.de>
+Date: Sat, 15 Aug 2026 10:10:29 +0200
+Subject: [PATCH] [FROM-ML] mmc: rtsx_pci: Cope with hot-removal of MMC host
+
+Derek reports a lockup on hot-removal of a PCI-attached Realtek RTS525A
+MMC host if a card is inserted.  He has root-caused it to the block
+layer being unaware of the hot-removal and waiting indefinitely in
+sync_filesystem().
+
+For comparison, the NVMe subsystem copes with hot-removal by setting the
+controller state to NVME_CTRL_DEAD in nvme_remove(), which in turn leads
+to blk_mark_disk_dead() being called from nvme_mark_namespaces_dead().
+That avoids the indefinite wait in sync_filesystem().
+
+Adopt this approach:  Detect hot-removal in rtsx_pci_sdmmc_drv_remove()
+and invoke a new mmc_host_set_removed() helper which in turn invokes
+mmc_card_set_removed().  Before flushing outstanding requests to the
+card in mmc_blk_remove_req(), check for its removal and call
+blk_mark_disk_dead().
+
+Note that mmc_card_set_removed() cannot be called from the MMC host
+driver because it is private to the MMC core, hence the indirection
+through the newly introduced mmc_host_set_removed() helper.
+
+Other removable MMC hosts, in particular if attached via PCI or USB,
+may need to be amended with a similar check for hot-removal.  The
+present commit seeks to get that process going.
+
+Reported-by: Derek J. Clark <derekjohn.clark@gmail.com>
+Tested-by: Derek J. Clark <derekjohn.clark@gmail.com>
+Closes: https://lore.kernel.org/r/20260806214808.1202819-1-derekjohn.clark@gmail.com/
+Link: https://github.com/ValveSoftware/SteamOS/issues/2473
+Signed-off-by: Lukas Wunner <lukas@wunner.de>
+Cc: Matthew Schwartz <matthew.schwartz@linux.dev>
+---
+ drivers/mmc/core/block.c          | 11 +++++++----
+ drivers/mmc/core/host.c           | 15 +++++++++++++++
+ drivers/mmc/host/rtsx_pci_sdmmc.c |  3 +++
+ include/linux/mmc/host.h          |  1 +
+ 4 files changed, 26 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+index e760d13..cf28c75 100644
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -2977,8 +2977,11 @@ static int mmc_blk_alloc_parts(struct mmc_card *card, struct mmc_blk_data *md)
+ 	return 0;
+ }
+ 
+-static void mmc_blk_remove_req(struct mmc_blk_data *md)
++static void mmc_blk_remove_req(struct mmc_card *card, struct mmc_blk_data *md)
+ {
++	if (mmc_card_removed(card))
++		blk_mark_disk_dead(md->disk);
++
+ 	/*
+ 	 * Flush remaining requests and free queues. It is freeing the queue
+ 	 * that stops new requests from being accepted.
+@@ -3005,7 +3008,7 @@ static void mmc_blk_remove_parts(struct mmc_card *card,
+ 	list_for_each_safe(pos, q, &md->part) {
+ 		part_md = list_entry(pos, struct mmc_blk_data, part);
+ 		list_del(pos);
+-		mmc_blk_remove_req(part_md);
++		mmc_blk_remove_req(card, part_md);
+ 	}
+ }
+ 
+@@ -3251,7 +3254,7 @@ static int mmc_blk_probe(struct mmc_card *card)
+ 
+ out:
+ 	mmc_blk_remove_parts(card, md);
+-	mmc_blk_remove_req(md);
++	mmc_blk_remove_req(card, md);
+ out_free:
+ 	destroy_workqueue(card->complete_wq);
+ 	return ret;
+@@ -3272,7 +3275,7 @@ static void mmc_blk_remove(struct mmc_card *card)
+ 	if (!mmc_card_sd_combo(card))
+ 		pm_runtime_disable(&card->dev);
+ 	pm_runtime_put_noidle(&card->dev);
+-	mmc_blk_remove_req(md);
++	mmc_blk_remove_req(card, md);
+ 	destroy_workqueue(card->complete_wq);
+ }
+ 
+diff --git a/drivers/mmc/core/host.c b/drivers/mmc/core/host.c
+index 828078b..b53909b 100644
+--- a/drivers/mmc/core/host.c
++++ b/drivers/mmc/core/host.c
+@@ -22,6 +22,7 @@
+ #include <linux/mmc/card.h>
+ #include <linux/mmc/slot-gpio.h>
+ 
++#include "card.h"
+ #include "core.h"
+ #include "crypto.h"
+ #include "host.h"
+@@ -704,3 +705,17 @@ void mmc_free_host(struct mmc_host *host)
+ }
+ 
+ EXPORT_SYMBOL(mmc_free_host);
++
++/**
++ *	mmc_host_set_removed - declare host removed
++ *	@host: mmc host
++ *
++ *	Declare the host (and any inserted card) removed and inaccessible.
++ */
++void mmc_host_set_removed(struct mmc_host *host)
++{
++	if (host->card)
++		mmc_card_set_removed(host->card);
++}
++
++EXPORT_SYMBOL(mmc_host_set_removed);
+diff --git a/drivers/mmc/host/rtsx_pci_sdmmc.c b/drivers/mmc/host/rtsx_pci_sdmmc.c
+index d25d4cb..a744b6f 100644
+--- a/drivers/mmc/host/rtsx_pci_sdmmc.c
++++ b/drivers/mmc/host/rtsx_pci_sdmmc.c
+@@ -1516,6 +1516,9 @@ static void rtsx_pci_sdmmc_drv_remove(struct platform_device *pdev)
+ 	pcr->slots[RTSX_SD_CARD].card_event = NULL;
+ 	mmc = host->mmc;
+ 
++	if (pci_dev_is_disconnected(pcr->pci))
++		mmc_host_set_removed(mmc);
++
+ 	cancel_work_sync(&host->work);
+ 
+ 	mutex_lock(&host->host_mutex);
+diff --git a/include/linux/mmc/host.h b/include/linux/mmc/host.h
+index ba84f02..a240306 100644
+--- a/include/linux/mmc/host.h
++++ b/include/linux/mmc/host.h
+@@ -588,6 +588,7 @@ struct mmc_host *devm_mmc_alloc_host(struct device *dev, int extra);
+ int mmc_add_host(struct mmc_host *);
+ void mmc_remove_host(struct mmc_host *);
+ void mmc_free_host(struct mmc_host *);
++void mmc_host_set_removed(struct mmc_host *host);
+ void mmc_of_parse_clk_phase(struct device *dev,
+ 			    struct mmc_clk_phase_map *map);
+ int mmc_of_parse(struct mmc_host *host);
