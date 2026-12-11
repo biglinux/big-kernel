@@ -245,7 +245,9 @@ def boot(stage: str, script: str, kernel: str, code: str, vars_fd: Path) -> list
         "-drive",
         f"if=pflash,format=raw,unit=1,file={vars_fd}",
         "-drive",
-        f"file={CACHE / 'disk.raw'},format=raw,if=virtio",
+        # The disk is rebuilt for every run: flushing the guest's writes to
+        # the host's disk buys nothing.
+        f"file={CACHE / 'disk.raw'},format=raw,if=virtio,cache=unsafe",
         "-drive",
         f"file={CACHE / 'extra.tar'},format=raw,if=virtio,readonly=on",
         "-device",

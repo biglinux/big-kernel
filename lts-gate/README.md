@@ -47,10 +47,12 @@ delete `state.json`.
 
 ## The machine
 
-- KVM (`/dev/kvm` readable and writable by the user), 4 GB of RAM free for the
-  VM and the container, 25 GB of disk.
+- KVM (`/dev/kvm` readable and writable by the user) and 25 GB of disk.
 - `qemu-system-x86_64`, `swtpm`, edk2 with Secure Boot (`edk2-ovmf` on Arch
-  and Fedora, `ovmf` on Debian), podman or docker, Python 3.11 or newer, git.
+  and Fedora, `ovmf` on Debian), podman or docker, Python 3.11 or newer
+  (`python3-venv` on Debian), git.
+- 8 GB of RAM: the disk image is built in memory (about 3.5 GB), then the VM
+  takes 2 GB.
 - [virt-firmware](https://gitlab.com/kraxel/virt-firmware), which writes the
   keys into the UEFI variables. The distribution's package is often too old
   for `--microsoft-kek`; the venv below is the tested one.
@@ -63,7 +65,9 @@ As the user that runs the tests:
 ```bash
 git clone https://github.com/biglinux/big-kernel ~/big-kernel
 python3 -m venv ~/.local/share/lts-gate/venv
-~/.local/share/lts-gate/venv/bin/pip install virt-firmware
+# crypt_r, one of its dependencies, compiles C; virt-fw-vars does not use it
+~/.local/share/lts-gate/venv/bin/pip install --no-deps virt-firmware
+~/.local/share/lts-gate/venv/bin/pip install cryptography pefile pyyaml requests
 install -Dm600 /dev/null ~/.config/lts-gate/repo-adm-token
 # paste the token into that file with an editor, never on a command line
 mkdir -p ~/.config/systemd/user
