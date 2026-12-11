@@ -41,6 +41,8 @@ MANJARO = {
     "vhba-module-dkms": "20260313-1",
     "v4l2loopback-dkms": "0.15.4-2",
     "acpi_call-dkms": "1.2.2-3.0",
+    "openrazer-driver-dkms": "3.12.4-1",
+    "tuxedo-drivers-dkms": "4.25.0-1",
 }
 
 

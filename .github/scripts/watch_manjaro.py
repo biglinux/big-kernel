@@ -49,7 +49,7 @@ USER_AGENT = f"big-kernel-watch/1 (+{REPOSITORY_URL})"
 WORKFLOW_REPOSITORY = "biglinux/build-package"
 
 # Module -> the Manjaro package its driver version follows, or None when the
-# version is fixed in the PKGBUILD itself. Each series has a directory per
+# version is written in the PKGBUILD itself. Each series has a directory per
 # module: linux-big73-nvidia-open, linux-big72-nvidia-open, ...
 MODULES = {
     "nvidia-open": "nvidia-open-dkms",
@@ -63,9 +63,17 @@ MODULES = {
     "vhba-module": "vhba-module-dkms",
     "v4l2loopback": "v4l2loopback-dkms",
     "acpi_call": "acpi_call-dkms",
+    "openrazer": "openrazer-driver-dkms",
+    "tuxedo-drivers": "tuxedo-drivers-dkms",
     "r8168": None,
     "rtl8723bu": None,
     "tp_smapi": None,
+    # Built from their GitHub sources: bump_modules.py moves pkgver.
+    "xone": None,
+    "xpadneo": None,
+    "evdi": None,
+    "nct6687d": None,
+    "hid-tmff2": None,
 }
 
 # A kernel series' directory and package: linux-big72, linux-big73.

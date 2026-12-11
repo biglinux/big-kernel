@@ -32,17 +32,24 @@ _series=(73)
 _modules=(
   acpi_call
   broadcom-wl
+  evdi
+  hid-tmff2
+  nct6687d
   nvidia
   nvidia-390xx
   nvidia-580xx
   nvidia-580xx-open
   nvidia-open
+  openrazer
   r8168
   rtl8723bu
   tp_smapi
+  tuxedo-drivers
   v4l2loopback
   vhba-module
   virtualbox-host-modules
+  xone
+  xpadneo
   zfs
 )
 
@@ -52,7 +59,7 @@ pkgbase=linux-big
 pkgver=7.3
 # keep-series and the files beside it ship in linux-big-lts too: a change
 # to them raises pkgrel in both PKGBUILDs.
-pkgrel=2
+pkgrel=3
 epoch=1
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
