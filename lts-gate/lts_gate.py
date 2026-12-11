@@ -10,12 +10,15 @@ package. When all of it passes it asks Repo Management to move exactly the
 packages testing holds to stable.
 
 A failure is recorded and not retested until testing holds other versions.
+Each new failure, of the gate or of the run, is sent once to Telegram when
+~/.config/lts-gate/telegram-token and telegram-chat exist.
 """
 
 import hashlib
 import io
 import json
 import os
+import socket
 import re
 import shutil
 import subprocess
@@ -38,10 +41,11 @@ STATE = (
     Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "lts-gate"
 )
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "lts-gate"
-TOKEN = (
-    Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    / "lts-gate/repo-adm-token"
-)
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "lts-gate"
+TOKEN = CONFIG / "repo-adm-token"
+TELEGRAM = "https://api.telegram.org"
+# Telegram refuses a message longer than this.
+TELEGRAM_LIMIT = 4096
 # The MokList owner shim uses for the keys it trusts.
 SHIM_GUID = "605dab50-e046-4300-abb6-3dd810dd8b23"
 # edk2 with Secure Boot and its variables template, as Arch, Debian and Fedora
@@ -404,6 +408,48 @@ def promote(packages: dict[str, str], token: str) -> dict:
         request = urllib.request.Request(url, headers=headers)
 
 
+def notify(text: str) -> None:
+    """Send TEXT to the Telegram chat, unless it is the last notice sent.
+
+    The service exits with an error every run while a failure stands, so the
+    same failure is sent once. A notice that cannot be sent is reported and
+    leaves the run's result as it was.
+    """
+    last = STATE / "last-notice"
+    if last.exists() and last.read_text(encoding="utf-8") == text:
+        return
+    try:
+        token = (CONFIG / "telegram-token").read_text(encoding="utf-8").strip()
+        chat = (CONFIG / "telegram-chat").read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        print("telegram: not configured, no notice sent", file=sys.stderr)
+        return
+    request = urllib.request.Request(
+        f"{TELEGRAM}/bot{token}/sendMessage",
+        data=json.dumps(
+            {
+                "chat_id": chat,
+                "text": f"lts-gate on {socket.gethostname()}: {text}"[:TELEGRAM_LIMIT],
+            }
+        ).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    # The URL holds the token: only the status or the reason is printed.
+    try:
+        status, reply = request_json(request)
+    except OSError as error:
+        print(f"telegram: {getattr(error, 'reason', error)}", file=sys.stderr)
+        return
+    if status != 200:
+        print(
+            f"telegram: answered {status}: {reply.get('description', '')}",
+            file=sys.stderr,
+        )
+        return
+    last.write_text(text, encoding="utf-8")
+
+
 def save_state(state: dict) -> None:
     path = STATE / "state.json"
     temporary = path.with_suffix(".tmp")
@@ -436,10 +482,9 @@ def main() -> int:
         state = {"candidate": plan.promote, "failure": reason}
         save_state(state)
     if state["failure"]:
-        print(
-            f"{kernel.name} {kernel.version} failed: {state['failure']}; logs in {STATE / 'logs'}",
-            file=sys.stderr,
-        )
+        message = f"{kernel.name} {kernel.version} failed: {state['failure']}; logs in {STATE / 'logs'}"
+        print(message, file=sys.stderr)
+        notify(message)
         return 1
     reply = promote(plan.promote, TOKEN.read_text().strip())
     print(
@@ -453,4 +498,8 @@ if __name__ == "__main__":
         sys.exit(main())
     except GateError as error:
         print(error, file=sys.stderr)
+        notify(str(error))
         sys.exit(1)
+    except Exception as error:
+        notify(f"stopped by {type(error).__name__}: {error}")
+        raise

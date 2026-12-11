@@ -4,11 +4,13 @@ Run from the repository root: python3 -m unittest discover -s lts-gate
 """
 
 import io
+import json
 import os
 import sys
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -199,6 +201,75 @@ class Promote(unittest.TestCase):
         ):
             with self.assertRaises(gate.GateError):
                 gate.promote({"linux-big73": "7.3.9-1"}, "rmt_x")
+
+
+class Notify(unittest.TestCase):
+    """A failure reaches Telegram once, and the token reaches nothing else."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.config, state = root / "config", root / "state"
+        self.config.mkdir()
+        state.mkdir()
+        for name, value in (("CONFIG", self.config), ("STATE", state)):
+            patcher = mock.patch.object(gate, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.sent = []
+
+    def configure(self):
+        (self.config / "telegram-token").write_text("123:secret\n")
+        (self.config / "telegram-chat").write_text("-100200\n")
+
+    def send(self, text, answer=(200, {"ok": True})):
+        def reply(request):
+            self.sent.append(request)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(gate, "request_json", reply),
+            mock.patch.object(gate.sys, "stderr", stderr),
+        ):
+            gate.notify(text)
+        return stderr.getvalue()
+
+    def test_unconfigured_sends_nothing(self):
+        self.assertIn("not configured", self.send("linux-big73 failed"))
+        self.assertEqual(self.sent, [])
+
+    def test_same_failure_sent_once(self):
+        self.configure()
+        self.send("linux-big73 7.3.9-1 failed")
+        self.send("linux-big73 7.3.9-1 failed")
+        self.send("linux-big73 7.3.9-2 failed")
+        self.assertEqual(len(self.sent), 2)
+        request = self.sent[0]
+        self.assertEqual(request.full_url, f"{gate.TELEGRAM}/bot123:secret/sendMessage")
+        body = json.loads(request.data)
+        self.assertEqual(body["chat_id"], "-100200")
+        self.assertIn("linux-big73 7.3.9-1 failed", body["text"])
+
+    def test_unsent_notice_retried_and_token_hidden(self):
+        self.configure()
+        refused = self.send("failed", (401, {"description": "Unauthorized"}))
+        down = self.send("failed", urllib.error.URLError("no route"))
+        self.send("failed")
+        self.assertEqual(len(self.sent), 3)
+        for output in (refused, down):
+            self.assertIn("telegram:", output)
+            self.assertNotIn("secret", output)
+
+    def test_long_failure_fits_one_message(self):
+        self.configure()
+        self.send("x" * 10000)
+        self.assertEqual(
+            len(json.loads(self.sent[0].data)["text"]), gate.TELEGRAM_LIMIT
+        )
 
 
 if __name__ == "__main__":
