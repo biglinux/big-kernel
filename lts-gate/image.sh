@@ -113,7 +113,11 @@ EOF
 "$engine" cp "$root:/usr/share/big-secureboot/big-secureboot.der" "$out/ca.der"
 "$engine" stop -t 0 "$root" >/dev/null
 
-"$engine" run -d --name "$disk" --memory=4g -v "$out":/out "$image" sleep infinity >/dev/null
+# The root file system is built in memory: mkfs.btrfs reads the tree and
+# writes the image in small pieces, which took 50 minutes on a host whose disk
+# serves a few dozen random reads a second. Compressed, as BigLinux mounts it,
+# the tree and the image fit in about 3.5 GB.
+"$engine" run -d --name "$disk" --memory=6g --tmpfs /work:size=5g -v "$out":/out "$image" sleep infinity >/dev/null
 "$engine" exec -u root "$disk" bash -c 'pacman -Sy --noconfirm --needed dosfstools mtools btrfs-progs grub >/dev/null && mkdir -p /work/fs/@'
 "$engine" export "$root" | "$engine" exec -i -u root "$disk" tar -x -C /work/fs/@ --exclude=./guest
 "$engine" exec -u root -i -e KERNEL="$kernel" -e OWNER="$owner" "$disk" bash -s <<'EOF'
@@ -138,7 +142,8 @@ export MTOOLS_SKIP_CHECK=1
 mmd -i esp.img ::/EFI ::/EFI/BOOT
 mcopy -i esp.img BOOTX64.EFI ::/EFI/BOOT/BOOTX64.EFI
 truncate -s 8G root.img
-mkfs.btrfs -q -L ltsroot --rootdir fs --subvol @ root.img
+mkfs.btrfs -q -L ltsroot --rootdir fs --subvol @ --compress zstd:1 root.img
+rm -rf fs
 rm -f /out/disk.raw
 truncate -s $((1 + 256 + 8 * 1024 + 1))M /out/disk.raw
 sfdisk -q /out/disk.raw <<P

@@ -55,6 +55,7 @@ gaming or not, on the hardware our users actually have.
 | **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, as [XanMod](https://xanmod.org) carries it |
 | **evdev close without waiting** | [Zen kernel](https://github.com/zen-kernel/zen-kernel), by Kenny Levinsen |
 | **Intel Xe / i915 fixes** | BigLinux, sent upstream and reviewed on the kernel mailing lists |
+| **Handheld and gaming laptop support** | [Open Gaming Collective](https://github.com/OpenGamingCollective/linux) (7.3): patches posted to the kernel mailing lists, not yet merged |
 | **Compiler** | Clang/LLVM with ThinLTO and AutoFDO support |
 
 ### BORE — responsiveness under load
@@ -214,6 +215,29 @@ order its PKGBUILD lists them. The tables describe the current series, 7.3.
 VHCI suspend, Realtek audio, Intel Wi-Fi, unprivileged user namespaces sysctl,
 `simpledrm` with NVIDIA, and handheld support: ASUS ROG Ally and Ally X, Zotac
 Zone, Steam Deck and OrangePi NEO.
+
+**From the Open Gaming Collective (7.3)** — patches for handhelds and gaming
+laptops that were posted to the kernel mailing lists and are not yet merged,
+taken from the [OGC kernel](https://github.com/OpenGamingCollective/linux),
+grouped by topic. Each file lists the original commits and their authors.
+
+| Patch | What it does |
+|---|---|
+| `0400-ayaneo-ec` | AYANEO 2S, AYANEO 3 and KONKR FIT in the AYANEO embedded controller driver: fans, charge limit |
+| `0401-bmi270` | the motion sensor of the OneXPlayer X1 Pro |
+| `0402-btusb` | Bluetooth of a Realtek RTL8821CE card (USB ID `13d3:3556`) |
+| `0403-card-reader` | Realtek and Genesys Logic SD card readers: power management, SD card power-on and hot-removal fixes |
+| `0404-msi-wmi-platform` | MSI laptops and the MSI Claw: fan curves, platform profiles, CPU power limits, battery charge limit |
+| `0405-msi-claw-quirks` | MSI Claw: the card reader keeps its ID, and the Wi-Fi card and the controller come back from suspend |
+| `0406-hid-msi` | MSI Claw controller: suspend and resume fixes, RGB LED fixes |
+| `0407-oxpec` | more OneXPlayer models, and the SuiPlay0X1, in the OneXPlayer embedded controller driver |
+| `0408-panel-orientation` | the built-in screen the right way up on more AYANEO, AOKZOE, GPD, OneXPlayer, Tectoy Zeenix and SuiPlay0X1 handhelds |
+
+With them, 7.3 also builds the drivers its own tree has for these machines but
+the Manjaro configuration leaves out: the Steam Deck sensors, LEDs and USB
+role switch (`SENSORS_STEAMDECK`, `LEDS_STEAMDECK`, `EXTCON_STEAMDECK`), the
+MSI Claw and OneXPlayer controllers (`HID_MSI`, `HID_OXP`) and the Realtek
+RTL8922A Wi-Fi 7 cards on USB and PCIe (`RTW89_8922AU`, `RTW89_8922DE`).
 
 ---
 
@@ -424,8 +448,15 @@ Every series has the same set; the table names the modules of 7.3.
 | `linux-big73-rtl8723bu` | Realtek RTL8723BU USB Wi-Fi |
 | `linux-big73-acpi_call` | ACPI calls for power and battery tools (TLP) |
 | `linux-big73-tp_smapi` | battery and sensors on older ThinkPads |
+| `linux-big73-openrazer` | Razer keyboards, mice and other peripherals (OpenRazer) |
+| `linux-big73-tuxedo-drivers` | TUXEDO and other Clevo and Uniwill laptops: keyboard backlight, fans, hotkeys |
+| `linux-big73-xone` | Xbox One and Series controllers on the Xbox Wireless USB adapter |
+| `linux-big73-xpadneo` | Xbox One and Series controllers over Bluetooth |
+| `linux-big73-evdi` | DisplayLink USB docks and adapters |
+| `linux-big73-nct6687d` | sensors and fans of the Nuvoton NCT6687 chip on MSI and ASRock boards |
+| `linux-big73-hid-tmff2` | force feedback of Thrustmaster wheels (T300RS, T248, T128, TX, TS-XW, TS-PC) |
 
-This is the set Manjaro builds for each of its kernels, less two:
+Down to `tp_smapi`, this is the set Manjaro builds for each of its kernels, less two:
 
 - **`bbswitch`**, which switched off the discrete GPU of Optimus laptops in the
   Bumblebee days. The NVIDIA driver does that now, with RTD3 and PRIME.
@@ -439,9 +470,39 @@ either one installed it holds every later linux-big back: remove it (on a
 Kepler card, replace `linux-big-nvidia-470xx` with `nvidia-470xx-dkms`) to keep
 getting linux-big updates.
 
+The openrazer and tuxedo-drivers modules stand in for the
+`openrazer-driver-dkms` and `tuxedo-drivers-dkms` packages that openrazer-daemon
+and TUXEDO Control Center depend on, so DKMS does not build an unsigned copy.
+A few of the modules need something more:
+
+- **xone** needs the adapter's firmware, which Microsoft does not let anyone
+  redistribute: the `xone-dongle-firmware` package from the AUR fetches it.
+  Its package also blacklists `mt76x2u`, the in-kernel driver that would take
+  the adapter; a USB Wi-Fi card with an MT76x2U chip then needs that file
+  removed.
+- **evdi** is the kernel half of DisplayLink: the DisplayLink driver itself
+  (`displaylink` from the AUR) brings the rest.
+- **nct6687d** and **hid-tmff2** blacklist the in-kernel driver they replace
+  (`nct6683`, `hid_thrustmaster`).
+
 They are built with dkms from the driver packages in Manjaro's repositories —
 no driver code lives here — and each one depends on one exact kernel and
-one exact driver version. That is what keeps an update from breaking graphics:
+one exact driver version. Five come from no package in Manjaro, but from their
+GitHub repositories:
+
+| Module | Source | Follows |
+|---|---|---|
+| xone | [OpenGamingCollective/xonedo](https://github.com/OpenGamingCollective/xonedo), the Open Gaming Collective's fork of xone | its highest version tag |
+| xpadneo | [atar-axis/xpadneo](https://github.com/atar-axis/xpadneo) | its latest release |
+| evdi | [DisplayLink/evdi](https://github.com/DisplayLink/evdi) | its latest release |
+| nct6687d | [Fred78290/nct6687d](https://github.com/Fred78290/nct6687d) | its newest commit, which has no releases |
+| hid-tmff2 | [Kimplul/hid-tmff2](https://github.com/Kimplul/hid-tmff2), with hid-tminit | its latest release |
+
+Their version is written in their PKGBUILDs.
+[`bump_modules.py`](.github/scripts/bump_modules.py), run by the
+[kernel watcher](.github/workflows/watch-kernel.yml) every six hours, moves
+it to each new upstream release, in every series at once, and commits; the
+module watcher below then builds them. That is what keeps an update from breaking graphics:
 if a new kernel or a new NVIDIA driver is published before its module, pacman
 holds that update back instead of booting without a driver.
 
@@ -632,6 +693,7 @@ big-kernel/
 ├── linux-big73/                # the 7.3 kernel: PKGBUILD, config, patches
 ├── linux-big73-nvidia*/        # its NVIDIA modules
 ├── linux-big73-broadcom-wl/    # its Broadcom Wi-Fi module, and so on
+├── linux-big73-xone/           # a module built from its GitHub repository
 ├── linux-big72/, linux-big72-*/  # the 7.2 kernel and its modules
 ├── lts-gate/                   # tests the long-term series in a VM and promotes it to stable
 └── .github/
@@ -650,6 +712,8 @@ big-kernel/
 - [ ] Validation on Intel (Arrow Lake) and AMD (Zen 2) machines, and with NVIDIA DKMS
 - [x] **linux-big-lts**: the long-term series, kept for a year (7.3), tested in a Secure Boot VM and promoted to stable automatically
 - [x] The 15 kernel modules Manjaro builds for its kernels, kept in step automatically
+- [x] Handheld and gaming laptop patches from the Open Gaming Collective, and seven more modules: OpenRazer, TUXEDO, xone, xpadneo, evdi, nct6687d, hid-tmff2
+- [ ] The Open Gaming Collective's HDMI 2.1 VRR and FRL support, and `tsc=directsync`, in the next current series (7.4), after testing; never in the long-term one
 - [x] New releases of the kernel series picked up, checked and built for testing automatically
 - [ ] Selectable in the BigLinux ISO builder
 - [ ] **AutoFDO profile** from real gaming and desktop workloads, shipped in the package
