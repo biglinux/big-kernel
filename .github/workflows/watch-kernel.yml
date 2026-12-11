@@ -16,6 +16,10 @@ name: 🐧 Follow the kernel series
 # It also raises big-secureboot's pkgrel when the grub or the theme fonts its
 # signed GRUB is built from change in the repositories, so a grub fix reaches
 # the machines with Secure Boot. See .github/scripts/bump_secureboot.py.
+#
+# And it moves the modules built from GitHub sources (xone, xpadneo, ...) to
+# each new upstream release, in every series; the module watcher then builds
+# them. See .github/scripts/bump_modules.py.
 
 on:
   schedule:
@@ -42,9 +46,11 @@ jobs:
     # The image the packages are built in: prepare() runs with the same
     # toolchain the build will use.
     container:
-      image: talesam/community-build:latest
+      # Our own image, followed on purpose: a digest would freeze it.
+      image: talesam/community-build:latest # zizmor: ignore[unpinned-images]
     steps:
-      - uses: actions/checkout@v4
+      # The credentials stay: the watcher pushes the commits it makes.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 # zizmor: ignore[artipacked]
 
       - name: Prepare the container
         run: |
@@ -58,7 +64,7 @@ jobs:
 
       # A kernel tarball is the same for a whole series.
       - name: Restore downloads
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: kernel-cache
           key: kernel-cache-${{ hashFiles('linux-big*/PKGBUILD') }}
@@ -141,7 +147,7 @@ jobs:
       # still boot it, and the move from it was already made.
       - name: Report what needs a person
         if: steps.bump.outputs.report == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const results = JSON.parse(require('fs').readFileSync(`${process.env.RUNNER_TEMP}/bump.json`, 'utf8'));
@@ -192,3 +198,32 @@ jobs:
               await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body });
               core.info(`opened: ${title}`);
             }
+
+      # A new upstream release of a module built from GitHub: a new pkgver in
+      # every series, which the module watcher then sends to be built. Last: an
+      # upstream repository that does not answer holds back no step above.
+      - name: Follow the GitHub modules
+        id: modules
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/bump_modules.py --result "$RUNNER_TEMP/modules.json"
+          echo "bumped=$(jq -r 'length > 0' "$RUNNER_TEMP/modules.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Commit the GitHub modules
+        if: steps.modules.outputs.bumped == 'true' && !inputs.dry_run && github.ref_name == github.event.repository.default_branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898898+github-actions[bot]@users.noreply.github.com"
+          # One commit per module.
+          jq -c '.[]' "$RUNNER_TEMP/modules.json" | while read -r result; do
+            jq -r '.directories[] + "/PKGBUILD"' <<< "$result" | xargs git add
+            {
+              jq -r '"⬆️ \(.module): \(.from) → \(.to)"' <<< "$result"
+              echo
+              jq -r '"Updated by the kernel watcher to \(.upstream) \(.ref)."' <<< "$result"
+            } > "$RUNNER_TEMP/message"
+            git commit -F "$RUNNER_TEMP/message"
+          done
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
