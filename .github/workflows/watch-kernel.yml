@@ -83,10 +83,13 @@ jobs:
           # In series order, the current one last.
           for kernel in "${kernels[@]}"; do cat "$RUNNER_TEMP/bump-$kernel.json"; done |
             jq -s --arg current "${kernels[-1]}" 'map(. + {current: (.kernel == $current)})' > "$RUNNER_TEMP/bump.json"
-          # Keep only the tarballs and the newest patch of each series in the cache.
+          # Keep the release tarballs and, of each series, only the newest
+          # stable patch or release candidate in the cache.
           if [[ -d kernel-cache ]]; then
-            keep=$(jq -r '[.[] | .to // empty | "patch-\(.).xz"] | join("\n")' "$RUNNER_TEMP/bump.json")
-            find kernel-cache -mindepth 1 -maxdepth 1 -type f -name 'patch-*.xz' |
+            keep=$(jq -r '[.[] | select(.to) | .series as $series | .to |
+              if test("rc") then "linux-\($series)-rc\(split("rc")[1]).tar.gz" else "patch-\(.).xz" end] |
+              join("\n")' "$RUNNER_TEMP/bump.json")
+            find kernel-cache -mindepth 1 -maxdepth 1 -type f \( -name 'patch-*.xz' -o -name 'linux-*-rc*.tar.gz' \) |
               while read -r file; do grep -qxF "${file##*/}" <<< "$keep" || rm -f "$file"; done
           fi
           {

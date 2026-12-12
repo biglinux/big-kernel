@@ -284,9 +284,16 @@ def rebuild_suffix_text(text, kernel):
 
 
 def kernel_rel(pkgver, pkgrel):
-    """The pkgrel the modules derive from the kernel: 7.2.7-2 -> 7020702."""
-    major, minor, *rest = pkgver.split(".")
+    """The pkgrel the modules derive from the kernel: 7.2.7-2 -> 7020702.
+
+    Mirrors _kernel_rel() in the module PKGBUILDs. A release candidate sorts
+    below its release: 7.4.0rc6-1 -> 7040000.601, under 7.4.0-1 -> 7040001.
+    """
+    base, _, rc = pkgver.partition("rc")
+    major, minor, *rest = base.split(".")
     patch = rest[0] if rest else "0"
+    if rc:
+        return f"{int(major)}{int(minor):02d}{int(patch):02d}00.{int(rc)}{int(pkgrel):02d}"
     return f"{int(major)}{int(minor):02d}{int(patch):02d}{int(pkgrel):02d}"
 
 
@@ -309,9 +316,20 @@ KERNEL_BRANCHES = ("testing",)
 
 
 def version_key(version):
-    """A sortable key for a linux-big version such as 7.2.8-1."""
-    pkgver, _, pkgrel = version.partition("-")
-    return tuple(int(part) for part in pkgver.split(".")), int(pkgrel or 0)
+    """A sortable key for a pacman version, [epoch:]pkgver-pkgrel, in vercmp's order.
+
+    Runs of digits and of letters are compared one by one, numbers above
+    letters; where one version runs out, a letter left in the other sorts it
+    lower and a number higher: 7.4.0rc6 < 7.4.0 < 7.4.0.1.
+    """
+    epoch, _, rest = version.rpartition(":")
+    pkgver, _, pkgrel = rest.partition("-")
+    return int(epoch or 0), _segments(pkgver), _segments(pkgrel)
+
+
+def _segments(text):
+    runs = [(2, int(run)) if run.isdigit() else (0, run) for run in re.findall(r"[0-9]+|[A-Za-z]+", text)]
+    return (*runs, (1,))
 
 
 def branch_view(branch, fetch_database):
@@ -455,13 +473,6 @@ def meta_version(text, where=f"{META}/PKGBUILD"):
     return f"{match.group(1)}:{version}" if match else version
 
 
-def meta_key(version):
-    """A sortable key for a pacman version with an optional epoch, digits only."""
-    epoch, _, rest = version.rpartition(":")
-    pkgver, _, pkgrel = rest.partition("-")
-    return int(epoch or 0), tuple(int(part) for part in pkgver.split(".")), int(pkgrel or 0)
-
-
 def meta_packages(text, where=f"{META}/PKGBUILD"):
     """What the metapackages depend on, for every series in _series."""
     modules = array_value(text, "_modules", where)
@@ -485,7 +496,7 @@ def plan_meta(root, fetch_database, meta=META):
     if published == expected:
         log(f"[testing] {meta} {expected}: up to date")
         return []
-    if published is not None and meta_key(published) > meta_key(expected):
+    if published is not None and version_key(published) > version_key(expected):
         log(f"[testing] {meta}: published {published} is newer than the PKGBUILD's {expected}; left alone")
         return []
     missing = [package for package in meta_packages(text, where) if package not in ours]
