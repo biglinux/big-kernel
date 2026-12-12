@@ -74,13 +74,24 @@ def newest(upstream, follow, get=api):
         sha, date = commit["sha"], commit["commit"]["committer"]["date"]
         if not COMMIT.fullmatch(sha):
             raise SystemExit(f"{upstream}: refusing commit {sha!r}")
-        # 2026-11-15T09:20:40Z -> 20261115.092040, which rises with every commit.
-        match = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)Z", date)
+        # 2026-11-15T09:20:40Z -> 20261115; commit_pkgver keeps it rising.
+        match = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)T\d\d:\d\d:\d\dZ", date)
         if not match:
             raise SystemExit(f"{upstream}: refusing commit date {date!r}")
-        year, month, day, hour, minute, second = match.groups()
-        return sha, f"{year}{month}{day}.{hour}{minute}{second}"
+        return sha, "".join(match.groups())
     raise SystemExit(f"{upstream}: _follow={follow!r} is not release, tag or commit")
+
+
+def commit_pkgver(date, old):
+    """pkgver for a commit of date: the date, or old's next on the same day.
+
+    20261211 after 20261210; 20261211.1 after 20261211, as pacman must see
+    every new commit as an upgrade.
+    """
+    day, _, count = old.partition(".")
+    if day != date:
+        return date
+    return f"{date}.{int(count or 0) + 1}"
 
 
 def submodule_ref(upstream, path, ref, get=api):
@@ -139,10 +150,13 @@ def bump(root, get=api, sums=makepkg_sums):
         first = texts[where]
         upstream = watch.text_value(first, "_upstream", where)
         old = watch.text_value(first, "pkgver", where)
-        ref, pkgver = newest(upstream, watch.text_value(first, "_follow", where), get)
+        follow = watch.text_value(first, "_follow", where)
+        ref, pkgver = newest(upstream, follow, get)
         if ref == watch.text_value(first, "_ref", where):
             watch.log(f"{module} {old}: {upstream} has nothing newer")
             continue
+        if follow == "commit":
+            pkgver = commit_pkgver(pkgver, old)
         values = {"_ref": ref, "pkgver": pkgver}
         if re.search(r"^_submodule=", first, re.MULTILINE):
             values["_submodule_ref"] = submodule_ref(upstream, watch.text_value(first, "_submodule", where), ref, get)

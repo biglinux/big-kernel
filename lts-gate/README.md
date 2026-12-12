@@ -86,6 +86,22 @@ stable by hand, with its kernel: the image installs the series from stable.
 To update: `git -C ~/big-kernel pull`. What it did:
 `journalctl --user -u lts-gate`.
 
+### Telegram notices
+
+Each new failure, of the gate or of the run itself (a promotion Repo
+Management refused, an error), is sent once to a Telegram chat. A failure
+that stands is not sent again on the next runs. Without these two files the
+gate runs the same and says in the journal that no notice was sent:
+
+```bash
+install -Dm600 /dev/null ~/.config/lts-gate/telegram-token
+# paste the token @BotFather gave the bot into that file, with an editor
+echo -1001234567890 > ~/.config/lts-gate/telegram-chat   # the chat or channel id
+```
+
+The bot has to be a member of the chat, or an admin of the channel, that it
+posts to.
+
 Neither unit is sandboxed, and `systemd-exposure.json` pins their exposure
 where it is: `lts-gate-stage.service` runs as root inside a VM that exists to
 be thrown away, installing kernels and loading modules, and `lts-gate.service`

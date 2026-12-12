@@ -16,21 +16,28 @@
 # Do not reference the pkgname or url variables anywhere in this file: a
 # testing build in the CI expands them textually.
 
-# The kernel this directory builds for. linux-big72-<module> and
-# linux-big73-<module> are the same PKGBUILD but for this line.
+# The kernel this directory builds for. linux-bigNN-<module> is the same
+# PKGBUILD in every series but for this line.
 _kernel_pkg=linux-big72
 _kernel_pkgbuild=../$_kernel_pkg/PKGBUILD
 _kpkgver=$(sed -n 's/^pkgver=//p' "$_kernel_pkgbuild")
 _kpkgrel=$(sed -n 's/^pkgrel=//p' "$_kernel_pkgbuild")
 _kernel="${_kpkgver}-${_kpkgrel}"
-_kernver="${_kernel}-big"
+# The kernel names a release candidate 7.4.0-rc6, pacman 7.4.0rc6.
+_kernver="${_kpkgver/rc/-rc}-${_kpkgrel}-big"
 
 # pkgrel encodes the kernel, so every new linux-big is an upgrade of this
-# package too: 7.2.7-2 -> 7020702, 7.3.0-1 -> 7030001.
+# package too: 7.2.7-2 -> 7020702, 7.3.0-1 -> 7030001. A release candidate
+# sorts below its release, as makepkg allows only integer[.integer]:
+# 7.4.0rc6-1 -> 7040000.601, under 7.4.0-1 -> 7040001.
 _kernel_rel() {
   local major minor patch
-  IFS=. read -r major minor patch <<< "$_kpkgver"
-  printf '%d%02d%02d%02d' "$major" "$minor" "${patch:-0}" "$_kpkgrel"
+  IFS=. read -r major minor patch <<< "${_kpkgver%rc*}"
+  if [[ $_kpkgver == *rc* ]]; then
+    printf '%d%02d%02d00.%d%02d' "$major" "$minor" "${patch:-0}" "${_kpkgver##*rc}" "$_kpkgrel"
+  else
+    printf '%d%02d%02d%02d' "$major" "$minor" "${patch:-0}" "$_kpkgrel"
+  fi
 }
 
 # A change here that must reach users on the same kernel and driver (a fixed
@@ -38,7 +45,8 @@ _kernel_rel() {
 # one, and the repository's CDN keeps serving the old file under the old
 # name. Set _rebuild_for to the kernel it is for (_kernel, above) and
 # _rebuild to 1, 2...: pkgrel becomes 7020702.1. A new kernel ignores both,
-# so they never need resetting.
+# so they never need resetting. A release candidate takes a new kernel
+# pkgrel instead: its pkgrel already has the one dot makepkg allows.
 _rebuild_for=
 _rebuild=
 _pkgrel() {
@@ -76,9 +84,19 @@ groups=("$_kernel_pkg-extramodules")
 depends=("$_kernel_pkg=$_kernel")
 makedepends=("$_kernel_pkg-headers=$_kernel")
 options=('!strip' '!debug')
-source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz")
-sha256sums=('5468d53da8dde5f16798e66fc69b10ffb0991b8cfc18161ec593c84d6e382506')
+source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz"
+        0001-build-on-linux-7.4.patch)
+sha256sums=('5468d53da8dde5f16798e66fc69b10ffb0991b8cfc18161ec593c84d6e382506'
+            'cda627da8b85c4b194a646c849444031215ff032b62a2e267315a1310027b65d')
 provides=('xone')
+
+prepare() {
+  cd "$_srcname"
+  # 7.4 removed snd_card_free_on_error(); not needed once upstream drops it.
+  if grep -q snd_card_free_on_error driver/headset.c; then
+    patch -Np1 -i "$srcdir/0001-build-on-linux-7.4.patch"
+  fi
+}
 
 build() {
   _check_kernel

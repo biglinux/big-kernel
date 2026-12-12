@@ -304,19 +304,67 @@ class Rebuild(unittest.TestCase):
             self.skipTest("vercmp (pacman) not installed")
 
 
+def vercmp_sign(a, b):
+    """pacman's own order, or None where pacman is not installed."""
+    import subprocess
+    try:
+        return int(subprocess.run(["vercmp", a, b], capture_output=True, text=True, check=True).stdout)
+    except FileNotFoundError:
+        return None
+
+
+def sign(a, b):
+    return (a > b) - (a < b)
+
+
 class Versions(unittest.TestCase):
-    def test_kernel_versions_compare_as_numbers(self):
-        self.assertGreater(watch.version_key("7.2.10-1"), watch.version_key("7.2.9-3"))
-        self.assertGreater(watch.version_key("7.2.8-2"), watch.version_key("7.2.8-1"))
-        self.assertGreater(watch.version_key("7.3-1"), watch.version_key("7.2.99-1"))
+    # Expected values are pacman's documented order (vercmp(8)), checked
+    # against vercmp itself where it is installed.
+    ORDER = [
+        ("7.2.10-1", "7.2.9-3", 1),
+        ("7.2.8-2", "7.2.8-1", 1),
+        ("7.3-1", "7.2.99-1", 1),
+        ("7.3-1", "7.3-1", 0),
+        ("7.4.0rc6-1", "7.4.0-1", -1),
+        ("7.4.0rc6-9", "7.4.0rc7-1", -1),
+        ("7.4.0rc10-1", "7.4.0rc9-3", 1),
+        ("7.4.0rc6-1", "7.3.8-2", 1),
+        ("7.4.1-1", "7.4.0-1", 1),
+        ("1:7.3-1", "9.9.99-9", 1),
+        ("2.4.4-7040000.601", "2.4.4-7030802.1", 1),
+        ("2.4.4-7040001", "2.4.4-7040000.601", 1),
+        ("2.4.4-7040000.1001", "2.4.4-7040000.912", 1),
+    ]
+
+    def test_versions_sort_as_pacman_does(self):
+        for a, b, expected in self.ORDER:
+            with self.subTest(a=a, b=b):
+                self.assertEqual(sign(watch.version_key(a), watch.version_key(b)), expected)
+                pacman = vercmp_sign(a, b)
+                if pacman is not None:
+                    self.assertEqual(pacman, expected)
 
 
 class Rel(unittest.TestCase):
     def test_kernel_releases_order_as_pkgrel(self):
-        order = [("7.2.7", "1"), ("7.2.7", "2"), ("7.2.10", "1"), ("7.3", "1"), ("7.3.0", "2"), ("8.0.1", "1")]
-        values = [int(watch.kernel_rel(v, r)) for v, r in order]
-        self.assertEqual(values, sorted(values))
-        self.assertEqual(len(set(values)), len(values))
+        order = [
+            ("7.2.7", "1"), ("7.2.7", "2"), ("7.2.10", "1"), ("7.3", "1"), ("7.3.0", "2"), ("7.3.8", "2"),
+            ("7.4.0rc6", "1"), ("7.4.0rc6", "2"), ("7.4.0rc7", "1"), ("7.4.0rc10", "1"),
+            ("7.4.0", "1"), ("7.4.1", "1"), ("8.0.1", "1"),
+        ]
+        rels = [watch.kernel_rel(v, r) for v, r in order]
+        self.assertEqual(len(set(rels)), len(rels))
+        for older, newer in zip(rels, rels[1:]):
+            with self.subTest(older=older, newer=newer):
+                self.assertLess(watch.version_key(f"1-{older}"), watch.version_key(f"1-{newer}"))
+                pacman = vercmp_sign(f"1-{older}", f"1-{newer}")
+                if pacman is not None:
+                    self.assertEqual(pacman, -1)
+
+    def test_a_release_candidate_has_one_dot_for_makepkg(self):
+        # makepkg takes a pkgrel of the form integer[.integer] only.
+        self.assertEqual(watch.kernel_rel("7.4.0rc6", "1"), "7040000.601")
+        self.assertEqual(watch.kernel_rel("7.4.0", "1"), "7040001")
 
 
 class Dedupe(unittest.TestCase):
@@ -768,7 +816,7 @@ class Meta(FollowsSeries, unittest.TestCase):
     def test_it_is_above_every_package_from_before_the_split(self):
         for old in ("7.2.15-1", "9.9.99-9", "615.71.09-7021501", "610.57.04+615.71.09-7021501".replace("+", ".")):
             with self.subTest(old=old):
-                self.assertGreater(watch.meta_key(self.expected), watch.meta_key(old))
+                self.assertGreater(watch.version_key(self.expected), watch.version_key(old))
 
 
 class LtsMeta(FollowsSeries, unittest.TestCase):

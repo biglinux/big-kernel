@@ -16,9 +16,9 @@ The goal is simple: a kernel that feels faster under load, whether you are
 gaming or not, on the hardware our users actually have.
 
 > **Status:** 7.3 is the current series (`linux-big` brings it) and the
-> long-term one for this year (`linux-big-lts`). Each kernel series is a
-> package of its own (`linux-big72`, `linux-big73`) and they install side by
-> side.
+> long-term one for this year (`linux-big-lts`). 7.4 is in testing, built
+> from its release candidates, and installs by name (`linux-big74`). Each
+> kernel series is a package of its own and they install side by side.
 > See [Kernel series](#kernel-series) and the [roadmap](#roadmap).
 
 ---
@@ -46,7 +46,7 @@ gaming or not, on the hardware our users actually have.
 
 | | Where it comes from |
 |---|---|
-| **Kernel source** | [kernel.org](https://www.kernel.org), stable series, verified by checksum |
+| **Kernel source** | [kernel.org](https://www.kernel.org), stable series, and the current series' release candidates until its release; verified by checksum |
 | **Base configuration** | the Manjaro kernel configuration used by BigLinux |
 | **Hardware patches** | Manjaro's set: AMD GPU and display fixes, Realtek audio, Intel Wi-Fi, handhelds |
 | **BORE CPU scheduler** | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
@@ -55,7 +55,7 @@ gaming or not, on the hardware our users actually have.
 | **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, as [XanMod](https://xanmod.org) carries it |
 | **evdev close without waiting** | [Zen kernel](https://github.com/zen-kernel/zen-kernel), by Kenny Levinsen |
 | **Intel Xe / i915 fixes** | BigLinux, sent upstream and reviewed on the kernel mailing lists |
-| **Handheld and gaming laptop support** | [Open Gaming Collective](https://github.com/OpenGamingCollective/linux) (7.3): patches posted to the kernel mailing lists, not yet merged |
+| **Handheld and gaming laptop support** | [Open Gaming Collective](https://github.com/OpenGamingCollective/linux): patches posted to the kernel mailing lists, not yet merged |
 | **Compiler** | Clang/LLVM with ThinLTO and AutoFDO support |
 
 ### BORE — responsiveness under load
@@ -178,15 +178,16 @@ drops one of them, the build fails instead of shipping without it.
 ## Patches
 
 Each series has its own patches, in its directory —
-[`linux-big73/`](linux-big73), [`linux-big72/`](linux-big72) — applied in the
-order its PKGBUILD lists them. The tables describe the current series, 7.3.
+[`linux-big74/`](linux-big74), [`linux-big73/`](linux-big73),
+[`linux-big72/`](linux-big72) — applied in the order its PKGBUILD lists them.
+The tables describe the current series, 7.4; where 7.3 differs, it says so.
 
 **BigLinux — Intel graphics**
 
 | Patch | What it does |
 |---|---|
-| `0101` `drm/xe: Capture devcoredump on TLB invalidation timeout` | records the firmware state when a TLB invalidation times out |
-| `0102` `drm/xe: Log when a timed out TLB invalidation ack finally arrives` | tells a lost acknowledgement from a late one |
+| `0101` `drm/xe: Capture devcoredump on TLB invalidation timeout` | records the firmware state when a TLB invalidation times out (7.3; merged in 7.4) |
+| `0102` `drm/xe: Log when a timed out TLB invalidation ack finally arrives` | tells a lost acknowledgement from a late one (7.3; merged in 7.4) |
 | `0103` `drm/xe: Implement Wa_22016122933` | **the fix**: GuC-shared memory on the media GT is mapped uncached |
 | `0104` `drm/xe: Map Wa_22016122933 buffers WC on the CPU side` | keeps the fix but maps that memory write-combined on the CPU, as i915 does: boot and resume are ~3 s and ~2.5 s faster (by Navon John Lukose) |
 | `drm/xe/mcr: Keep GT forcewake during MCR steering` | ports i915's MCR locking; removes a warning on resume |
@@ -202,7 +203,7 @@ order its PKGBUILD lists them. The tables describe the current series, 7.3.
 | `0201-block-adios` | ADIOS 3.3.0r2 |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
-**Memory and input (7.3)**
+**Memory and input**
 
 | Patch | What it does |
 |---|---|
@@ -216,7 +217,7 @@ VHCI suspend, Realtek audio, Intel Wi-Fi, unprivileged user namespaces sysctl,
 `simpledrm` with NVIDIA, and handheld support: ASUS ROG Ally and Ally X, Zotac
 Zone, Steam Deck and OrangePi NEO.
 
-**From the Open Gaming Collective (7.3)** — patches for handhelds and gaming
+**From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
 taken from the [OGC kernel](https://github.com/OpenGamingCollective/linux),
 grouped by topic. Each file lists the original commits and their authors.
@@ -232,8 +233,19 @@ grouped by topic. Each file lists the original commits and their authors.
 | `0406-hid-msi` | MSI Claw controller: suspend and resume fixes, RGB LED fixes |
 | `0407-oxpec` | more OneXPlayer models, and the SuiPlay0X1, in the OneXPlayer embedded controller driver |
 | `0408-panel-orientation` | the built-in screen the right way up on more AYANEO, AOKZOE, GPD, OneXPlayer, Tectoy Zeenix and SuiPlay0X1 handhelds |
+| `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` cleared when inactive, the CH7218 HDMI adapter, `passive_vrr` properties), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
+| `0410-x86-tsc-directsync` | 7.4 only. The `tsc=directsync` boot option, for CPUs without `IA32_TSC_ADJUST` whose cores' clocks come up apart: the kernel writes the TSC directly to sync them instead of marking it unstable and falling back to the slower HPET clock; it also keeps the TSC across suspend |
 
-With them, 7.3 also builds the drivers its own tree has for these machines but
+Not taken yet: the Collective's VRR through DisplayPort-to-HDMI adapters, its
+`VRRmax=0` handling and its debugfs override, which conflict with how 7.4
+rewrote the same code.
+
+7.4 has no Android Binder, so no Waydroid: 7.4 removed the C driver, and the
+Rust one needs `CONFIG_RUST`, which the kernel does not allow together with
+BTF and ThinLTO, both required here. Waydroid users stay on 7.3
+(`linux-big-lts`).
+
+With them, 7.3 and 7.4 also build the drivers its own tree has for these machines but
 the Manjaro configuration leaves out: the Steam Deck sensors, LEDs and USB
 role switch (`SENSORS_STEAMDECK`, `LEDS_STEAMDECK`, `EXTCON_STEAMDECK`), the
 MSI Claw and OneXPlayer controllers (`HID_MSI`, `HID_OXP`) and the Realtek
@@ -250,17 +262,17 @@ your current kernel — it does not replace it.
 sudo pacman -S linux-big linux-big-headers
 ```
 
-`linux-big` brings the series BigLinux recommends — 7.2 today — and keeps
+`linux-big` brings the series BigLinux recommends — 7.3 today — and keeps
 following it: when the next one is approved, the update installs it next to
 the one you have. A series still in testing is installed by name, and goes
 next to the one you have:
 
 ```bash
-sudo pacman -S linux-big73 linux-big73-headers
+sudo pacman -S linux-big74 linux-big74-headers
 ```
 
-Each series boots from its own image, `/boot/vmlinuz-linux-big73`,
-`/boot/vmlinuz-linux-big72`, with its own GRUB entry. Keep another kernel
+Each series boots from its own image, `/boot/vmlinuz-linux-big74`,
+`/boot/vmlinuz-linux-big73`, with its own GRUB entry. Keep another kernel
 installed as a fallback.
 
 ---
@@ -272,9 +284,10 @@ Each kernel series is a package of its own, as in Manjaro (`linux72`,
 
 | Package | What it is |
 |---|---|
+| `linux-big74`, `linux-big74-headers` | the 7.4 series, in testing: a release candidate until 7.4 is out |
 | `linux-big73`, `linux-big73-headers` | the 7.3 series |
 | `linux-big72`, `linux-big72-headers` | the 7.2 series, kept for the machines that boot it |
-| `linux-big73-nvidia`, `linux-big72-zfs`, … | each series' modules |
+| `linux-big74-nvidia`, `linux-big72-zfs`, … | each series' modules |
 | `linux-big`, `linux-big-headers`, `linux-big-<module>` | metapackages for the current series: they depend on the same package of the one series in `_series` — today `linux-big73` |
 | `linux-big-lts`, `linux-big-lts-headers`, `linux-big-lts-<module>` | the same metapackages for the long-term series, kept for a whole year — today `linux-big73` |
 
@@ -298,7 +311,11 @@ modules in the update that brings it. The work runs in a service once
 pacman's transaction ends, and again at boot until it succeeds.
 
 A series in the repository but in no `_series` (one in testing) reaches only
-who installs it by name.
+who installs it by name. `linux-big` moves to a series only once every module
+in its `_modules` builds for it: a machine with ZFS or an older NVIDIA card
+would otherwise boot the new series without its driver. 7.4-rc6 builds 17 of
+the 21; ZFS (OpenZFS supports up to 7.3) and the 580xx, 580xx-open and 390xx
+NVIDIA drivers wait for releases that support 7.4.
 
 `linux-big72` is 7.2.15-**2**, the same 7.2.15 as the old package: with the
 old release, `/usr/lib/modules/7.2.15-1-big` would only change owner, and
@@ -307,7 +324,7 @@ entry.
 
 `linux-big-lts` ([`linux-big-lts/PKGBUILD`](linux-big-lts/PKGBUILD)) stays
 on one series while `linux-big` moves to the newest: 7.3 is the long-term
-series, and 7.4 becomes the newest once it is out. When a later series becomes
+series, and `linux-big` moves to 7.4 once every module builds for it. When a later series becomes
 long-term, it goes in `linux-big-lts`'s `_series` and `pkgver`, once approved
 for everyone, as for `linux-big`. The long-term series reaches stable on its
 own: [`lts-gate/`](lts-gate/README.md) boots each new build in a VM with
@@ -343,10 +360,15 @@ BORE and POC can be switched off at runtime, for comparison, with
 Each series follows its kernel.org series by itself. Every six hours the
 [kernel watcher](.github/workflows/watch-kernel.yml) checks kernel.org for
 every `linux-bigNN` directory, and when a new release of a series is out
-(7.3.1, 7.3.2, …) it:
+(7.4-rc7, 7.4, 7.4.1, …) it:
 
-1. moves the PKGBUILD to it — new `pkgver`, `pkgrel` back to 1, the new stable
-   patch and its checksum;
+1. moves the PKGBUILD to it — new `pkgver`, `pkgrel` back to 1, the sources
+   of that release and their checksums. A release candidate is built from
+   Linus Torvalds' tarball, with `_rc` set and `pkgver` named as Manjaro does
+   (`7.4.0rc6`, which pacman sorts below `7.4.0`); the release from its
+   tarball, and from x.y.1 on with the stable patch on top. A module built
+   for a release candidate gets a pkgrel below the release's
+   (`7.4.0rc6-1` → `7040000.601`, `7.4.0-1` → `7040001`);
 2. drops the patches that release already contains. They are applied in order
    on the new tree, as the build does, and one that no longer applies but
    applies in reverse is already in the kernel;
@@ -378,8 +400,9 @@ moving to the next series, and refreshing a patch that stopped applying.
    (`linux-big74`, `linux-big74-nvidia`, …). In each module PKGBUILD only the
    `_kernel_pkg=` line changes; a test checks that the copies stay the same
    PKGBUILD.
-2. In the kernel: `pkgbase`, `_basekernel`, `pkgver`, the config and the
-   patches.
+2. In the kernel: `pkgbase`, `_basekernel`, `_rc`, `pkgver`, the config and
+   the patches. A series can start at a release candidate: the watcher then
+   follows its candidates and its release.
 3. When it is approved for everyone, in [`linux-big/PKGBUILD`](linux-big/PKGBUILD):
    make it the one entry of `_series` and set `pkgver` to it. Until then it
    is only in testing, installed by name. Machines keep the series they had,
@@ -690,10 +713,11 @@ holds one directory per package, and the CI builds the one it is asked for.
 big-kernel/
 ├── linux-big/                  # the metapackages: linux-big, linux-big-headers, linux-big-<module>
 ├── linux-big-lts/              # the same for the long-term series: linux-big-lts, ...
-├── linux-big73/                # the 7.3 kernel: PKGBUILD, config, patches
-├── linux-big73-nvidia*/        # its NVIDIA modules
-├── linux-big73-broadcom-wl/    # its Broadcom Wi-Fi module, and so on
-├── linux-big73-xone/           # a module built from its GitHub repository
+├── linux-big74/                # the 7.4 kernel: PKGBUILD, config, patches
+├── linux-big74-nvidia*/        # its NVIDIA modules
+├── linux-big74-broadcom-wl/    # its Broadcom Wi-Fi module, and so on
+├── linux-big74-xone/           # a module built from its GitHub repository
+├── linux-big73/, linux-big73-*/  # the 7.3 kernel, the long-term one, and its modules
 ├── linux-big72/, linux-big72-*/  # the 7.2 kernel and its modules
 ├── lts-gate/                   # tests the long-term series in a VM and promotes it to stable
 └── .github/
@@ -713,7 +737,8 @@ big-kernel/
 - [x] **linux-big-lts**: the long-term series, kept for a year (7.3), tested in a Secure Boot VM and promoted to stable automatically
 - [x] The 15 kernel modules Manjaro builds for its kernels, kept in step automatically
 - [x] Handheld and gaming laptop patches from the Open Gaming Collective, and seven more modules: OpenRazer, TUXEDO, xone, xpadneo, evdi, nct6687d, hid-tmff2
-- [ ] The Open Gaming Collective's HDMI 2.1 VRR and FRL support, and `tsc=directsync`, in the next current series (7.4), after testing; never in the long-term one
+- [x] HDMI 2.1 VRR and FRL (merged in 7.4, with the Open Gaming Collective's fixes) and `tsc=directsync`, in the current series only, never in the long-term one
+- [ ] The Open Gaming Collective's VRR through DisplayPort-to-HDMI adapters, once ported to 7.4
 - [x] New releases of the kernel series picked up, checked and built for testing automatically
 - [ ] Selectable in the BigLinux ISO builder
 - [ ] **AutoFDO profile** from real gaming and desktop workloads, shipped in the package

@@ -2,9 +2,13 @@
 """Move a linux-big series to the newest kernel.org release of that series.
 
 Runs unattended, once per series (--kernel linux-big73). When kernel.org has
-a newer stable release of the series in <kernel>/PKGBUILD (_basekernel), it:
+a newer release of the series in <kernel>/PKGBUILD (_basekernel), a release
+candidate included, it:
 
-  1. sets pkgver to it and pkgrel to 1, with the checksum of its patch;
+  1. sets pkgver to it (7.4-rc6 is 7.4.0rc6, as Manjaro names it; 7.4 is
+     7.4.0) and pkgrel to 1, with the sources of that release and their
+     checksums: the candidate's tarball, the release's, and from x.y.1 on
+     the release's tarball and its stable patch;
   2. drops the patches that reached the kernel in that release: applied in
      order on the new tree, those that no longer apply but reverse;
   3. runs the PKGBUILD's own prepare() through makepkg -o, which applies
@@ -32,8 +36,11 @@ import tarfile
 import tempfile
 import urllib.request
 
+from watch_manjaro import version_key
+
 RELEASES_URL = "https://www.kernel.org/releases.json"
 CDN = "https://cdn.kernel.org/pub/linux/kernel/v{major}.x"
+RC_TARBALLS = "https://git.kernel.org/torvalds/t"
 USER_AGENT = "big-kernel-watch/1 (+https://github.com/biglinux/big-kernel)"
 
 
@@ -47,10 +54,6 @@ def fetch(url):
         return response.read()
 
 
-def version_key(version):
-    return tuple(int(part) for part in version.split("."))
-
-
 def pkgbuild_value(text, key):
     match = re.search(rf"^{key}=(\S+)\s*$", text, re.MULTILINE)
     if not match:
@@ -62,18 +65,40 @@ def latest_in_series(releases, series):
     """Return (newest release of series, whether the series is end of life).
 
     A series kernel.org no longer lists is past its end of life. Before its
-    first stable release the series is listed as mainline, as plain "7.3".
+    first stable release the series is listed as mainline: "7.4-rc6", then
+    plain "7.4".
     """
     found = [
         release
         for release in releases.get("releases", [])
         if release.get("moniker") in ("mainline", "stable", "longterm")
-        and (release["version"] == series or release["version"].startswith(series + "."))
+        and (release["version"] == series or release["version"].startswith((series + ".", series + "-rc")))
     ]
     if not found:
         return None, True
-    newest = max(found, key=lambda release: version_key(release["version"]))
+    newest = max(found, key=lambda release: version_key(pkgver_of(release["version"])))
     return newest["version"], bool(newest.get("iseol"))
+
+
+def pkgver_of(release):
+    """kernel.org's name for a release as pkgver: 7.4-rc6 -> 7.4.0rc6, 7.4 -> 7.4.0."""
+    base, _, rc = release.partition("-rc")
+    if base.count(".") == 1:
+        base += ".0"
+    return f"{base}rc{rc}" if rc else base
+
+
+def release_sources(series, pkgver):
+    """The source=() entries pkgver is built from, each with its download URL."""
+    if "rc" in pkgver:
+        rc = pkgver.partition("rc")[2]
+        return [(f"{RC_TARBALLS}/linux-${{_basekernel}}-${{_rc}}.tar.gz",
+                 f"{RC_TARBALLS}/linux-{series}-rc{rc}.tar.gz")]
+    cdn = CDN.format(major=series.split(".")[0])
+    sources = [(f"{cdn}/linux-${{_basekernel}}.tar.xz", f"{cdn}/linux-{series}.tar.xz")]
+    if pkgver != f"{series}.0":
+        sources.append((f"{cdn}/patch-${{pkgver}}.xz", f"{cdn}/patch-{pkgver}.xz"))
+    return sources
 
 
 def _with_eol(finish, reason):
@@ -97,21 +122,22 @@ def set_checksums(text, sums):
     return re.sub(r"^sha256sums=\(.*?\)", lambda _m: body, text, count=1, flags=re.S | re.M)
 
 
-def patch_index(text):
-    """Where the stable patch (patch-${pkgver}.xz) sits in source=()."""
-    for index, entry in enumerate(source_entries(text)):
-        if "patch-${pkgver}" in entry:
-            return index
-    raise SystemExit("PKGBUILD: no patch-${pkgver} in source=()")
+def bump(text, pkgver, sources, sums):
+    """The PKGBUILD moved to pkgver, with pkgrel 1 and its release's sources.
 
-
-def bump(text, version, patch_sha256):
-    """The PKGBUILD moved to version, with pkgrel 1 and the new patch checksum."""
-    text = re.sub(r"^pkgver=\S+$", f"pkgver={version}", text, count=1, flags=re.M)
+    Those are what source=() lists before config, the first of our own.
+    """
+    rc = pkgver.partition("rc")[2]
+    if re.search(r"^_rc=", text, re.M):
+        text = re.sub(r"^_rc=\S*$", f"_rc={'rc' + rc if rc else ''}", text, count=1, flags=re.M)
+    elif rc:
+        raise SystemExit("PKGBUILD: no _rc= for a release candidate")
+    text = re.sub(r"^pkgver=\S+$", f"pkgver={pkgver}", text, count=1, flags=re.M)
     text = re.sub(r"^pkgrel=\S+$", "pkgrel=1", text, count=1, flags=re.M)
-    sums = checksums(text)
-    sums[patch_index(text)] = patch_sha256
-    return set_checksums(text, sums)
+    own = source_entries(text).index("config")
+    head = "source=(" + "\n        ".join([*sources, "config"]) + "\n"
+    text = re.sub(r"^source=\(.*?^\s*config\n", lambda _m: head, text, count=1, flags=re.S | re.M)
+    return set_checksums(text, [*sums, *checksums(text)[own:]])
 
 
 def drop_patch(text, name):
@@ -176,15 +202,16 @@ def failure_reasons(output):
     return reasons[:30]
 
 
-def prepare_tree(workdir, tarball, stable_patch):
-    """The new kernel tree: the base release with the stable patch applied."""
+def prepare_tree(workdir, tarball, stable_patch=None):
+    """The new kernel tree: the tarball, with the stable patch when it has one."""
     with tarfile.open(tarball) as archive:
         archive.extractall(workdir, filter="tar")
     tree = os.path.join(workdir, sorted(os.listdir(workdir))[0])
-    # Decompressed here: given as stdin, an lzma file hands patch its raw,
-    # still compressed, descriptor.
-    with lzma.open(stable_patch) as data:
-        subprocess.run(["patch", "-p1", "-s"], cwd=tree, input=data.read(), check=True)
+    if stable_patch:
+        # Decompressed here: given as stdin, an lzma file hands patch its raw,
+        # still compressed, descriptor.
+        with lzma.open(stable_patch) as data:
+            subprocess.run(["patch", "-p1", "-s"], cwd=tree, input=data.read(), check=True)
     return tree
 
 
@@ -216,38 +243,40 @@ def main():
 
     releases = json.load(open(args.releases)) if args.releases else json.loads(fetch(RELEASES_URL))
     latest, eol = latest_in_series(releases, series)
+    latest = latest and pkgver_of(latest)
     reason = f"kernel.org lists {series} as end of life"
     # A series' last release is published already marked end of life (7.2.15
     # on 2026-11-01): it is still taken, then the end of life is reported.
-    if latest is None or (eol and version_key(latest) <= version_key(current)):
+    newer = latest is not None and version_key(latest) > version_key(current)
+    if latest is None or (eol and not newer):
         return finish("eol", to=latest, reason=reason)
-    if version_key(latest) <= version_key(current):
+    if not newer:
         return finish("current", to=latest)
     if eol:
         finish = _with_eol(finish, reason)
     log(f"{args.kernel} {current} -> {latest}")
 
-    cdn = CDN.format(major=series.split(".")[0])
-    downloads = {}
-    for name in (f"linux-{series}.tar.xz", f"patch-{latest}.xz"):
+    sources = release_sources(series, latest)
+    downloads = []
+    for _entry, url in sources:
+        name = url.rsplit("/", 1)[1]
         path = os.path.join(args.cache, name)
         if not os.path.exists(path):
             log(f"downloading {name}")
-            data = fetch(f"{cdn}/{name}")
+            data = fetch(url)
             with open(path + ".part", "wb") as out:
                 out.write(data)
             os.replace(path + ".part", path)
-        downloads[name] = path
-    stable_patch = downloads[f"patch-{latest}.xz"]
-    patch_sha256 = hashlib.sha256(open(stable_patch, "rb").read()).hexdigest()
+        downloads.append(path)
+    sums = [hashlib.sha256(open(path, "rb").read()).hexdigest() for path in downloads]
 
     original = text
-    text = bump(text, latest, patch_sha256)
+    text = bump(text, latest, [entry for entry, _url in sources], sums)
 
     kernel_dir = os.path.dirname(pkgbuild)
     dropped = []
     with tempfile.TemporaryDirectory() as workdir:
-        tree = prepare_tree(workdir, downloads[f"linux-{series}.tar.xz"], stable_patch)
+        tree = prepare_tree(workdir, *downloads)
         patches = [os.path.join(kernel_dir, e) for e in source_entries(text) if e.endswith(".patch")]
         for patch in upstreamed_patches(tree, patches):
             log(f"{os.path.basename(patch)}: already in {latest}, dropped")
@@ -269,7 +298,7 @@ def main():
 
     # prepare() applies every patch and checks every required option. makepkg
     # finds the downloads next to the PKGBUILD instead of fetching them again.
-    for path in downloads.values():
+    for path in downloads:
         shutil.copy(path, kernel_dir)
     run = subprocess.run(
         ["makepkg", "--nobuild", "--nocheck", "--syncdeps", "--noconfirm", "--noprogressbar", "--cleanbuild"],
@@ -277,7 +306,7 @@ def main():
         capture_output=True,
         text=True,
     )
-    for path in downloads.values():
+    for path in downloads:
         os.remove(os.path.join(kernel_dir, os.path.basename(path)))
     shutil.rmtree(os.path.join(kernel_dir, "src"), ignore_errors=True)
     if run.returncode != 0:

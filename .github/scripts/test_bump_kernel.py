@@ -10,6 +10,7 @@ import json
 import lzma
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -19,9 +20,9 @@ sys.path.insert(0, os.path.dirname(__file__))
 import bump_kernel as bump  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-# The current series: the newest linux-bigNN directory.
-CURRENT = max((d for d in os.listdir(ROOT) if re.fullmatch(r"linux-big[0-9]+", d)), key=lambda d: int(d[9:]))
-REAL_PKGBUILD = open(os.path.join(ROOT, CURRENT, "PKGBUILD"), encoding="utf-8").read()
+SERIES = sorted((d for d in os.listdir(ROOT) if re.fullmatch(r"linux-big[0-9]+", d)), key=lambda d: int(d[9:]))
+REAL = {kernel: open(os.path.join(ROOT, kernel, "PKGBUILD"), encoding="utf-8").read() for kernel in SERIES}
+CDN = "https://cdn.kernel.org/pub/linux/kernel/v7.x"
 
 
 def releases(*entries):
@@ -53,47 +54,104 @@ class Series(unittest.TestCase):
         listed = releases(("mainline", "7.3", False), ("stable", "7.2.9", False))
         self.assertEqual(bump.latest_in_series(listed, "7.3"), ("7.3", False))
 
-    def test_release_candidates_do_not_count(self):
-        self.assertEqual(bump.latest_in_series(KERNEL_ORG, "7.3"), (None, True))
+    def test_a_release_candidate_before_the_first_release(self):
+        self.assertEqual(bump.latest_in_series(KERNEL_ORG, "7.3"), ("7.3-rc4", False))
 
-    def test_versions_compare_as_numbers(self):
-        self.assertGreater(bump.version_key("7.2.10"), bump.version_key("7.2.9"))
+    def test_the_stable_release_after_the_mainline_one(self):
+        listed = releases(("mainline", "7.4", False), ("stable", "7.4.1", False))
+        self.assertEqual(bump.latest_in_series(listed, "7.4"), ("7.4.1", False))
+
+    def test_kernel_org_names_as_pkgver(self):
+        for release, pkgver in (("7.4-rc6", "7.4.0rc6"), ("7.4-rc10", "7.4.0rc10"), ("7.4", "7.4.0"),
+                                ("7.4.1", "7.4.1"), ("7.3.8", "7.3.8")):
+            with self.subTest(release=release):
+                self.assertEqual(bump.pkgver_of(release), pkgver)
+
+
+def expanded_sources(text, count):
+    """The first source=() entries as makepkg sees them, expanded by bash."""
+    with tempfile.NamedTemporaryFile("w", suffix=".PKGBUILD") as pkgbuild:
+        pkgbuild.write(text)
+        pkgbuild.flush()
+        script = 'source "$1" && printf "%s\\n" "${source[@]:0:$2}"'
+        run = subprocess.run(["bash", "-c", script, "bash", pkgbuild.name, str(count)],
+                             capture_output=True, text=True, check=True)
+    return run.stdout.split()
+
+
+def changed_lines(old, new):
+    return [line for line in difflib.ndiff(old.splitlines(), new.splitlines()) if line[:1] in "+-"]
 
 
 class RealPkgbuild(unittest.TestCase):
-    """The edits, on the PKGBUILD the watcher will actually change."""
-
-    def test_the_stable_patch_is_the_second_source(self):
-        self.assertEqual(bump.patch_index(REAL_PKGBUILD), 1)
+    """The edits, on the PKGBUILDs the watcher will actually change."""
 
     def test_every_source_has_a_checksum(self):
-        self.assertEqual(len(bump.source_entries(REAL_PKGBUILD)), len(bump.checksums(REAL_PKGBUILD)))
+        for kernel, text in REAL.items():
+            with self.subTest(kernel=kernel):
+                self.assertEqual(len(bump.source_entries(text)), len(bump.checksums(text)))
 
-    def test_bump_changes_only_version_release_and_patch_checksum(self):
+    def move(self, text, pkgver):
+        series = bump.pkgbuild_value(text, "_basekernel")
+        sources = bump.release_sources(series, pkgver)
+        sums = [c * 64 for c in "abc"[: len(sources)]]
+        return bump.bump(text, pkgver, [entry for entry, _url in sources], sums), sums
+
+    def at(self, kernel, pkgver, rc):
+        """The real PKGBUILD of kernel as it stands at another release."""
+        text, _sums = self.move(REAL[kernel], pkgver)
+        self.assertEqual(bump.pkgbuild_value(text, "_rc") if rc else "", rc)
+        return text
+
+    def assert_moved(self, old, pkgver, urls):
+        new, sums = self.move(old, pkgver)
+        self.assertEqual(bump.pkgbuild_value(new, "pkgver"), pkgver)
+        self.assertEqual(bump.pkgbuild_value(new, "pkgrel"), "1")
+        self.assertEqual(expanded_sources(new, len(urls) + 1), [*urls, "config"])
+        own = bump.source_entries(old).index("config")
+        self.assertEqual(bump.source_entries(new)[len(urls):], bump.source_entries(old)[own:])
+        self.assertEqual(bump.checksums(new), sums + bump.checksums(old)[own:])
+        return new
+
+    def test_a_stable_release_changes_only_version_release_and_patch_checksum(self):
         # Whatever pkgrel is: the watcher's own bump leaves it at 1, and the
         # next bump must not be judged by how many lines changed.
-        import re
-        for pkgrel in (bump.pkgbuild_value(REAL_PKGBUILD, "pkgrel"), "1", "4"):
+        old73 = REAL["linux-big73"]
+        for pkgrel in (bump.pkgbuild_value(old73, "pkgrel"), "1", "4"):
             with self.subTest(pkgrel=pkgrel):
-                old = re.sub(r"^pkgrel=.*$", f"pkgrel={pkgrel}", REAL_PKGBUILD, count=1, flags=re.M)
-                new = bump.bump(old, "7.2.99", "a" * 64)
-                self.assertEqual(bump.pkgbuild_value(new, "pkgver"), "7.2.99")
-                self.assertEqual(bump.pkgbuild_value(new, "pkgrel"), "1")
-                old_sums, new_sums = bump.checksums(old), bump.checksums(new)
-                self.assertEqual(new_sums[1], "a" * 64)
-                self.assertEqual(new_sums[:1] + new_sums[2:], old_sums[:1] + old_sums[2:])
-                self.assertEqual(bump.source_entries(new), bump.source_entries(old))
-                # Nothing but those three lines differs.
-                allowed = {"pkgver=7.2.99", "pkgrel=1", "            '" + "a" * 64 + "'"}
-                changed = [n for o, n in zip(old.splitlines(), new.splitlines()) if o != n]
-                self.assertLessEqual(set(changed), allowed, changed)
+                old = re.sub(r"^pkgrel=.*$", f"pkgrel={pkgrel}", old73, count=1, flags=re.M)
+                new = self.assert_moved(old, "7.3.99", [f"{CDN}/linux-7.3.tar.xz", f"{CDN}/patch-7.3.99.xz"])
+                kept = [line for line in changed_lines(old, new) if line.startswith("+ ")]
+                self.assertLessEqual(len(kept), 4, kept)  # pkgver, pkgrel, two checksums at most
                 self.assertEqual(len(old.splitlines()), len(new.splitlines()))
 
+    def test_the_next_release_candidate(self):
+        old = self.at("linux-big74", "7.4.0rc6", "rc6")
+        new = self.assert_moved(old, "7.4.0rc7", ["https://git.kernel.org/torvalds/t/linux-7.4-rc7.tar.gz"])
+        self.assertEqual(bump.pkgbuild_value(new, "_rc"), "rc7")
+        added = {line[2:].strip() for line in changed_lines(old, new) if line.startswith("+ ")}
+        self.assertLessEqual(added, {"_rc=rc7", "pkgver=7.4.0rc7", "pkgrel=1", "'" + "a" * 64 + "'"})
+        self.assertEqual(len(old.splitlines()), len(new.splitlines()))
+
+    def test_the_release_after_its_candidates(self):
+        old = self.at("linux-big74", "7.4.0rc9", "rc9")
+        new = self.assert_moved(old, "7.4.0", [f"{CDN}/linux-7.4.tar.xz"])
+        self.assertIn("\n_rc=\n", new)
+
+    def test_the_first_stable_release_brings_the_patch(self):
+        old = self.at("linux-big74", "7.4.0", "")
+        self.assert_moved(old, "7.4.1", [f"{CDN}/linux-7.4.tar.xz", f"{CDN}/patch-7.4.1.xz"])
+
+    def test_a_series_without_rc_refuses_a_candidate(self):
+        with self.assertRaises(SystemExit):
+            self.move(REAL["linux-big73"], "7.3.0rc1")
+
     def test_drop_removes_the_patch_and_its_own_checksum(self):
-        entries, sums = bump.source_entries(REAL_PKGBUILD), bump.checksums(REAL_PKGBUILD)
+        text = REAL["linux-big73"]
+        entries, sums = bump.source_entries(text), bump.checksums(text)
         name = "0000-iwlwifi-fix.patch"
         index = entries.index(name)
-        new = bump.drop_patch(REAL_PKGBUILD, name)
+        new = bump.drop_patch(text, name)
         self.assertEqual(bump.source_entries(new), entries[:index] + entries[index + 1 :])
         self.assertEqual(bump.checksums(new), sums[:index] + sums[index + 1 :])
         self.assertIn("# BigLinux: Intel display and Xe fixes", new)
@@ -171,6 +229,7 @@ class Main(unittest.TestCase):
                 archive.addfile(info, io.BytesIO(data))
         with lzma.open(os.path.join(self.cache, "patch-7.2.9.xz"), "wb") as out:
             out.write(diff("b.c", B, B_FIXED).encode())
+        self.tarball_sha = hashlib.sha256(open(os.path.join(self.cache, "linux-7.2.tar.xz"), "rb").read()).hexdigest()
         self.patch_sha = hashlib.sha256(open(os.path.join(self.cache, "patch-7.2.9.xz"), "rb").read()).hexdigest()
         self.releases = os.path.join(base, "releases.json")
         self.result = os.path.join(base, "result.json")
@@ -215,8 +274,43 @@ class Main(unittest.TestCase):
         self.assertEqual(bump.pkgbuild_value(text, "pkgver"), "7.2.9")
         self.assertEqual(bump.pkgbuild_value(text, "pkgrel"), "1")
         self.assertEqual(bump.source_entries(text)[3:], ["0001-ours.patch", "0002-on-top.patch"])
-        self.assertEqual(bump.checksums(text), [self.sums[0], self.patch_sha, self.sums[2], self.sums[3], self.sums[4]])
+        self.assertEqual(bump.checksums(text), [self.tarball_sha, self.patch_sha, *self.sums[2:5]])
         self.assertFalse(os.path.exists(os.path.join(self.kernel, "0003-merged.patch")))
+
+    def test_release_candidates_then_the_release(self):
+        # The candidate's tarball already holds 0002; the release drops _rc
+        # and builds from its own tarball, with no stable patch yet.
+        with tarfile.open(os.path.join(self.cache, "linux-7.2-rc5.tar.gz"), "w:gz") as archive:
+            for name, lines in (("a.c", A), ("b.c", B_FIXED)):
+                data = "".join(lines).encode()
+                info = tarfile.TarInfo(f"linux-7.2-rc5/{name}")
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        self.series([("0001-ours.patch", diff("a.c", A, A_OURS)), ("0002-merged.patch", diff("b.c", B, B_FIXED))])
+        text = self.pkgbuild().replace("pkgver=7.2.6\n", "_rc=rc4\npkgver=7.2.0rc4\n")
+        text = text.replace("        https://cdn.kernel.org/pub/linux/kernel/v7.x/patch-${pkgver}.xz\n", "")
+        text = text.replace("'" + "2" * 64 + "'\n            ", "")
+        open(os.path.join(self.kernel, "PKGBUILD"), "w").write(text)
+
+        result = self.run_watcher(releases(("mainline", "7.2-rc5", False), ("stable", "7.1.13", False)))
+        self.assertEqual((result["status"], result["to"], result["dropped"]), ("bumped", "7.2.0rc5", ["0002-merged.patch"]))
+        text = self.pkgbuild()
+        self.assertEqual(bump.pkgbuild_value(text, "_rc"), "rc5")
+        rc_sha = hashlib.sha256(open(os.path.join(self.cache, "linux-7.2-rc5.tar.gz"), "rb").read()).hexdigest()
+        self.assertEqual(bump.source_entries(text)[:2],
+                         ["https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz", "config"])
+        self.assertEqual(bump.checksums(text), [rc_sha, self.sums[2], self.sums[3]])
+
+        result = self.run_watcher(releases(("mainline", "7.2", False)))
+        self.assertEqual((result["status"], result["from"], result["to"]), ("bumped", "7.2.0rc5", "7.2.0"))
+        text = self.pkgbuild()
+        self.assertIn("\n_rc=\npkgver=7.2.0\n", text)
+        self.assertEqual(bump.checksums(text), [self.tarball_sha, self.sums[2], self.sums[3]])
+
+    def test_a_release_candidate_is_not_newer_than_its_release(self):
+        self.series([("0001-ours.patch", diff("a.c", A, A_OURS))])
+        result = self.run_watcher(releases(("mainline", "7.2-rc7", False), ("stable", "7.2.6", False)))
+        self.assertEqual(result["status"], "current")
 
     def test_the_stacked_patch_fits_only_on_top_of_its_base(self):
         # What makes the test above meaningful: alone, 0002 fits neither way.

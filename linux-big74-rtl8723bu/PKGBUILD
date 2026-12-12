@@ -1,0 +1,116 @@
+# Maintainer: Tales A. Mendonça <talesam@gmail.com>
+#
+# Realtek RTL8723BU USB Wi-Fi kernel module for linux-big.
+#
+# Nothing here is edited by hand when a driver or the kernel is updated:
+#   - the module source is rtl8723bu at a pinned commit, pinned below;
+#   - the kernel is the linux-big described by ../<_kernel_pkg>/PKGBUILD, which
+#     sets the exact dependency and the pkgrel.
+# The dependency on the exact kernel is deliberate: when a new linux-big is
+# published before its modules, pacman holds the kernel update back instead
+# of booting a kernel without Wi-Fi.
+#
+# Do not reference the pkgname or url variables anywhere in this file: a
+# testing build in the CI expands them textually.
+
+# The kernel this directory builds for. linux-bigNN-<module> is the same
+# PKGBUILD in every series but for this line.
+_kernel_pkg=linux-big74
+_kernel_pkgbuild=../$_kernel_pkg/PKGBUILD
+_kpkgver=$(sed -n 's/^pkgver=//p' "$_kernel_pkgbuild")
+_kpkgrel=$(sed -n 's/^pkgrel=//p' "$_kernel_pkgbuild")
+_kernel="${_kpkgver}-${_kpkgrel}"
+# The kernel names a release candidate 7.4.0-rc6, pacman 7.4.0rc6.
+_kernver="${_kpkgver/rc/-rc}-${_kpkgrel}-big"
+
+# pkgrel encodes the kernel, so every new linux-big is an upgrade of this
+# package too: 7.2.7-2 -> 7020702, 7.3.0-1 -> 7030001. A release candidate
+# sorts below its release, as makepkg allows only integer[.integer]:
+# 7.4.0rc6-1 -> 7040000.601, under 7.4.0-1 -> 7040001.
+_kernel_rel() {
+  local major minor patch
+  IFS=. read -r major minor patch <<< "${_kpkgver%rc*}"
+  if [[ $_kpkgver == *rc* ]]; then
+    printf '%d%02d%02d00.%d%02d' "$major" "$minor" "${patch:-0}" "${_kpkgver##*rc}" "$_kpkgrel"
+  else
+    printf '%d%02d%02d%02d' "$major" "$minor" "${patch:-0}" "$_kpkgrel"
+  fi
+}
+
+# A change here that must reach users on the same kernel and driver (a fixed
+# dependency, say) needs a new version: pacman does not reinstall an equal
+# one, and the repository's CDN keeps serving the old file under the old
+# name. Set _rebuild_for to the kernel it is for (_kernel, above) and
+# _rebuild to 1, 2...: pkgrel becomes 7020702.1. A new kernel ignores both,
+# so they never need resetting. A release candidate takes a new kernel
+# pkgrel instead: its pkgrel already has the one dot makepkg allows.
+_rebuild_for=
+_rebuild=
+_pkgrel() {
+  if [[ -n $_rebuild && $_rebuild_for == "$_kernel" ]]; then
+    echo "$(_kernel_rel).$_rebuild"
+  else
+    _kernel_rel
+  fi
+}
+
+
+_check_kernel() {
+  local headers
+  headers="$(</usr/src/$_kernel_pkg/version)"
+  if [[ $headers != "$_kernver" ]]; then
+    error "$_kernel_pkg-headers is $headers, but $_kernel_pkgbuild describes $_kernver"
+    return 1
+  fi
+}
+
+pkgname=$_kernel_pkg-rtl8723bu
+# The date of the pinned commit, as Manjaro names it.
+pkgver=20260507
+pkgrel=$(_pkgrel)
+pkgdesc="Driver for RTL8723BU, for $_kernel_pkg"
+arch=('x86_64')
+url="https://github.com/dini/rtl8723bu"
+license=('GPL')
+groups=("$_kernel_pkg-extramodules")
+depends=("$_kernel_pkg=$_kernel")
+makedepends=('git' "$_kernel_pkg-headers=$_kernel")
+provides=('rtl8723bu')
+options=('!strip' '!debug')
+_commit=447ea628fce35aebc5cb857a788be042479284ff  # master
+source=("git+https://github.com/dini/rtl8723bu.git#commit=${_commit}"
+        'blacklist-rtl8xxxu.conf'
+        'cf783b1.patch'
+        0001-build-on-linux-7.4.patch)
+sha256sums=('73149a69f2f5c3136b530f325834efc2d6c2bd3d73ad3c8a199d8e8a1753bdcc'
+            '7c726ad04083c8e620bc11c837e5f51d3e9e2a5c3e19c333b2968eb39f1ef07e'
+            'b39cb5764297eff090f300eb2fb6471bfc2fe274bd99eba3b3bfb7bd35cad45b'
+            '9181d1fe9f69036068926b569b04d8b0b41ec60b242ab0e2fbdaf958cff8221a')
+
+prepare() {
+  cd rtl8723bu
+  patch -p1 -i ../cf783b1.patch
+  sed -i 's/strncpy/strscpy/g' os_dep/os_intfs.c
+  sed -i 's/strncpy/strscpy/g' os_dep/ioctl_linux.c
+  sed -i 's/strncpy/strscpy/g' os_dep/ioctl_cfg80211.c
+  sed -i 's/strncpy/strscpy/g' os_dep/linux/ioctl_cfg80211.c
+  sed -i 's/strncpy/strscpy/g' hal/hal_com.c
+  sed -i 's/strncpy/strscpy/g' hal/hal_com_phycfg.c
+  sed -i 's/ccflags-y += -DCONFIG_CONCURRENT_MODE/#ccflags-y += -DCONFIG_CONCURRENT_MODE/g' Makefile
+  # 7.4 removed ndo_do_ioctl.
+  patch -p1 -i ../0001-build-on-linux-7.4.patch
+}
+
+build() {
+  _check_kernel
+  cd rtl8723bu
+  export USER_EXTRA_CFLAGS=" -Wno-incompatible-pointer-types"
+  make clean
+  make -C "/usr/lib/modules/$_kernver/build" M="$srcdir/rtl8723bu" modules
+}
+
+package() {
+  install -Dm644 blacklist-rtl8xxxu.conf "$pkgdir/usr/lib/modprobe.d/$_kernel_pkg-blacklist-rtl8xxxu.conf"
+  install -Dm644 rtl8723bu/*.ko -t "$pkgdir/usr/lib/modules/$_kernver/extramodules/"
+  find "$pkgdir" -name '*.ko' -exec zstd --rm -19 {} +
+}
