@@ -15,6 +15,7 @@ Each new failure, of the gate or of the run, is sent once to Telegram when
 """
 
 import hashlib
+import html
 import io
 import json
 import os
@@ -358,7 +359,9 @@ def run_gate(plan: Plan) -> str | None:
             line for line in lines if line.startswith("module ") and " failed" in line
         ]
         if missing or failures:
-            return f"{stage}: missing {missing}; {failures}"
+            return "\n".join(
+                [stage, *(f"missing: {line}" for line in missing), *failures]
+            )
         print(f"{stage}: passed", flush=True)
         if stage == "1-setup":
             subprocess.run(
@@ -408,13 +411,15 @@ def promote(packages: dict[str, str], token: str) -> dict:
         request = urllib.request.Request(url, headers=headers)
 
 
-def notify(text: str) -> None:
-    """Send TEXT to the Telegram chat, unless it is the last notice sent.
+def notify(title: str, detail: str, logs: Path | None = None) -> None:
+    """Send a failure to the Telegram chat, unless it is the last notice sent.
 
+    DETAIL goes in a preformatted block, which Telegram copies with one tap.
     The service exits with an error every run while a failure stands, so the
     same failure is sent once. A notice that cannot be sent is reported and
     leaves the run's result as it was.
     """
+    text = f"{title}\n{detail}"
     last = STATE / "last-notice"
     if last.exists() and last.read_text(encoding="utf-8") == text:
         return
@@ -429,7 +434,8 @@ def notify(text: str) -> None:
         data=json.dumps(
             {
                 "chat_id": chat,
-                "text": f"lts-gate on {socket.gethostname()}: {text}"[:TELEGRAM_LIMIT],
+                "text": notice_html(title, detail, logs),
+                "parse_mode": "HTML",
             }
         ).encode(),
         headers={"Content-Type": "application/json"},
@@ -448,6 +454,32 @@ def notify(text: str) -> None:
         )
         return
     last.write_text(text, encoding="utf-8")
+
+
+def notice_html(title: str, detail: str, logs: Path | None) -> str:
+    """The notice as Telegram HTML, DETAIL cut to fit one message.
+
+    Telegram counts the limit in UTF-16 units of the text without its tags.
+    """
+    header = f"\N{LARGE RED CIRCLE} {title}\nlts-gate on {socket.gethostname()}\n\n"
+    footer = f"\nLogs: {logs}" if logs else ""
+    room = TELEGRAM_LIMIT - utf16_units(header + footer)
+    if utf16_units(detail) > room:
+        cut = detail.encode("utf-16-le")[: 2 * (room - 1)]
+        detail = cut.decode("utf-16-le", errors="ignore") + "\N{HORIZONTAL ELLIPSIS}"
+    lines = [
+        f"\N{LARGE RED CIRCLE} <b>{html.escape(title)}</b>",
+        f"<i>lts-gate on {html.escape(socket.gethostname())}</i>",
+        "",
+        f"<pre>{html.escape(detail)}</pre>",
+    ]
+    if logs:
+        lines.append(f"Logs: <code>{html.escape(str(logs))}</code>")
+    return "\n".join(lines)
+
+
+def utf16_units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
 
 
 def save_state(state: dict) -> None:
@@ -482,9 +514,11 @@ def main() -> int:
         state = {"candidate": plan.promote, "failure": reason}
         save_state(state)
     if state["failure"]:
-        message = f"{kernel.name} {kernel.version} failed: {state['failure']}; logs in {STATE / 'logs'}"
-        print(message, file=sys.stderr)
-        notify(message)
+        title = f"{kernel.name} {kernel.version} failed"
+        print(
+            f"{title}:\n{state['failure']}\nlogs in {STATE / 'logs'}", file=sys.stderr
+        )
+        notify(title, state["failure"], STATE / "logs")
         return 1
     reply = promote(plan.promote, TOKEN.read_text().strip())
     print(
@@ -498,8 +532,8 @@ if __name__ == "__main__":
         sys.exit(main())
     except GateError as error:
         print(error, file=sys.stderr)
-        notify(str(error))
+        notify("lts-gate error", str(error))
         sys.exit(1)
     except Exception as error:
-        notify(f"stopped by {type(error).__name__}: {error}")
+        notify(f"lts-gate stopped by {type(error).__name__}", str(error))
         raise

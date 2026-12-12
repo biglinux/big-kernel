@@ -3,9 +3,11 @@
 Run from the repository root: python3 -m unittest discover -s lts-gate
 """
 
+import html
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import tempfile
@@ -223,7 +225,7 @@ class Notify(unittest.TestCase):
         (self.config / "telegram-token").write_text("123:secret\n")
         (self.config / "telegram-chat").write_text("-100200\n")
 
-    def send(self, text, answer=(200, {"ok": True})):
+    def send(self, title, detail="", answer=(200, {"ok": True}), logs=None):
         def reply(request):
             self.sent.append(request)
             if isinstance(answer, Exception):
@@ -235,7 +237,7 @@ class Notify(unittest.TestCase):
             mock.patch.object(gate, "request_json", reply),
             mock.patch.object(gate.sys, "stderr", stderr),
         ):
-            gate.notify(text)
+            gate.notify(title, detail, logs)
         return stderr.getvalue()
 
     def test_unconfigured_sends_nothing(self):
@@ -252,12 +254,24 @@ class Notify(unittest.TestCase):
         self.assertEqual(request.full_url, f"{gate.TELEGRAM}/bot123:secret/sendMessage")
         body = json.loads(request.data)
         self.assertEqual(body["chat_id"], "-100200")
-        self.assertIn("linux-big73 7.3.9-1 failed", body["text"])
+        self.assertIn("<b>linux-big73 7.3.9-1 failed</b>", body["text"])
+        self.assertEqual(body["parse_mode"], "HTML")
+
+    def test_failure_copyable_and_escaped(self):
+        self.configure()
+        self.send(
+            "linux-big73 7.3.9-1 failed",
+            "3-check\nFAIL evdi: <unknown> & more",
+            logs=Path("/state/logs"),
+        )
+        text = json.loads(self.sent[0].data)["text"]
+        self.assertIn("<pre>3-check\nFAIL evdi: &lt;unknown&gt; &amp; more</pre>", text)
+        self.assertIn("<code>/state/logs</code>", text)
 
     def test_unsent_notice_retried_and_token_hidden(self):
         self.configure()
-        refused = self.send("failed", (401, {"description": "Unauthorized"}))
-        down = self.send("failed", urllib.error.URLError("no route"))
+        refused = self.send("failed", answer=(401, {"description": "Unauthorized"}))
+        down = self.send("failed", answer=urllib.error.URLError("no route"))
         self.send("failed")
         self.assertEqual(len(self.sent), 3)
         for output in (refused, down):
@@ -266,10 +280,19 @@ class Notify(unittest.TestCase):
 
     def test_long_failure_fits_one_message(self):
         self.configure()
-        self.send("x" * 10000)
-        self.assertEqual(
-            len(json.loads(self.sent[0].data)["text"]), gate.TELEGRAM_LIMIT
-        )
+        self.send("linux-big73 failed", "<" * 10000)
+        text = json.loads(self.sent[0].data)["text"]
+        shown = html.unescape(re.sub(r"<[^>]+>", "", text))
+        self.assertEqual(len(shown.encode("utf-16-le")) // 2, gate.TELEGRAM_LIMIT)
+        self.assertTrue(text.endswith("\N{HORIZONTAL ELLIPSIS}</pre>"))
+
+    def test_wide_characters_fit_one_message(self):
+        self.configure()
+        self.send("linux-big73 failed", "\N{LARGE RED CIRCLE}" * 5000)
+        text = json.loads(self.sent[0].data)["text"]
+        shown = html.unescape(re.sub(r"<[^>]+>", "", text))
+        self.assertLessEqual(len(shown.encode("utf-16-le")) // 2, gate.TELEGRAM_LIMIT)
+        self.assertTrue(text.endswith("\N{HORIZONTAL ELLIPSIS}</pre>"))
 
 
 if __name__ == "__main__":
