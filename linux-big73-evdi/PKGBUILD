@@ -84,10 +84,28 @@ groups=("$_kernel_pkg-extramodules")
 depends=("$_kernel_pkg=$_kernel")
 makedepends=("$_kernel_pkg-headers=$_kernel")
 options=('!strip' '!debug')
-source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz")
-sha256sums=('b120df303d14be09062157aab17a8598746c0caf2e076ff3388b4091186cf2d9')
+# 7.4 moved <drm/drm_fb_helper.h>: DisplayLink's fixes on main, until a
+# release has them.
+source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz"
+        0001-build-on-linux-7.4.patch
+        0002-fix-build-on-kernel-7.4.patch)
+sha256sums=('b120df303d14be09062157aab17a8598746c0caf2e076ff3388b4091186cf2d9'
+            '536fe91cde0e0797eb3afa7e6beeee8869f518df22e02ff02e495a30fd45b29f'
+            'fd6b5900706173db8ac9e828cac5765a1841739a44d3417e8d3c0a71de3f2753')
 # No 'evdi' in provides: the DisplayLink driver depends on it for libevdi,
 # which is not here.
+
+prepare() {
+  cd "$_srcname"
+  # The test 0002 adds: a release that has it has both fixes.
+  if grep -q EVDI_HAVE_DRM_FB_HELPER_H module/conftest.sh; then
+    return
+  fi
+  local patch
+  for patch in "$srcdir"/*.patch; do
+    patch -Np1 <"$patch"
+  done
+}
 
 build() {
   _check_kernel

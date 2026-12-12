@@ -80,10 +80,12 @@ options=('!strip' '!debug')
 _commit=447ea628fce35aebc5cb857a788be042479284ff  # master
 source=("git+https://github.com/dini/rtl8723bu.git#commit=${_commit}"
         'blacklist-rtl8xxxu.conf'
-        'cf783b1.patch')
+        'cf783b1.patch'
+        0001-build-on-linux-7.4.patch)
 sha256sums=('73149a69f2f5c3136b530f325834efc2d6c2bd3d73ad3c8a199d8e8a1753bdcc'
             '7c726ad04083c8e620bc11c837e5f51d3e9e2a5c3e19c333b2968eb39f1ef07e'
-            'b39cb5764297eff090f300eb2fb6471bfc2fe274bd99eba3b3bfb7bd35cad45b')
+            'b39cb5764297eff090f300eb2fb6471bfc2fe274bd99eba3b3bfb7bd35cad45b'
+            '9181d1fe9f69036068926b569b04d8b0b41ec60b242ab0e2fbdaf958cff8221a')
 
 prepare() {
   cd rtl8723bu
@@ -95,6 +97,8 @@ prepare() {
   sed -i 's/strncpy/strscpy/g' hal/hal_com.c
   sed -i 's/strncpy/strscpy/g' hal/hal_com_phycfg.c
   sed -i 's/ccflags-y += -DCONFIG_CONCURRENT_MODE/#ccflags-y += -DCONFIG_CONCURRENT_MODE/g' Makefile
+  # 7.4 removed ndo_do_ioctl.
+  patch -p1 -i ../0001-build-on-linux-7.4.patch
 }
 
 build() {

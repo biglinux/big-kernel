@@ -84,9 +84,19 @@ groups=("$_kernel_pkg-extramodules")
 depends=("$_kernel_pkg=$_kernel")
 makedepends=("$_kernel_pkg-headers=$_kernel")
 options=('!strip' '!debug')
-source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz")
-sha256sums=('5468d53da8dde5f16798e66fc69b10ffb0991b8cfc18161ec593c84d6e382506')
+source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz"
+        0001-build-on-linux-7.4.patch)
+sha256sums=('5468d53da8dde5f16798e66fc69b10ffb0991b8cfc18161ec593c84d6e382506'
+            'cda627da8b85c4b194a646c849444031215ff032b62a2e267315a1310027b65d')
 provides=('xone')
+
+prepare() {
+  cd "$_srcname"
+  # 7.4 removed snd_card_free_on_error(); not needed once upstream drops it.
+  if grep -q snd_card_free_on_error driver/headset.c; then
+    patch -Np1 -i "$srcdir/0001-build-on-linux-7.4.patch"
+  fi
+}
 
 build() {
   _check_kernel
