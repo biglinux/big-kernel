@@ -2,12 +2,14 @@
 """Test the long-term kernel series in testing and promote it to stable.
 
 Each run reads both BigLinux repositories. When testing holds new packages of
-the series linux-big-lts depends on (or of linux-big-lts itself), and every
+the series linux-big-lts depends on (or new metapackages), and every
 module package of the series was rebuilt for the kernel, it boots a VM three
 times (guest/): BigLinux stable with Secure Boot off, to set up the signed
 chain; on, to install the kernel under test; on again, to load each module
 package. When all of it passes it asks Repo Management to move exactly the
-packages testing holds to stable.
+packages testing holds to stable, in one request with each metapackage
+(linux-big, linux-big-*) whose dependencies stable then holds. New
+metapackages alone move without the VM.
 
 A failure is recorded and not retested until testing holds other versions.
 Each new failure, of the gate or of the run, is sent once to Telegram when
@@ -32,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".github" / "scripts"))
-from watch_manjaro import kernel_rel  # noqa: E402
+from watch_manjaro import kernel_rel, version_key  # noqa: E402
 
 REPO = "https://packages.biglinux.com.br"
 PROMOTE = "https://repo-adm.biglinux.com.br/api/v1/promote"
@@ -82,10 +84,16 @@ class Plan:
     series: str
     # Every package of the series, testing's where it has one.
     test: dict[str, Package]
-    # What testing holds of the series and of linux-big-lts: name -> version.
+    # What moves to stable in one request: name -> version.
     promote: dict[str, str]
+    # What of it the VM must pass first: the series and linux-big-lts.
+    tested: dict[str, str]
+    # What of it moves without the series, while the series waits or failed.
+    untested: dict[str, str]
     # Module packages not yet rebuilt for the kernel under test.
     behind: list[str]
+    # Metapackages left in testing, each with why it waits.
+    waiting: list[str]
 
     @property
     def kernel(self) -> Package:
@@ -134,15 +142,33 @@ def make_plan(testing: dict[str, Package], stable: dict[str, Package]) -> Plan |
     def of_series(name: str) -> bool:
         return name == kernel or name.startswith(f"{kernel}-")
 
-    promote = {
-        name: package.version
+    # Repo Management refuses a version stable already holds.
+    new = {
+        name: package
         for name, package in testing.items()
-        if of_series(name) or name == LTS_META or name.startswith(f"{LTS_META}-")
+        if name not in stable
+        or version_key(package.version) > version_key(stable[name].version)
     }
-    if not promote:
+    promote = {name: p.version for name, p in new.items() if of_series(name)}
+    promote, waiting = add_metapackages(new, stable, promote)
+    if not promote and not waiting:
         return None
+    tested = {
+        name: version
+        for name, version in promote.items()
+        if of_series(name) or name == LTS_META
+    }
+    untested, _ = add_metapackages(
+        {
+            name: p
+            for name, p in new.items()
+            if name not in tested and not of_series(name)
+        },
+        stable,
+        {},
+    )
     test = {name: package for name, package in stable.items() if of_series(name)}
-    test |= {name: package for name, package in testing.items() if of_series(name)}
+    test |= {name: package for name, package in new.items() if of_series(name)}
     if kernel not in test:
         raise GateError(f"{kernel} is in neither repository")
     version = test[kernel].version
@@ -157,7 +183,71 @@ def make_plan(testing: dict[str, Package], stable: dict[str, Package]) -> Plan |
             built_for_kernel = package.version.rsplit("-", 1)[1].split(".")[0] == rel
         if not built_for_kernel:
             behind.append(f"{name} {package.version}")
-    return Plan(series, test, promote, behind)
+    return Plan(series, test, promote, tested, untested, behind, waiting)
+
+
+def add_metapackages(
+    new: dict[str, Package], stable: dict[str, Package], promote: dict[str, str]
+) -> tuple[dict[str, str], list[str]]:
+    """PROMOTE plus the new metapackages stable can take with it, and why the
+    others wait.
+
+    Stable must never hold a package that depends on one it lacks. Every new
+    metapackage starts in the request; one whose linux-big dependency the
+    result lacks waits, and so does one whose new version would leave a
+    package stable keeps without the version it pins. What is left is checked
+    again, until nothing more waits.
+    """
+    promote = dict(promote)
+    metapackages = {
+        name for name in new if name == "linux-big" or name.startswith("linux-big-")
+    }
+    promote |= {name: new[name].version for name in metapackages}
+    before = {name: package.version for name, package in stable.items()}
+    waiting: dict[str, list[str]] = {}
+    while True:
+        result = stable | {name: new[name] for name in promote}
+        after = {name: package.version for name, package in result.items()}
+        held: dict[str, list[str]] = {}
+        for name, package in result.items():
+            for dep in package.depends:
+                if not dep.startswith("linux-big") or satisfied(dep, after):
+                    continue
+                target = DEPENDENCY.fullmatch(dep)[1]
+                if name in metapackages and name in promote:
+                    held.setdefault(name, []).append(f"needs {dep}")
+                elif target in metapackages and satisfied(dep, before):
+                    held.setdefault(target, []).append(
+                        f"would leave {name} without {dep}"
+                    )
+        if not held:
+            break
+        for name, reasons in held.items():
+            promote.pop(name, None)
+            waiting.setdefault(name, []).extend(reasons)
+    return promote, [f"{name} {', '.join(waiting[name])}" for name in sorted(waiting)]
+
+
+DEPENDENCY = re.compile(r"([^<>=]+)(?:(<=|>=|<|>|=)(.+))?")
+
+
+def satisfied(dependency: str, available: dict[str, str]) -> bool:
+    """Whether AVAILABLE meets DEPENDENCY: a name, or name=version.
+
+    As in pacman, a pinned version without a pkgrel matches any pkgrel. The
+    packages here pin with = or not at all; any other operator is never met,
+    so the metapackage waits instead of moving unchecked.
+    """
+    match = DEPENDENCY.fullmatch(dependency)
+    if match is None or match[1] not in available:
+        return False
+    operator, pinned = match[2], match[3]
+    if operator is None:
+        return True
+    have = available[match[1]]
+    if "-" not in pinned:
+        have = have.rsplit("-", 1)[0]
+    return operator == "=" and version_key(have) == version_key(pinned)
 
 
 def fetch(url: str) -> bytes:
@@ -489,29 +579,43 @@ def save_state(state: dict) -> None:
     temporary.replace(path)
 
 
+def move(packages: dict[str, str]) -> None:
+    if not packages:
+        return
+    reply = promote(packages, TOKEN.read_text().strip())
+    moved = ", ".join(f"{name} {version}" for name, version in sorted(packages.items()))
+    print(f"stable: {reply['status']}: {moved}")
+
+
 def main() -> int:
     STATE.mkdir(parents=True, exist_ok=True)
     plan = make_plan(read_repo("testing"), read_repo("stable"))
     if plan is None:
-        print("testing holds nothing of the long-term series")
+        print("nothing new in testing")
+        return 0
+    for line in plan.waiting:
+        print(f"waiting: {line}")
+    if not plan.tested:
+        move(plan.promote)
         return 0
     kernel = plan.kernel
     if plan.behind:
         print(
             f"waiting for module packages built for {kernel.name} {kernel.version}: {', '.join(plan.behind)}"
         )
+        move(plan.untested)
         return 0
     try:
         state = json.loads((STATE / "state.json").read_text())
     except FileNotFoundError:
         state = {}
-    if state.get("candidate") != plan.promote:
+    if state.get("candidate") != plan.tested:
         print(
             f"testing {kernel.name} {kernel.version} ({len(plan.test)} packages)",
             flush=True,
         )
         reason = run_gate(plan)
-        state = {"candidate": plan.promote, "failure": reason}
+        state = {"candidate": plan.tested, "failure": reason}
         save_state(state)
     if state["failure"]:
         title = f"{kernel.name} {kernel.version} failed"
@@ -519,11 +623,9 @@ def main() -> int:
             f"{title}:\n{state['failure']}\nlogs in {STATE / 'logs'}", file=sys.stderr
         )
         notify(title, state["failure"], STATE / "logs")
+        move(plan.untested)
         return 1
-    reply = promote(plan.promote, TOKEN.read_text().strip())
-    print(
-        f"stable: {reply['status']}: {', '.join(f'{n} {v}' for n, v in sorted(plan.promote.items()))}"
-    )
+    move(plan.promote)
     return 0
 
 

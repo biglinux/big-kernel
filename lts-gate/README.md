@@ -6,8 +6,10 @@ Boot and loaded every module package. `lts_gate.py` does that on a machine
 with KVM, run by a systemd timer every half hour:
 
 1. It reads the BigLinux testing and stable databases. The series is the one
-   `linux-big-lts` depends on (`linux-big73`). Nothing of the series or of
-   `linux-big-lts*` in testing: nothing to do.
+   `linux-big-lts` depends on (`linux-big73`). A package testing holds at the
+   version stable already has is ignored. Nothing new of the series or of the
+   metapackages (`linux-big`, `linux-big-*`) in testing: nothing to do. When
+   only metapackages are new, they move without the VM (step 5).
 2. It waits until every module package of the series carries the kernel's
    release in its pkgrel (`7030901` for 7.3.9-1) and the headers match the
    kernel. The CI builds the modules after the kernel, over a few hours.
@@ -34,14 +36,21 @@ with KVM, run by a systemd timer every half hour:
    its blob has no IBT landing pads, and on a CPU that enforces them its
    init oopses even without a GPU (its users boot with `ibt=off`).
 5. When all of it passes, it asks Repo Management, through its promote API,
-   to move to stable exactly the versions testing holds of the series and of
-   `linux-big-lts*`. The move is
-   all or nothing: a newer build that reached testing after the test stays
+   to move to stable in one request exactly the versions testing holds of the
+   series, with each metapackage whose `linux-big*` dependencies stable holds
+   after the move. Stable never lacks a `linux-big*` package one of its
+   packages depends on: a `linux-big` that points to a series stable does not
+   have yet waits in testing, and each run prints what it waits for. The move
+   is all or nothing: a newer build that reached testing after the test stays
    there, and the next run tests it.
 
+Metapackages that need nothing of the series under test (a `linux-big`
+rebuild while the kernel waits for its modules or failed) move on their own,
+without a boot; `linux-big-lts` always waits for one.
+
 A failure is recorded in `~/.local/state/lts-gate/state.json` and not
-retested until testing holds other versions; the service stays failed until
-then. Each boot's serial console is in `~/.local/state/lts-gate/logs/`, and
+retested until testing holds other versions of the series; the service stays
+failed until then. Each boot's serial console is in `~/.local/state/lts-gate/logs/`, and
 the lines that matter start with `GATE:`. To test the same versions again,
 delete `state.json`.
 
@@ -78,10 +87,12 @@ loginctl enable-linger "$USER"   # runs without anyone logged in
 ```
 
 The token is created in Repo Management under Settings → Automation, for the
-BigLinux distro, with the patterns `linux-big73* linux-big-lts*`. When
-`linux-big-lts` moves to another series, the token needs that series'
-pattern too. The first build of `linux-big-lts` on a new series goes to
-stable by hand, with its kernel: the image installs the series from stable.
+BigLinux distro, with the patterns `linux-big73* linux-big linux-big-*`.
+Repo Management refuses a request with any name outside the patterns, the
+tested kernel included. When `linux-big-lts` moves to another series, the
+token needs that series' pattern too. A new series reaches stable by hand,
+since the image installs the series from stable; `linux-big-lts` then moves
+to it after the VM boots it.
 
 To update: `git -C ~/big-kernel pull`. What it did:
 `journalctl --user -u lts-gate`.

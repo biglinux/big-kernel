@@ -117,6 +117,99 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan.series, "74")
         self.assertEqual(plan.kernel.version, "7.4.1-1")
 
+    def test_copy_of_stable_moves_nothing(self):
+        testing = database("testing", {"linux-big73-zfs": STABLE["linux-big73-zfs"]})
+        self.assertIsNone(gate.make_plan(testing, database("stable", STABLE)))
+
+    def test_metapackages_move_with_their_series(self):
+        plan = plan_for(
+            {
+                "linux-big73": ("7.3.9-1", []),
+                "linux-big73-headers": ("7.3.9-1", []),
+                "linux-big73-zfs": ("2.4.4-7030901", []),
+                "linux-big73-nvidia": ("620.70.06-7030901", []),
+                "linux-big": ("1:7.3-3", ["linux-big73=7.3.9-1"]),
+                "linux-big-zfs": ("1:7.3-3", ["linux-big=1:7.3-3", "linux-big73-zfs"]),
+            }
+        )
+        self.assertIn("linux-big73", plan.tested)
+        self.assertNotIn("linux-big", plan.tested)
+        self.assertEqual(plan.promote["linux-big"], "1:7.3-3")
+        self.assertEqual(plan.promote["linux-big-zfs"], "1:7.3-3")
+        self.assertEqual(plan.waiting, [])
+
+    def test_metapackages_alone_need_no_vm(self):
+        plan = plan_for(
+            {
+                "linux-big": ("1:7.3-3", ["linux-big73"]),
+                "linux-big-nvidia": ("1:7.3-3", ["linux-big=1:7.3-3", "nvidia-utils"]),
+            }
+        )
+        self.assertEqual(plan.tested, {})
+        self.assertEqual(
+            plan.promote, {"linux-big": "1:7.3-3", "linux-big-nvidia": "1:7.3-3"}
+        )
+
+    def test_metapackage_waits_for_what_stable_lacks(self):
+        plan = plan_for(
+            {
+                "linux-big-lts-zfs": ("7.3-2", ["linux-big73-zfs"]),
+                "linux-big": ("1:7.5-1", ["linux-big75"]),
+                "linux-big-zfs": ("1:7.5-1", ["linux-big=1:7.5-1", "linux-big75-zfs"]),
+                "linux-big-lts-nvidia": ("7.3-2", ["linux-big73-nvidia=620.70.06-1"]),
+            }
+        )
+        self.assertEqual(plan.promote, {"linux-big-lts-zfs": "7.3-2"})
+        self.assertEqual(
+            plan.waiting,
+            [
+                "linux-big needs linux-big75",
+                "linux-big-lts-nvidia needs linux-big73-nvidia=620.70.06-1",
+                "linux-big-zfs needs linux-big75-zfs",
+            ],
+        )
+
+    def test_metapackage_waits_to_keep_stable_whole(self):
+        stable = STABLE | {
+            "linux-big": ("1:7.3-3", ["linux-big73"]),
+            "linux-big-zfs": ("1:7.3-3", ["linux-big=1:7.3-3", "linux-big73-zfs"]),
+        }
+        testing = {
+            "linux-big": ("1:7.4-1", ["linux-big74"]),
+            "linux-big-zfs": ("1:7.4-1", ["linux-big=1:7.4-1", "linux-big74-zfs"]),
+        }
+        plan = gate.make_plan(database("testing", testing), database("stable", stable))
+        assert plan is not None
+        self.assertEqual(plan.promote, {})
+        self.assertEqual(
+            plan.waiting,
+            [
+                "linux-big would leave linux-big-zfs without linux-big=1:7.3-3",
+                "linux-big-zfs needs linux-big74-zfs",
+            ],
+        )
+
+    def test_older_than_stable_moves_nothing(self):
+        testing = database("testing", {"linux-big73-zfs": ("2.4.3-7030801", [])})
+        self.assertIsNone(gate.make_plan(testing, database("stable", STABLE)))
+
+    def test_dependency_satisfied(self):
+        available = {"linux-big73": "7.3.9-1", "linux-big": "1:7.3-3"}
+        for dependency, expected in (
+            ("linux-big73", True),
+            ("linux-big73=7.3.9-1", True),
+            ("linux-big73=7.3.8-1", False),
+            ("linux-big73=7.3.9", True),
+            ("linux-big73=7.3.8", False),
+            ("linux-big=1:7.3-3", True),
+            ("linux-big=1:7.3", True),
+            ("linux-big=7.3", False),
+            ("linux-big73>=7.3.8-1", False),
+            ("linux-big74", False),
+        ):
+            with self.subTest(dependency):
+                self.assertIs(gate.satisfied(dependency, available), expected)
+
     def test_missing_meta_stops(self):
         stable = {
             name: value
@@ -125,6 +218,79 @@ class Plan(unittest.TestCase):
         }
         with self.assertRaises(gate.GateError):
             gate.make_plan(database("testing", {}), database("stable", stable))
+
+
+class Main(unittest.TestCase):
+    """What a run boots and what it asks stable to take."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        token = root / "token"
+        token.write_text("rmt_x\n")
+        self.boots = []
+        self.moved = []
+        self.failure = None
+        for name, value in (
+            ("STATE", root / "state"),
+            ("TOKEN", token),
+            ("run_gate", self.boot),
+            ("promote", self.promote),
+            ("notify", lambda *_: None),
+        ):
+            patcher = mock.patch.object(gate, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def boot(self, plan):
+        self.boots.append(plan.kernel.version)
+        return self.failure
+
+    def promote(self, packages, token):
+        self.moved.append(packages)
+        return {"status": "moved"}
+
+    def run_once(self, testing, stable=STABLE):
+        repos = {"testing": testing, "stable": stable}
+        with (
+            mock.patch.object(gate, "read_repo", lambda b: database(b, repos[b])),
+            mock.patch.object(gate.sys, "stdout", io.StringIO()),
+            mock.patch.object(gate.sys, "stderr", io.StringIO()),
+        ):
+            return gate.main()
+
+    def test_metapackages_alone_move_without_boot(self):
+        self.assertEqual(self.run_once({"linux-big": ("1:7.3-3", ["linux-big73"])}), 0)
+        self.assertEqual(self.boots, [])
+        self.assertEqual(self.moved, [{"linux-big": "1:7.3-3"}])
+
+    def test_failed_kernel_lets_metapackages_through(self):
+        kernel = {
+            "linux-big73": ("7.3.9-1", []),
+            "linux-big73-headers": ("7.3.9-1", []),
+            "linux-big73-zfs": ("2.4.4-7030901", []),
+            "linux-big73-nvidia": ("620.70.06-7030901", []),
+        }
+        self.failure = "3-check\nFAIL zfs"
+        self.assertEqual(
+            self.run_once(kernel | {"linux-big": ("1:7.3-3", ["linux-big73"])}), 1
+        )
+        self.assertEqual(
+            self.run_once(kernel | {"linux-big": ("1:7.3-4", ["linux-big73"])}), 1
+        )
+        self.assertEqual(self.boots, ["7.3.9-1"])
+        self.assertEqual(
+            self.moved, [{"linux-big": "1:7.3-3"}, {"linux-big": "1:7.3-4"}]
+        )
+
+    def test_long_term_series_change_boots_first(self):
+        stable = STABLE | {"linux-big74-headers": ("7.4.1-1", [])}
+        self.assertEqual(
+            self.run_once({"linux-big-lts": ("7.4-1", ["linux-big74"])}, stable), 0
+        )
+        self.assertEqual(self.boots, ["7.4.1-1"])
+        self.assertEqual(self.moved, [{"linux-big-lts": "7.4-1"}])
 
 
 class Console(unittest.TestCase):
