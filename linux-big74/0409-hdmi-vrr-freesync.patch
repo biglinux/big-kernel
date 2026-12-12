@@ -1,0 +1,493 @@
+Subject: drm/amd/display: HDMI 2.1 VRR and FreeSync fixes
+
+Taken from the Open Gaming Collective kernel (github.com/OpenGamingCollective/linux,
+branch ogc-7.3.y, features/vrr2), rebased onto the BigLinux 7.4 tree. 7.4 already
+carries the rest of that branch, HDMI FRL included. The last commit is BigLinux's:
+
+  [FROM-ML] drm/amd/display: reject invalid per-mode FreeSync timing (Fangzhi Zuo)
+  [FROM-ML] drm/amd/display: set VRR_EN for inactive state (Dillon Varone)
+  [FROM-ML] drm/amd/display: align VRR timing gate with FreeSync module (Fangzhi Zuo)
+  [FROM-ML] drm/amd/display: Add CH7218 PCON ID (Tomasz Pakuła)
+  [FROM-ML] drm: Add passive_vrr properties for passive/desktop VRR (Tomasz Pakuła)
+  [FROM-ML] drm/amd/display: Keep FreeSync for HF-VSDB VRR sinks in MCCS fallback (Fangzhi Zuo)
+  drm/amd/display: Keep HF-VSDB VRR in the restored VCP code check (Tales A. Mendonça)
+
+---
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
+index 8a039ef6e4..b4580b225a 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
+@@ -3910,8 +3910,13 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+ 			amdgpu_dm_connector->min_vfreq;
+ 	}
+ 
+-	/* HDMI/PCON without an EDID FreeSync VCP code is not FreeSync-capable. */
+-	if ((sink->sink_signal == SIGNAL_TYPE_HDMI_TYPE_A ||
++	/*
++	 * HDMI/PCON without an EDID FreeSync VCP code is not FreeSync-capable,
++	 * unless the sink advertises HDMI Forum VRR: HF-VSDB sinks carry no
++	 * such code, and the HF-VSDB fallback above already set the range.
++	 */
++	if (!connector->display_info.hdmi.vrr_cap.supported &&
++	    (sink->sink_signal == SIGNAL_TYPE_HDMI_TYPE_A ||
+ 	     as_type == FREESYNC_TYPE_PCON_IN_WHITELIST) &&
+ 	    !sink->edid_caps.freesync_vcp_code)
+ 		freesync_capable = false;
+@@ -3920,7 +3925,8 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+ 	if (do_mccs) {
+ 		dm_helpers_read_mccs_caps(adev->dm.dc->ctx, amdgpu_dm_connector->dc_link, sink);
+ 
+-		if (sink->edid_caps.freesync_vcp_code && !sink->mccs_caps.freesync_supported)
++		if (!connector->display_info.hdmi.vrr_cap.supported &&
++		    sink->edid_caps.freesync_vcp_code && !sink->mccs_caps.freesync_supported)
+ 			freesync_capable = false;
+ 
+ 		if (sink->mccs_caps.freesync_supported && freesync_capable)
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
+index f2539bcf82..bc246bfed4 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
+@@ -112,6 +112,30 @@ void amdgpu_dm_reset_freesync_config_for_crtc(
+ }
+ EXPORT_IF_KUNIT(amdgpu_dm_reset_freesync_config_for_crtc);
+ 
++/* FreeSync module gates ACTIVE_VARIABLE on this minimum refresh span (Hz). */
++#define AMDGPU_DM_VRR_MIN_REFRESH_RANGE 10
++
++static bool amdgpu_dm_is_vrr_timing_valid(const struct dc_stream_state *stream,
++					  int min_vfreq, int max_vfreq)
++{
++	u64 nominal_vfreq_uhz, usable_max_vfreq_uhz;
++
++	/* Without complete timing/range data, leave the existing decision. */
++	if (!stream || !stream->timing.pix_clk_100hz ||
++	    !stream->timing.h_total || !stream->timing.v_total ||
++	    min_vfreq <= 0 || max_vfreq <= 0)
++		return true;
++
++	/* Match the FreeSync module's nominal-rate calculation. */
++	nominal_vfreq_uhz = mod_freesync_calc_nominal_field_rate(stream);
++	usable_max_vfreq_uhz = min_t(u64, (u64)max_vfreq * 1000000,
++				     nominal_vfreq_uhz);
++
++	return usable_max_vfreq_uhz >=
++	       (u64)min_vfreq * 1000000 +
++	       (u64)AMDGPU_DM_VRR_MIN_REFRESH_RANGE * 1000000;
++}
++
+ void amdgpu_dm_get_freesync_config_for_crtc(
+ 	struct dm_crtc_state *new_crtc_state,
+ 	struct dm_connector_state *new_con_state)
+@@ -121,15 +145,30 @@ void amdgpu_dm_get_freesync_config_for_crtc(
+ 	struct drm_display_mode *mode = &new_crtc_state->base.mode;
+ 	int vrefresh = drm_mode_vrefresh(mode);
+ 	bool fs_vid_mode = false;
++	bool vrr_timing_valid;
+ 
+ 	if (new_con_state->base.connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
+ 		return;
+ 
+ 	aconnector = to_amdgpu_dm_connector(new_con_state->base.connector);
+ 
++	vrr_timing_valid = amdgpu_dm_is_vrr_timing_valid(new_crtc_state->stream,
++							 aconnector->min_vfreq,
++							 aconnector->max_vfreq);
++	if (!vrr_timing_valid)
++		drm_dbg_kms(new_con_state->base.connector->dev,
++			    "VRR invalid %s %s %dx%d@%d %d-%d clk=%u h=%u v=%u\n",
++			    new_con_state->base.connector->name, mode->name,
++			    mode->hdisplay, mode->vdisplay, vrefresh,
++			    aconnector->min_vfreq, aconnector->max_vfreq,
++			    new_crtc_state->stream->timing.pix_clk_100hz,
++			    new_crtc_state->stream->timing.h_total,
++			    new_crtc_state->stream->timing.v_total);
++
+ 	new_crtc_state->vrr_supported = new_con_state->freesync_capable &&
+ 					vrefresh >= aconnector->min_vfreq &&
+-					vrefresh <= aconnector->max_vfreq;
++					vrefresh <= aconnector->max_vfreq &&
++					vrr_timing_valid;
+ 
+ 	/*
+ 	 * DC reads allow_freesync while validating the new state, for example
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_helpers.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_helpers.c
+index 52c084f3be..35be0ca145 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_helpers.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_helpers.c
+@@ -1707,6 +1707,7 @@ STATIC_IFN_KUNIT const uint32_t dm_freesync_pcon_whitelist[] = {
+ 	DP_BRANCH_DEVICE_ID_0060AD,
+ 	DP_BRANCH_DEVICE_ID_00E04C,
+ 	DP_BRANCH_DEVICE_ID_90CC24,
++	DP_BRANCH_DEVICE_ID_2B02F0,
+ 	DP_BRANCH_DEVICE_ID_001CF8,
+ 	DP_BRANCH_DEVICE_ID_001FF2,
+ };
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
+index 8f219f08cd..032e1229e4 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
+@@ -340,6 +340,48 @@ static void dm_test_freesync_config_out_of_range(struct kunit *test)
+ 			(int)VRR_STATE_UNSUPPORTED);
+ }
+ 
++/**
++ * dm_test_freesync_config_invalid_timing - Reject an invalid VRR timing
++ * @test: The KUnit test context
++ */
++static void dm_test_freesync_config_invalid_timing(struct kunit *test)
++{
++	struct dm_test_freesync_ctx *ctx = dm_test_freesync_ctx_alloc(test);
++
++	ctx->conn_state->freesync_capable = true;
++	ctx->aconnector->min_vfreq = 45;
++	ctx->aconnector->max_vfreq = 60;
++	ctx->stream->timing.pix_clk_100hz = 270000;
++	ctx->stream->timing.h_total = 864;
++	ctx->stream->timing.v_total = 625;
++	ctx->crtc_state->base.mode.clock = 27000;
++	ctx->crtc_state->base.mode.hdisplay = 720;
++	ctx->crtc_state->base.mode.vdisplay = 576;
++	ctx->crtc_state->base.mode.htotal = 864;
++	ctx->crtc_state->base.mode.vtotal = 625;
++
++	amdgpu_dm_get_freesync_config_for_crtc(ctx->crtc_state, ctx->conn_state);
++
++	KUNIT_EXPECT_FALSE(test, ctx->crtc_state->vrr_supported);
++	KUNIT_EXPECT_EQ(test, (int)ctx->crtc_state->freesync_config.state,
++			(int)VRR_STATE_UNSUPPORTED);
++
++	ctx->stream->timing.pix_clk_100hz = 5940000;
++	ctx->stream->timing.h_total = 4400;
++	ctx->stream->timing.v_total = 2250;
++	ctx->crtc_state->base.mode.clock = 594000;
++	ctx->crtc_state->base.mode.hdisplay = 3840;
++	ctx->crtc_state->base.mode.vdisplay = 2160;
++	ctx->crtc_state->base.mode.htotal = 4400;
++	ctx->crtc_state->base.mode.vtotal = 2250;
++
++	amdgpu_dm_get_freesync_config_for_crtc(ctx->crtc_state, ctx->conn_state);
++
++	KUNIT_EXPECT_TRUE(test, ctx->crtc_state->vrr_supported);
++	KUNIT_EXPECT_EQ(test, (int)ctx->crtc_state->freesync_config.state,
++			(int)VRR_STATE_INACTIVE);
++}
++
+ /**
+  * dm_test_freesync_config_active_variable - Test vrr_enabled yields ACTIVE_VARIABLE
+  * @test: The KUnit test context
+@@ -350,7 +392,7 @@ static void dm_test_freesync_config_active_variable(struct kunit *test)
+ 
+ 	ctx->conn_state->freesync_capable = true;
+ 	ctx->aconnector->min_vfreq = 48;
+-	ctx->aconnector->max_vfreq = 120;
++	ctx->aconnector->max_vfreq = 60;
+ 	ctx->crtc_state->base.vrr_enabled = true;
+ 
+ 	amdgpu_dm_get_freesync_config_for_crtc(ctx->crtc_state, ctx->conn_state);
+@@ -362,7 +404,7 @@ static void dm_test_freesync_config_active_variable(struct kunit *test)
+ 	KUNIT_EXPECT_EQ(test, ctx->crtc_state->freesync_config.min_refresh_in_uhz,
+ 			48000000U);
+ 	KUNIT_EXPECT_EQ(test, ctx->crtc_state->freesync_config.max_refresh_in_uhz,
+-			120000000U);
++			60000000U);
+ 	KUNIT_EXPECT_TRUE(test, ctx->crtc_state->freesync_config.vsif_supported);
+ 	KUNIT_EXPECT_TRUE(test, ctx->crtc_state->freesync_config.btr);
+ }
+@@ -377,7 +419,7 @@ static void dm_test_freesync_config_inactive(struct kunit *test)
+ 
+ 	ctx->conn_state->freesync_capable = true;
+ 	ctx->aconnector->min_vfreq = 48;
+-	ctx->aconnector->max_vfreq = 120;
++	ctx->aconnector->max_vfreq = 60;
+ 	ctx->crtc_state->base.vrr_enabled = false;
+ 
+ 	amdgpu_dm_get_freesync_config_for_crtc(ctx->crtc_state, ctx->conn_state);
+@@ -397,7 +439,7 @@ static void dm_test_freesync_config_active_fixed(struct kunit *test)
+ 
+ 	ctx->conn_state->freesync_capable = true;
+ 	ctx->aconnector->min_vfreq = 48;
+-	ctx->aconnector->max_vfreq = 120;
++	ctx->aconnector->max_vfreq = 60;
+ 	/* Pre-set fixed state selects the freesync-video (fixed) path */
+ 	ctx->crtc_state->freesync_config.state = VRR_STATE_ACTIVE_FIXED;
+ 	ctx->crtc_state->freesync_config.fixed_refresh_in_uhz = 60000000;
+@@ -1048,6 +1090,7 @@ static struct kunit_case amdgpu_dm_freesync_tests[] = {
+ 	KUNIT_CASE(dm_test_freesync_config_writeback),
+ 	KUNIT_CASE(dm_test_freesync_config_not_capable),
+ 	KUNIT_CASE(dm_test_freesync_config_out_of_range),
++	KUNIT_CASE(dm_test_freesync_config_invalid_timing),
+ 	KUNIT_CASE(dm_test_freesync_config_active_variable),
+ 	KUNIT_CASE(dm_test_freesync_config_inactive),
+ 	KUNIT_CASE(dm_test_freesync_config_active_fixed),
+diff --git a/drivers/gpu/drm/amd/display/include/ddc_service_types.h b/drivers/gpu/drm/amd/display/include/ddc_service_types.h
+index 827e9bd7c5..0982ed9908 100644
+--- a/drivers/gpu/drm/amd/display/include/ddc_service_types.h
++++ b/drivers/gpu/drm/amd/display/include/ddc_service_types.h
+@@ -36,6 +36,7 @@
+ #define DP_BRANCH_DEVICE_ID_006037 0x006037
+ #define DP_BRANCH_DEVICE_ID_001CF8 0x001CF8
+ #define DP_BRANCH_DEVICE_ID_0060AD 0x0060AD
++#define DP_BRANCH_DEVICE_ID_2B02F0 0x2B02F0 /* Chrontel CH7218 */
+ #define DP_BRANCH_DEVICE_ID_001FF2 0x001FF2
+ #define DP_BRANCH_HW_REV_10 0x10
+ #define DP_BRANCH_HW_REV_20 0x20
+diff --git a/drivers/gpu/drm/amd/display/modules/info_packet/info_packet.c b/drivers/gpu/drm/amd/display/modules/info_packet/info_packet.c
+index 32b697f467..bf32d459f0 100644
+--- a/drivers/gpu/drm/amd/display/modules/info_packet/info_packet.c
++++ b/drivers/gpu/drm/amd/display/modules/info_packet/info_packet.c
+@@ -669,8 +669,8 @@ static void build_vtem_infopacket_data(const struct dc_stream_state *stream,
+ 	set_field_with_mask(&infopacket->sb[VTEM_MD0], MASK_VTEM_MD0__FVA_FACTOR_M1,
+ 			(fva_factor > 0) ? (fva_factor - 1) : 0);
+ 	/* VRR Parameters */
+-	if (vrr->state == VRR_STATE_ACTIVE_VARIABLE ||
+-	    vrr->state == VRR_STATE_ACTIVE_FIXED) {
++	if (vrr->state != VRR_STATE_DISABLED &&
++			vrr->state != VRR_STATE_UNSUPPORTED) {
+ 		set_field_with_mask(&infopacket->sb[VTEM_MD0], MASK_VTEM_MD0__VRR_EN, 1);
+ 	} else {
+ 		set_field_with_mask(&infopacket->sb[VTEM_MD0], MASK_VTEM_MD0__VRR_EN, 0);
+@@ -712,8 +712,8 @@ static void build_vtem_infopacket_data(const struct dc_stream_state *stream,
+ 	 * VTEM with Data_Set_Length = 0 preserves the every-MTW cadence while
+ 	 * staying compliant (e.g. HDMI GCTS HF1-58 step 6.2).
+ 	 */
+-	if (vrr->state != VRR_STATE_ACTIVE_VARIABLE &&
+-	    vrr->state != VRR_STATE_ACTIVE_FIXED && fva_factor == 0)
++	if ((vrr->state == VRR_STATE_DISABLED ||
++	     vrr->state == VRR_STATE_UNSUPPORTED) && fva_factor == 0)
+ 		set_field_with_mask(&infopacket->sb[VTEM_PB6],
+ 				 MASK_VTEM_PB6__DATA_SET_LENGTH_LSB, 0);
+ 
+diff --git a/drivers/gpu/drm/drm_atomic_uapi.c b/drivers/gpu/drm/drm_atomic_uapi.c
+index 1eebcf6f5e..2dee6b3a1e 100644
+--- a/drivers/gpu/drm/drm_atomic_uapi.c
++++ b/drivers/gpu/drm/drm_atomic_uapi.c
+@@ -420,6 +420,8 @@ static int drm_atomic_crtc_set_property(struct drm_crtc *crtc,
+ 		return ret;
+ 	} else if (property == config->prop_vrr_enabled) {
+ 		state->vrr_enabled = val;
++	} else if (property == config->prop_passive_vrr_disabled) {
++		state->passive_vrr_disabled = val;
+ 	} else if (property == config->degamma_lut_property) {
+ 		const size_t elem_size = sizeof(struct drm_color_lut);
+ 		u64 lut_size;
+@@ -505,6 +507,8 @@ drm_atomic_crtc_get_property(struct drm_crtc *crtc,
+ 		*val = (state->mode_blob) ? state->mode_blob->base.id : 0;
+ 	else if (property == config->prop_vrr_enabled)
+ 		*val = state->vrr_enabled;
++	else if (property == config->prop_passive_vrr_disabled)
++		*val = state->passive_vrr_disabled;
+ 	else if (property == config->degamma_lut_property)
+ 		*val = (state->degamma_lut) ? state->degamma_lut->base.id : 0;
+ 	else if (property == config->ctm_property)
+diff --git a/drivers/gpu/drm/drm_connector.c b/drivers/gpu/drm/drm_connector.c
+index 893716a9e4..b7c3e4d4e6 100644
+--- a/drivers/gpu/drm/drm_connector.c
++++ b/drivers/gpu/drm/drm_connector.c
+@@ -2542,6 +2542,16 @@ EXPORT_SYMBOL(drm_mode_create_scaling_mode_property);
+  *
+  *	Absence of the property should indicate absence of support.
+  *
++ * "passive_vrr_capable":
++ *	Optional &drm_connector boolean property that drivers should attach
++ *	with drm_connector_attach_passive_vrr_capable_property() on
++ *	connectors that could support keeping variable refresh rate signalling
++ *	in fixed-refresh rate scenarios like desktop work. Drivers should update
++ *	the property value by calling
++ *	drm_connector_set_passive_vrr_capable_property().
++ *
++ *	Absence of the property should indicate absence of support.
++ *
+  * "VRR_ENABLED":
+  *	Default &drm_crtc boolean property that notifies the driver that the
+  *	content on the CRTC is suitable for variable refresh rate presentation.
+@@ -2560,6 +2570,17 @@ EXPORT_SYMBOL(drm_mode_create_scaling_mode_property);
+  *
+  *	The driver may place further restrictions within these minimum
+  *	and maximum bounds.
++ *
++ * "PASSIVE_VRR_DISABLED":
++ *	Default &drm_crtc boolean property that notifies the driver that the
++ *	VRR singalling should be disabled in fixed refresh rate scenarios.
++ *	Functionally, psssive vrr works the same as VRR_ENABLED == false
++ *	but works around displays blanking (mainly HDMI) that do not support
++ *	seamless VRR transitions. Also helps with brightness flickering during
++ *	VRR transitions.
++ *
++ *	Passive VRR mode is not that useful for DP/eDP sinks where seamless VRR
++ *	transitions are enforced by the standard.
+  */
+ 
+ /**
+@@ -2593,6 +2614,37 @@ int drm_connector_attach_vrr_capable_property(
+ }
+ EXPORT_SYMBOL(drm_connector_attach_vrr_capable_property);
+ 
++/**
++ * drm_connector_attach_passive_vrr_capable_property - creates the
++ * passive_vrr_capable property
++ * @connector: connector to create the passive_vrr_capable property on.
++ *
++ * This is used by atomic drivers to add support for querying
++ * variable refresh rate on desktop capability for a connector.
++ *
++ * Returns:
++ * Zero on success, negative errno on failure.
++ */
++int drm_connector_attach_passive_vrr_capable_property(
++	struct drm_connector *connector)
++{
++	struct drm_device *dev = connector->dev;
++	struct drm_property *prop;
++
++	if (!connector->passive_vrr_capable_property) {
++		prop = drm_property_create_bool(dev, DRM_MODE_PROP_IMMUTABLE,
++			"passive_vrr_capable");
++		if (!prop)
++			return -ENOMEM;
++
++		connector->passive_vrr_capable_property = prop;
++		drm_object_attach_property(&connector->base, prop, 0);
++	}
++
++	return 0;
++}
++EXPORT_SYMBOL(drm_connector_attach_passive_vrr_capable_property);
++
+ /**
+  * drm_connector_attach_scaling_mode_property - attach atomic scaling mode property
+  * @connector: connector to attach scaling mode property on.
+@@ -3303,6 +3355,27 @@ void drm_connector_set_vrr_capable_property(
+ }
+ EXPORT_SYMBOL(drm_connector_set_vrr_capable_property);
+ 
++/**
++ * drm_connector_set_passive_vrr_capable_property - sets the variable refresh
++ * rate on desktop capable property for a connector
++ * @connector: drm connector
++ * @capable: True if the connector is variable refresh rate on desktop capable
++ *
++ * Should be used by atomic drivers to update the indicated support for
++ * variable refresh rate on desktop over a connector.
++ */
++void drm_connector_set_passive_vrr_capable_property(
++		struct drm_connector *connector, bool capable)
++{
++	if (!connector->passive_vrr_capable_property)
++		return;
++
++	drm_object_property_set_value(&connector->base,
++				      connector->passive_vrr_capable_property,
++				      capable);
++}
++EXPORT_SYMBOL(drm_connector_set_passive_vrr_capable_property);
++
+ /**
+  * drm_connector_set_panel_orientation - sets the connector's panel_orientation
+  * @connector: connector for which to set the panel-orientation property.
+diff --git a/drivers/gpu/drm/drm_crtc.c b/drivers/gpu/drm/drm_crtc.c
+index 5295ec122e..78daf8c2a6 100644
+--- a/drivers/gpu/drm/drm_crtc.c
++++ b/drivers/gpu/drm/drm_crtc.c
+@@ -319,6 +319,8 @@ static int __drm_crtc_init_with_planes(struct drm_device *dev, struct drm_crtc *
+ 					   config->prop_out_fence_ptr, 0);
+ 		drm_object_attach_property(&crtc->base,
+ 					   config->prop_vrr_enabled, 0);
++		drm_object_attach_property(&crtc->base,
++					   config->prop_passive_vrr_disabled, 0);
+ 	}
+ 
+ 	return 0;
+diff --git a/drivers/gpu/drm/drm_mode_config.c b/drivers/gpu/drm/drm_mode_config.c
+index 48a56f23da..1a96025945 100644
+--- a/drivers/gpu/drm/drm_mode_config.c
++++ b/drivers/gpu/drm/drm_mode_config.c
+@@ -535,6 +535,12 @@ static int drm_mode_create_standard_properties(struct drm_device *dev)
+ 		return -ENOMEM;
+ 	dev->mode_config.prop_vrr_enabled = prop;
+ 
++	prop = drm_property_create_bool(dev, 0,
++			"PASSIVE_VRR_DISABLED");
++	if (!prop)
++		return -ENOMEM;
++	dev->mode_config.prop_passive_vrr_disabled = prop;
++
+ 	prop = drm_property_create(dev,
+ 			DRM_MODE_PROP_BLOB,
+ 			"DEGAMMA_LUT", 0);
+diff --git a/include/drm/drm_connector.h b/include/drm/drm_connector.h
+index 2ee7c59329..824b6afa0a 100644
+--- a/include/drm/drm_connector.h
++++ b/include/drm/drm_connector.h
+@@ -2454,6 +2454,17 @@ struct drm_connector {
+ 	 */
+ 	struct drm_property *vrr_capable_property;
+ 
++	/**
++	 * @passive_vrr_capable_property: Optional property to help userspace
++	 * query hardware support for passive variable refresh rate on a
++	 * connector. Drivers can add the property to a connector by
++	 * calling drm_connector_attach_passive_vrr_capable_property().
++	 *
++	 * This should be updated only by calling
++	 * drm_connector_set_passive_vrr_capable_property().
++	 */
++	struct drm_property *passive_vrr_capable_property;
++
+ 	/**
+ 	 * @colorspace_property: Connector property to set the suitable
+ 	 * colorspace supported by the sink.
+@@ -2883,6 +2894,8 @@ int drm_connector_attach_scaling_mode_property(struct drm_connector *connector,
+ 					       u32 scaling_mode_mask);
+ int drm_connector_attach_vrr_capable_property(
+ 		struct drm_connector *connector);
++int drm_connector_attach_passive_vrr_capable_property(
++		struct drm_connector *connector);
+ void drm_connector_attach_panel_type_property(struct drm_connector *connector);
+ int drm_connector_attach_broadcast_rgb_property(struct drm_connector *connector);
+ int drm_connector_attach_colorspace_property(struct drm_connector *connector);
+@@ -2906,6 +2919,8 @@ void drm_connector_set_link_status_property(struct drm_connector *connector,
+ 					    uint64_t link_status);
+ void drm_connector_set_vrr_capable_property(
+ 		struct drm_connector *connector, bool capable);
++void drm_connector_set_passive_vrr_capable_property(
++		struct drm_connector *connector, bool capable);
+ int drm_connector_set_panel_orientation(
+ 	struct drm_connector *connector,
+ 	enum drm_panel_orientation panel_orientation);
+diff --git a/include/drm/drm_crtc.h b/include/drm/drm_crtc.h
+index 46546006f3..9657341b4a 100644
+--- a/include/drm/drm_crtc.h
++++ b/include/drm/drm_crtc.h
+@@ -311,6 +311,15 @@ struct drm_crtc_state {
+ 	 */
+ 	bool vrr_enabled;
+ 
++	/**
++	 * @passive_vrr_disabled:
++	 *
++	 * Indicates if variable refresh rate on desktop should be enabled for
++	 * the CRTC. Support for the requested state will depend on driver and
++	 * hardware capabiltiy - lacking support is not treated as failure.
++	 */
++	bool passive_vrr_disabled;
++
+ 	/**
+ 	 * @self_refresh_active:
+ 	 *
+diff --git a/include/drm/drm_mode_config.h b/include/drm/drm_mode_config.h
+index 084517beb9..d20bbe1730 100644
+--- a/include/drm/drm_mode_config.h
++++ b/include/drm/drm_mode_config.h
+@@ -701,6 +701,12 @@ struct drm_mode_config {
+ 	 * whether variable refresh rate should be enabled on the CRTC.
+ 	 */
+ 	struct drm_property *prop_vrr_enabled;
++	/**
++	 * @prop_passive_vrr_disabled: Default atomic CRTC property to indicate
++	 * whether passive variable refresh rate should be disabled
++	 * on the CRTC.
++	 */
++	struct drm_property *prop_passive_vrr_disabled;
+ 
+ 	/**
+ 	 * @dvi_i_subconnector_property: Optional DVI-I property to

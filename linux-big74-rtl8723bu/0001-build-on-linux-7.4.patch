@@ -1,0 +1,47 @@
+diff --git a/os_dep/os_intfs.c b/os_dep/os_intfs.c
+index 597976c..52dc692 100644
+--- a/os_dep/os_intfs.c
++++ b/os_dep/os_intfs.c
+@@ -633,6 +633,10 @@ u16 rtw_recv_select_queue(struct sk_buff *skb)
+ 
+ #endif
+ 
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0))
++static const struct net_device_ops rtw_netdev_ops;
++#endif
++
+ static int rtw_ndev_notifier_call(struct notifier_block * nb, unsigned long state, void *ptr)
+ {
+ #if (LINUX_VERSION_CODE>=KERNEL_VERSION(3,11,0))
+@@ -641,7 +645,10 @@ static int rtw_ndev_notifier_call(struct notifier_block * nb, unsigned long stat
+ 	struct net_device *dev = ptr;
+ #endif // kernel < 3.11
+ 
+-#if (LINUX_VERSION_CODE>=KERNEL_VERSION(2,6,29))
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0))
++	/* 7.4 removed ndo_do_ioctl: tell our interfaces by their ops. */
++	if (dev->netdev_ops != &rtw_netdev_ops)
++#elif (LINUX_VERSION_CODE>=KERNEL_VERSION(2,6,29))
+ 	if (dev->netdev_ops->ndo_do_ioctl != rtw_ioctl)
+ #else
+ 	if (dev->do_ioctl != rtw_ioctl)
+@@ -705,7 +712,9 @@ static const struct net_device_ops rtw_netdev_ops = {
+ #endif
+ 	.ndo_set_mac_address = rtw_net_set_mac_address,
+ 	.ndo_get_stats = rtw_net_get_stats,
++#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 4, 0))
+ 	.ndo_do_ioctl = rtw_ioctl,
++#endif
+ };
+ #endif
+ 
+@@ -1848,7 +1857,9 @@ static const struct net_device_ops rtw_netdev_if2_ops = {
+ 	.ndo_start_xmit = rtw_xmit_entry,
+ 	.ndo_set_mac_address = rtw_net_set_mac_address,
+ 	.ndo_get_stats = rtw_net_get_stats,
++#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 4, 0))
+ 	.ndo_do_ioctl = rtw_ioctl,
++#endif
+ #if (LINUX_VERSION_CODE>=KERNEL_VERSION(2,6,35))
+ 	.ndo_select_queue	= rtw_select_queue,
+ #endif

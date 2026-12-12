@@ -1,0 +1,510 @@
+# Maintainer: Tales A. Mendonça <talesam@gmail.com>
+#
+# linux-big74: the BigLinux kernel, 7.4 series.
+#
+# kernel.org sources, Manjaro's configuration and hardware patches, and on top:
+#   - the BORE scheduler (Masahito Suzuki, firelzrd/bore-scheduler)
+#   - the ADIOS I/O scheduler (Masahito Suzuki, firelzrd/adios)
+#   - the POC idle CPU selector (Masahito Suzuki, firelzrd/poc-selector)
+#   - BigLinux's Intel Xe fixes, sent upstream
+#   - a Clang/LLVM build with ThinLTO, ready for AutoFDO
+#
+# Everything the kernel changes is listed in prepare(), where it is also
+# checked, so a new release that silently drops an option fails the build
+# instead of shipping without it.
+#
+# Do not reference the pkgname or url variables anywhere in this file, not
+# even in a comment: a testing build in the CI expands them textually, and in
+# a split package pkgname expands to its first name only.
+
+_basekernel=7.4
+# The release candidate while the series has no release, as Manjaro names it
+# (pkgver 7.4.0rc6 sorts before 7.4.0); empty from the first release on.
+# .github/scripts/bump_kernel.py moves both, and the sources with them.
+_rc=rc6
+pkgbase=linux-big74
+pkgver=7.4.0rc6
+pkgrel=1
+arch=('x86_64')
+url="https://github.com/biglinux/big-kernel"
+license=(GPL-2.0-only)
+makedepends=(
+  bc
+  binutils
+  clang
+  cpio
+  gettext
+  glibc
+  libelf
+  libgcc
+  lld
+  llvm
+  openssl
+  pahole
+  perl
+  python
+  rust
+  rust-bindgen
+  rust-src
+  tar
+  xxhash
+  xz
+  zlib
+  zstd
+)
+# Gate, CI only: check() builds the NVIDIA open driver against this kernel,
+# so a kernel that would leave NVIDIA users without their driver is never
+# published. Not for a local build, where it would install the NVIDIA driver
+# on the builder's own machine.
+if [[ -n ${CI:-} || -n ${GITHUB_ACTIONS:-} ]]; then
+  checkdepends=(nvidia-open-dkms)
+fi
+
+# The kernel handles its own optimisation and LTO; makepkg must not add its own.
+options=(
+  !debug
+  !lto
+  !strip
+)
+source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
+        config
+        # Manjaro: security and hardware fixes
+        0001-add-sysctl-to-disallow-unprivileged-CLONE_NEWUSER-by.patch
+        0002-drivers-firmware-skip-simpledrm-if-nvidia-drm.modese.patch
+        0000-drm-amdgpu-fix-race-condition-in-amdgpu_vm_wait_idle-during-process-kill.patch
+        0001-drm-amd-Sanity-check-custom-brightness-curve-data-po.patch
+        0000-usb-vhci-hcd-Unconditionally-allow-system-suspend.patch
+        0999-patch_realtek.patch
+        # Manjaro: handhelds (ASUS ROG Ally, Zotac Zone, Steam Deck, OrangePi NEO)
+        0002-FOR-UPSTREAM-hid-asus-ally-Add-joystick-LED-ring-sup.patch
+        0003-FOR-UPSTREAM-hid-asus-ally-do-MCY-FW-validation-in-h.patch
+        0004-FOR-UPSTREAM-hid-asus-ally-initial-Ally-X-gamepad-br.patch
+        0005-FOR-UPSTREAM-hid-asus-ally-initial-gamepad-configura.patch
+        0006-FOR-UPSTREAM-hid-asus-ally-add-button-remap-attribut.patch
+        0007-FOR-UPSTREAM-hid-asus-ally-add-gamepad-mode-selectio.patch
+        0008-FOR-UPSTREAM-hid-asus-ally-Turbo-settings-for-button.patch
+        0009-FOR-UPSTREAM-hid-asus-ally-add-vibration-intensity-s.patch
+        0010-FOR-UPSTREAM-hid-asus-ally-add-JS-deadzones.patch
+        0011-FOR-UPSTREAM-hid-asus-ally-add-trigger-deadzones.patch
+        0012-FOR-UPSTREAM-hid-asus-ally-add-anti-deadzones.patch
+        0013-FOR-UPSTREAM-hid-asus-ally-add-JS-response-curves.patch
+        0014-FOR-UPSTREAM-hid-asus-ally-mcu_version-attribute.patch
+        0015-FOR-UPSTREAM-hid-asus-ally-add-calibrations-wip.patch
+        0016-FOR-UPSTREAM-debug-by-default.patch
+        0017-FOR-UPSTREAM-hid-asus-ally-grab-short-press-QAM-on-R.patch
+        0018-FOR-UPSTREAM-hid-asus-ally-disable-wakeup-attribute-.patch
+        0020-MAINTAINED-EXTERNALLY-hid-asus-ally-Separate-trigger.patch
+        0021-MAINTAINED-EXTERNALLY-hid-asus-ally-add-sleep_animat.patch
+        0001-iio-imu-bmi270-Match-PNP-ID-found-on-newer-OrangePi-NEO-firmware.patch
+        0001-zotac-zone-hid-initial-impl.patch
+        0002-xpad-gate-the-zotac-zone-PID-behind-if-IS_REACHABLE-.patch
+        0003-tmp-apply-zotac-screen-quirk.patch
+        0005-zone-fix-6.15-rename-del_timer-to-timer_delete.patch
+        0001-steam-deck.patch
+        0000-iwlwifi-fix.patch
+        # BigLinux: Intel display and Xe fixes
+        0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
+        0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
+        0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
+        0010-brost-scope-lnl-flush-wa.patch
+        # Schedulers
+        0200-sched-bore-7.0.1.patch
+        0201-block-adios-3.3.0r2.patch
+        0202-sched-poc-selector-v3.0.2.patch
+        # Memory: keep clean page cache and anonymous memory from reclaim while
+        # each is under its floor (le9uo, as XanMod carries it;
+        # vm.workingset_protection)
+        0205-le9uo-working-set-protection-xanmod.patch
+        # Input: free a closed evdev client after the RCU grace period instead
+        # of waiting for it (as Zen carries it)
+        0206-evdev-call-rcu-detach-zen.patch
+        # BigLinux: le9uo still shrinks the slab while it protects the LRU
+        0207-le9uo-keep-shrinking-slab.patch
+        # BigLinux: le9uo computes its floors for each node
+        0208-le9uo-compute-floors-per-node.patch
+        # Follow-up to 0103 by Navon John Lukose: map those buffers WC on the CPU
+        # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
+        0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
+        # Open Gaming Collective: handheld and gaming laptop support (device IDs,
+        # quirks, MSI Claw and MSI laptop drivers, card readers)
+        0400-ayaneo-ec-new-devices.patch
+        0401-bmi270-handheld-pnp-ids.patch
+        0402-btusb-rtl8821ce-13d3-3556.patch
+        0403-realtek-genesys-card-reader-fixes.patch
+        0404-msi-wmi-platform-fans-profiles-charge.patch
+        0405-msi-claw-pci-usb-quirks.patch
+        0406-hid-msi-suspend-and-rgb-fixes.patch
+        0407-oxpec-new-devices.patch
+        0408-panel-orientation-handhelds.patch
+        # Open Gaming Collective: HDMI 2.1 VRR and FreeSync fixes, and BigLinux's
+        # fix for HDMI Forum VRR sinks without a FreeSync VCP code
+        0409-hdmi-vrr-freesync.patch
+        # Open Gaming Collective: tsc=directsync, for handhelds whose CPUs lack
+        # IA32_TSC_ADJUST and lose TSC sync across suspend
+        0410-x86-tsc-directsync.patch
+        # BigLinux: lock down in Secure Boot mode, as Fedora, Ubuntu and
+        # Debian do (big-secureboot)
+        0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
+)
+sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
+            'e553c0fbfaecf464650d5086f989042df4430b7c05a68550e3ddbf6ddc468461'
+            '50fab29230e2901740e315a6b63a1477fca4994409c9aa084e5d007b92f438c9'
+            'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
+            '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
+            'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
+            '512032c6b93fce24254da6cace7bf101c8f7c824761a0f99deed4b7724ac6f3e'
+            '103688f3fceff664c919d94faab7a6948880710641110eaa71fe107ee06c37e9'
+            'edc2c201fd4ca430da977c3efead0e1d9e115ddd353c7077c1ed2564c42de53c'
+            '22839a08abd926a9dfb322325f94bc7cbcd9d6b4672068e5c51db54a07a830ba'
+            'dfe559cd8bee858f98019d2ef12b9ed37fb469ee7b2dd9697294b310985bdd97'
+            '942a83338dab5df515f4d5e4ce9af3c4f697b05f71da0854b05f6e97b03945a5'
+            'e5fa674557be8d2b2fc313d6bfdb2bd7813aa6b6daf180ebad94088e91139322'
+            '8cd762d9de47cbd5d94a237ba08e760a8a6b8b661a806f6e96cd78f2e72bac54'
+            'bf93f0405110cd2e5e28c4f157701ad3bfc9238be1816a0aa99eab13aad5b0e3'
+            'afb493a383d7a381b469657da9546bb9f8f229e2b04fe2e01aee66c4ae41fb59'
+            '03989773527c0beebddd6233018b934dd28a0de538f0824d38eab99c1f060b09'
+            '6ff9b5ad433c3237d8c09705cea4ca976482ab5b5855ba5fdd839b73e3ff986a'
+            'a4ddeff5a74797c5c8d36790525c4e6849f795b4bd16af41c0ad4aba1ecd9c94'
+            '2d28bd93775f1d322054c2e3c3131c9fff534708cfdf17e7c862a1345c950bb8'
+            '28669c788cd05e3def6f8903ddc002f642fecfb805cd1e0e9e542841b578167b'
+            '0c12fb9f262bf104a10eef9b6ebda099756d251fdfde6266ea799e72da02704f'
+            'd930164aa218c7865c0e37e29a83a65dacdd46ba65a4d458f4b72d7938a4c5e4'
+            '8787aaa51e5559169412793534081944908c3a592e4aea53aa8a7351297314cb'
+            '095dd0051a9bdafb5e39456cf49ae3d12d464e5ea9b03044499fba3cc5cd3ce1'
+            '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
+            '09a2b4c6288dd6f44619abe910511f5cecc26e18eb5417c17279db546acc36e2'
+            'fc358dd3b574e4f47d25952417107ca0e743d33125ed93866697a266cde9b76e'
+            '443e49ae8d2366d09fadab9a7d11d66560352065b930cc4e101eebbbc695270f'
+            'f53e0ad0892ab4bd85f55b4cbb829481eba28865cf835a46c80bc237e0771981'
+            '138684588665b8f651dffb4e75c265a2b81f6bd7a606f75f8fc6814a4a63d3fd'
+            '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
+            'f8cf8ad3e17857b51c3f7dd954eb5ac7ba44bfe0302a40e70b2c496573407edf'
+            '9628a67ac23beaf2de7194d2934386944adc64cb2a4a90e4c38b867b868654b4'
+            'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
+            'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
+            'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
+            'bdca32fe34493b32d0b69d1ef0150f5d187f67fc9212a90fa863ce83947054bf'
+            '2a160a12c5834241d0c3547778263cf14be563efda80a424b8ebaff9db55cbab'
+            '4f186fa06bfb0e0e08320cb53a38afebe6d9eaa5c820396015c59f993bf8e1b6'
+            '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
+            '65fae80e26b35cd4bdf810eb899711824674f680686c9010b20d7835f451f91c'
+            'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
+            '499e4f77b149238ea3db8e0f22c5e7cfeafe12f22f26a8f6f348d37b12902224'
+            '8c21fa3fff1bb6b351dd97330628d6c8d2d8ffb466bd3620441a186e76d8449a'
+            '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
+            'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
+            'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
+            'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
+            '5d3365c7d74614f93ac8c1c0697595a392df8e84d0f44faac52e8a70e3dd7fa7'
+            'a9bd8b007ae2d33b2540ef6df7b88c35046a116252f4ce15f500ab30963e8736'
+            '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
+            '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
+            '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
+            '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
+            'd6582c06e7b2386f41fdf8465554e5058a1d1a5ca3a90560b77b630652346fd4'
+            'bd34498df4e29df46ea9ab7ce7a82e004dd3a7551adac28a3c402fae7f842918'
+            '44be4bc1911684ea1126b2bcda90c4a443b4b66befe28be5ea8eab02c9adf04e')
+
+_srcdir="linux-${_basekernel}${_rc:+-$_rc}"
+
+# The whole kernel is built with Clang/LLVM; it is what ThinLTO needs.
+_llvm=(LLVM=1 LLVM_IAS=1)
+
+# AutoFDO profile for this kernel series, collected with perf on a running
+# linux-big (see the README). When set, the file must also be listed in
+# source; the kernel is then optimised with it. Without one the kernel is
+# still built with CONFIG_AUTOFDO_CLANG, ready to be profiled.
+_autofdo_profile=
+
+export KBUILD_BUILD_HOST=biglinux
+export KBUILD_BUILD_USER=$pkgbase
+export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
+
+# Options this kernel exists for. prepare() fails if any of them did not
+# survive olddefconfig, which drops an option silently when a dependency moves.
+_required_options=(
+  CONFIG_LOCALVERSION='"-big"'
+  CONFIG_CC_IS_CLANG=y
+  CONFIG_LTO_CLANG_THIN=y
+  CONFIG_AUTOFDO_CLANG=y
+  CONFIG_SCHED_BORE=y
+  CONFIG_SCHED_POC_SELECTOR=y
+  CONFIG_MQ_IOSCHED_ADIOS=y
+  CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
+  CONFIG_ANON_MIN_RATIO=15
+  CONFIG_CLEAN_LOW_RATIO=0
+  CONFIG_CLEAN_MIN_RATIO=15
+  CONFIG_HZ_1000=y
+  CONFIG_PREEMPT_DYNAMIC=y
+  CONFIG_SCHED_CLASS_EXT=y
+  CONFIG_NTSYNC=m
+  CONFIG_DEBUG_INFO_BTF=y
+  CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y
+  CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT=y
+  CONFIG_SYSTEM_TRUSTED_KEYS='"certs/biglinux-secureboot-signing.pem"'
+)
+
+prepare() {
+  # Committed by whoever creates the keys.
+  [[ -f $startdir/../secureboot/biglinux-secureboot-signing.crt ]] || {
+    error "secureboot/biglinux-secureboot-signing.crt is missing: create the keys first (secureboot/README.md)"
+    return 1
+  }
+  cd $_srcdir
+
+  echo "Setting version..."
+  echo "-$pkgrel" > localversion.10-pkgrel
+
+  # A release candidate and the series' first release have no stable patch.
+  if [[ -z $_rc && $pkgver != "$_basekernel.0" ]]; then
+    echo "Applying upstream stable patch..."
+    patch -p1 -i "../patch-${pkgver}"
+  fi
+
+  local src
+  for src in "${source[@]}"; do
+    src="${src%%::*}"
+    src="${src##*/}"
+    src="${src%.zst}"
+    [[ $src = *.patch ]] || continue
+    echo "Applying patch $src..."
+    patch -Np1 < "../$src"
+  done
+
+  echo "Setting config..."
+  cp ../config .config
+  # The certificate of the key the CI signs the out-of-tree modules with
+  # (build-package, secureboot-sign.sh): built in, it lets the kernel load
+  # them under lockdown on any Secure Boot chain, shim's or one of the
+  # user's own keys.
+  cp "$startdir/../secureboot/biglinux-secureboot-signing.crt" certs/biglinux-secureboot-signing.pem
+  # The config is kept fully resolved. A generic x86-64 target is required:
+  # the package runs on every user's CPU, not on the one that built it.
+  scripts/config -d X86_NATIVE_CPU
+  make "${_llvm[@]}" olddefconfig
+  diff -u ../config .config || :
+
+  local option missing=()
+  for option in "${_required_options[@]}"; do
+    grep -qxF "$option" .config || missing+=("$option")
+  done
+  if (( ${#missing[@]} )); then
+    error "These options did not survive the configuration: ${missing[*]}"
+    return 1
+  fi
+
+  make -s "${_llvm[@]}" kernelrelease > version
+  msg "Prepared $pkgbase version $(<version)"
+}
+
+build() {
+  cd $_srcdir
+  local autofdo=()
+  if [[ -n $_autofdo_profile ]]; then
+    msg "Optimising with the AutoFDO profile $_autofdo_profile"
+    autofdo=(CLANG_AUTOFDO_PROFILE="$srcdir/$_autofdo_profile")
+  fi
+  make "${_llvm[@]}" "${autofdo[@]}" ${MAKEFLAGS} bzImage modules
+  make -C tools/bpf/bpftool "${_llvm[@]}" vmlinux.h feature-clang-bpf-co-re=1
+}
+
+check() {
+  local nvidia
+  nvidia=$(find /usr/src -maxdepth 1 -type d -name 'nvidia-*' | sort -V | tail -1)
+  if [[ -z $nvidia ]]; then
+    msg "NVIDIA gate skipped: no nvidia-open-dkms source (local build)"
+    return 0
+  fi
+
+  msg "NVIDIA gate: building $(basename "$nvidia") against this kernel"
+  rm -rf "$srcdir/nvidia-gate"
+  cp -a "$nvidia" "$srcdir/nvidia-gate"
+  cd "$srcdir/nvidia-gate"
+  # The toolchain dkms uses for a Clang-built kernel. makepkg exports its own
+  # CFLAGS and LDFLAGS, which the NVIDIA build hands to ld.lld as is, and
+  # ld.lld rejects the compiler-driver ones (-Wl,-O1, ...): clear them.
+  CFLAGS= CXXFLAGS= LDFLAGS= CC=clang LD=ld.lld \
+    make "${_llvm[@]}" ${MAKEFLAGS} IGNORE_PREEMPT_RT_PRESENCE=1 \
+    SYSSRC="$srcdir/$_srcdir" SYSOUT="$srcdir/$_srcdir" modules
+
+  local module
+  for module in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
+    if [[ ! -f kernel-open/$module.ko ]]; then
+      error "NVIDIA gate: $module.ko was not built"
+      return 1
+    fi
+  done
+  msg "NVIDIA gate passed"
+}
+
+_package() {
+  pkgdesc="The BigLinux kernel and modules: BORE, ADIOS, POC, Clang ThinLTO and Intel Xe fixes"
+  depends=(
+    'coreutils'
+    'initramfs'
+    'kmod'
+  )
+  optdepends=(
+    'linux-firmware: firmware images needed for some devices'
+    'scx-scheds: to use sched-ext schedulers'
+    'wireless-regdb: to set the correct wireless channels of your country'
+  )
+  # Signed with a key the BigLinux CA certified: an older big-secureboot
+  # never asks for the CA, and with Secure Boot on shim would refuse this
+  # kernel.
+  conflicts=('big-secureboot<1.3.0')
+  provides=(
+    KSMBD-MODULE
+    NTSYNC-MODULE
+    VIRTUALBOX-GUEST-MODULES
+    WIREGUARD-MODULE
+  )
+
+  cd $_srcdir
+  local modulesdir="$pkgdir/usr/lib/modules/$(<version)"
+
+  echo "Installing boot image..."
+  # systemd expects to find the kernel here to allow hibernation
+  # https://github.com/systemd/systemd/commit/edda44605f06a41fb86b7ab8128dcf99161d2344
+  install -Dm644 "$(make -s image_name)" "$modulesdir/vmlinuz"
+
+  # Used by mkinitcpio to name the kernel: /boot/vmlinuz-linux-big74.
+  # No kernelbase file on purpose -- Manjaro's hook would then name it
+  # vmlinuz-7.2-x86_64 and overwrite the Manjaro kernel of the same series.
+  echo "$pkgbase" | install -Dm644 /dev/stdin "$modulesdir/pkgbase"
+  # The GRUB menu title. grub's 10_linux looks for it by the image name, so
+  # vmlinuz-linux-big74 reads linux-big74.kver; under any other name the entry
+  # shows only "big". Only the title uses it.
+  mkdir -p "${pkgdir}/boot"
+  echo "$(<version) x64" > "${pkgdir}/boot/${pkgbase}.kver"
+
+  echo "Installing modules..."
+  ZSTD_CLEVEL=19 make "${_llvm[@]}" INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
+    DEPMOD=/doesnt/exist modules_install  # Suppress depmod
+
+  # remove build link
+  rm "$modulesdir"/build
+
+  # now we call depmod...
+  depmod -b "${pkgdir}/usr" -F System.map "$(<version)"
+}
+
+_package-headers() {
+  pkgdesc="Headers and scripts for building modules for the BigLinux kernel"
+  # Modules for this kernel have to be built with the same Clang/LLVM.
+  depends=(
+    binutils
+    clang
+    glibc
+    libelf
+    libgcc
+    lld
+    llvm
+    openssl
+    pahole
+    xxhash
+    zlib
+    zstd
+  )
+  # linux-headers is what packages such as bigcam depend on by name.
+  provides=('LINUX-HEADERS' "linux-headers=$pkgver")
+
+  cd $_srcdir
+  local builddir="$pkgdir/usr/lib/modules/$(<version)/build"
+
+  echo "Installing build files..."
+  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
+    localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
+  install -Dt "$builddir/kernel" -m644 kernel/Makefile
+  install -Dt "$builddir/arch/x86" -m644 arch/x86/Makefile
+  cp -t "$builddir" -a scripts
+  ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+
+  # External modules (DKMS: NVIDIA, VirtualBox...) are built through this
+  # Makefile. Default them to the LLVM toolchain the kernel was built with,
+  # otherwise Kbuild calls GCC and fails on the Clang and LTO flags. An
+  # explicit LLVM= on the command line still overrides it.
+  sed -i '0,/^ifneq ($(LLVM),)/s//# linux-big: built with Clang\/LLVM, so are its external modules.\nLLVM ?= 1\nLLVM_IAS ?= 1\n\n&/' \
+    "$builddir/Makefile"
+  grep -q '^LLVM ?= 1$' "$builddir/Makefile"
+
+  # required when STACK_VALIDATION is enabled
+  install -Dt "$builddir/tools/objtool" tools/objtool/objtool
+
+  # required when DEBUG_INFO_BTF_MODULES is enabled
+  install -Dt "$builddir/tools/bpf/resolve_btfids" tools/bpf/resolve_btfids/resolve_btfids
+
+  echo "Installing headers..."
+  cp -t "$builddir" -a include
+  cp -t "$builddir/arch/x86" -a arch/x86/include
+  install -Dt "$builddir/arch/x86/kernel" -m644 arch/x86/kernel/asm-offsets.s
+
+  install -Dt "$builddir/drivers/md" -m644 drivers/md/*.h
+  install -Dt "$builddir/net/mac80211" -m644 net/mac80211/*.h
+
+  # https://bugs.archlinux.org/task/13146
+  install -Dt "$builddir/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
+
+  # https://bugs.archlinux.org/task/20402
+  install -Dt "$builddir/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
+  install -Dt "$builddir/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
+  install -Dt "$builddir/drivers/media/tuners" -m644 drivers/media/tuners/*.h
+
+  # https://bugs.archlinux.org/task/71392
+  install -Dt "$builddir/drivers/iio/common/hid-sensors" -m644 drivers/iio/common/hid-sensors/*.h
+
+  echo "Installing KConfig files..."
+  find . -name 'Kconfig*' -exec install -Dm644 {} "$builddir/{}" \;
+
+  echo "Removing unneeded architectures..."
+  local arch
+  for arch in "$builddir"/arch/*/; do
+    [[ $arch = */x86/ ]] && continue
+    echo "Removing $(basename "$arch")"
+    rm -r "$arch"
+  done
+
+  echo "Removing documentation..."
+  rm -r "$builddir/Documentation"
+
+  echo "Removing broken symlinks..."
+  find -L "$builddir" -type l -printf 'Removing %P\n' -delete
+
+  echo "Removing loose objects..."
+  find "$builddir" -type f -name '*.o' -printf 'Removing %P\n' -delete
+
+  echo "Stripping build tools..."
+  local file
+  while read -rd '' file; do
+    case "$(file -Sib "$file")" in
+      application/x-sharedlib\;*)      # Libraries (.so)
+        strip -v $STRIP_SHARED "$file" ;;
+      application/x-archive\;*)        # Libraries (.a)
+        strip -v $STRIP_STATIC "$file" ;;
+      application/x-executable\;*)     # Binaries
+        strip -v $STRIP_BINARIES "$file" ;;
+      application/x-pie-executable\;*) # Relocatable binaries
+        strip -v $STRIP_SHARED "$file" ;;
+    esac
+  done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
+
+  echo "Stripping vmlinux..."
+  strip -v $STRIP_STATIC "$builddir/vmlinux"
+
+  echo "Adding symlink..."
+  mkdir -p "$pkgdir/usr/src"
+  ln -sr "$builddir" "$pkgdir/usr/src/$pkgbase"
+}
+
+pkgname=(
+  "$pkgbase"
+  "$pkgbase-headers"
+)
+for _p in "${pkgname[@]}"; do
+  eval "package_$_p() {
+    $(declare -f "_package${_p#$pkgbase}")
+    _package${_p#$pkgbase}
+  }"
+done
+
+# vim:set ts=8 sts=2 sw=2 et:

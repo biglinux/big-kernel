@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Antheas Kapenekakis <lkml@antheas.dev>
+Date: Sun, 20 Sep 2026 20:57:59 +0200
+Subject: [PATCH] [FROM-ML] platform/x86: ayaneo-ec: Add AYANEO 2S charge
+ control
+
+The AYANEO 2S uses the same EC fan interface as the AYANEO 2 and
+additionally supports charge limiting. Add an exact match ahead of the
+broader AYANEO 2 match so the charge-control quirk is selected.
+
+Reported-by: Tiago Silva <tiago.paulo@live.com>
+Signed-off-by: Antheas Kapenekakis <lkml@antheas.dev>
+---
+ drivers/platform/x86/ayaneo-ec.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/platform/x86/ayaneo-ec.c b/drivers/platform/x86/ayaneo-ec.c
+index 41a24e0..81dac81 100644
+--- a/drivers/platform/x86/ayaneo-ec.c
++++ b/drivers/platform/x86/ayaneo-ec.c
+@@ -76,6 +76,13 @@ static const struct ayaneo_ec_quirk quirk_ayaneo3 = {
+ };
+ 
+ static const struct dmi_system_id dmi_table[] = {
++	{
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "AYANEO"),
++			DMI_EXACT_MATCH(DMI_BOARD_NAME, "AYANEO 2S"),
++		},
++		.driver_data = (void *)&quirk_charge_limit,
++	},
+ 	{
+ 		.matches = {
+ 			DMI_MATCH(DMI_BOARD_VENDOR, "AYANEO"),
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Antheas Kapenekakis <lkml@antheas.dev>
+Date: Mon, 2 Nov 2026 18:32:39 +0100
+Subject: [PATCH] [FROM-ML] platform/x86: ayaneo-ec: Add SuiPlay0X1 support
+
+The SuiPlay0X1 is an Ayaneo 2S rebrand but with a different BIOS. Match its
+system vendor and product name and select quirk_fan to expose fan speed
+monitoring and PWM control. It is not clear if it supports charge control,
+so we defer that for now as the vendor has not implemented charge control
+in their OS yet.
+
+Signed-off-by: Antheas Kapenekakis <lkml@antheas.dev>
+---
+ drivers/platform/x86/ayaneo-ec.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/platform/x86/ayaneo-ec.c b/drivers/platform/x86/ayaneo-ec.c
+index 81dac81..08e6793 100644
+--- a/drivers/platform/x86/ayaneo-ec.c
++++ b/drivers/platform/x86/ayaneo-ec.c
+@@ -146,6 +146,13 @@ static const struct dmi_system_id dmi_table[] = {
+ 		},
+ 		.driver_data = (void *)&quirk_ayaneo3,
+ 	},
++	{
++		.matches = {
++			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Mysten Labs, Inc."),
++			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "SuiPlay0X1"),
++		},
++		.driver_data = (void *)&quirk_fan,
++	},
+ 	{},
+ };
+ 
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Antheas Kapenekakis <lkml@antheas.dev>
+Date: Mon, 2 Nov 2026 18:32:40 +0100
+Subject: [PATCH] [FROM-ML] platform/x86: ayaneo-ec: Add AYANEO NEXT 2 support
+
+The AYANEO NEXT 2 is a new AI Max 395 platform. As seen in older Ayaneo
+units, it uses "AYA" as its board vendor and "AB09" as its board name.
+Add a DMI match with quirk_charge_limit. The EC map was verified on Windows
+and then all relevant functionality under this driver on linux.
+
+Signed-off-by: Antheas Kapenekakis <lkml@antheas.dev>
+---
+ drivers/platform/x86/ayaneo-ec.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/platform/x86/ayaneo-ec.c b/drivers/platform/x86/ayaneo-ec.c
+index 08e6793..b1c064f 100644
+--- a/drivers/platform/x86/ayaneo-ec.c
++++ b/drivers/platform/x86/ayaneo-ec.c
+@@ -146,6 +146,14 @@ static const struct dmi_system_id dmi_table[] = {
+ 		},
+ 		.driver_data = (void *)&quirk_ayaneo3,
+ 	},
++	{
++		/* AYANEO NEXT 2 */
++		.matches = {
++			DMI_EXACT_MATCH(DMI_BOARD_VENDOR, "AYA"),
++			DMI_EXACT_MATCH(DMI_BOARD_NAME, "AB09"),
++		},
++		.driver_data = (void *)&quirk_charge_limit,
++	},
+ 	{
+ 		.matches = {
+ 			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Mysten Labs, Inc."),
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Antheas Kapenekakis <lkml@antheas.dev>
+Date: Mon, 2 Nov 2026 18:32:41 +0100
+Subject: [PATCH] [FROM-ML] platform/x86: ayaneo-ec: Add KONKR FIT support
+
+Add a DMI match for KONKR FIT, an Ayaneo sub-brand. The board is similar
+to an Ayaneo 3, with the same display and similar controller firmware.
+However, the controllers are not ejectable. Relevant functionality
+including charge bypass was verified to work, so use quirk_charge_limit.
+
+Signed-off-by: Antheas Kapenekakis <lkml@antheas.dev>
+---
+ drivers/platform/x86/ayaneo-ec.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/platform/x86/ayaneo-ec.c b/drivers/platform/x86/ayaneo-ec.c
+index b1c064f..c31d954 100644
+--- a/drivers/platform/x86/ayaneo-ec.c
++++ b/drivers/platform/x86/ayaneo-ec.c
+@@ -154,6 +154,13 @@ static const struct dmi_system_id dmi_table[] = {
+ 		},
+ 		.driver_data = (void *)&quirk_charge_limit,
+ 	},
++	{
++		.matches = {
++			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "KONKR"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "KONKR FIT"),
++		},
++		.driver_data = (void *)&quirk_charge_limit,
++	},
+ 	{
+ 		.matches = {
+ 			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Mysten Labs, Inc."),

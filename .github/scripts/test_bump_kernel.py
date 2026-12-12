@@ -97,6 +97,12 @@ class RealPkgbuild(unittest.TestCase):
         sums = [c * 64 for c in "abc"[: len(sources)]]
         return bump.bump(text, pkgver, [entry for entry, _url in sources], sums), sums
 
+    def at(self, kernel, pkgver, rc):
+        """The real PKGBUILD of kernel as it stands at another release."""
+        text, _sums = self.move(REAL[kernel], pkgver)
+        self.assertEqual(bump.pkgbuild_value(text, "_rc") if rc else "", rc)
+        return text
+
     def assert_moved(self, old, pkgver, urls):
         new, sums = self.move(old, pkgver)
         self.assertEqual(bump.pkgbuild_value(new, "pkgver"), pkgver)
@@ -118,6 +124,23 @@ class RealPkgbuild(unittest.TestCase):
                 kept = [line for line in changed_lines(old, new) if line.startswith("+ ")]
                 self.assertLessEqual(len(kept), 4, kept)  # pkgver, pkgrel, two checksums at most
                 self.assertEqual(len(old.splitlines()), len(new.splitlines()))
+
+    def test_the_next_release_candidate(self):
+        old = self.at("linux-big74", "7.4.0rc6", "rc6")
+        new = self.assert_moved(old, "7.4.0rc7", ["https://git.kernel.org/torvalds/t/linux-7.4-rc7.tar.gz"])
+        self.assertEqual(bump.pkgbuild_value(new, "_rc"), "rc7")
+        added = {line[2:].strip() for line in changed_lines(old, new) if line.startswith("+ ")}
+        self.assertLessEqual(added, {"_rc=rc7", "pkgver=7.4.0rc7", "pkgrel=1", "'" + "a" * 64 + "'"})
+        self.assertEqual(len(old.splitlines()), len(new.splitlines()))
+
+    def test_the_release_after_its_candidates(self):
+        old = self.at("linux-big74", "7.4.0rc9", "rc9")
+        new = self.assert_moved(old, "7.4.0", [f"{CDN}/linux-7.4.tar.xz"])
+        self.assertIn("\n_rc=\n", new)
+
+    def test_the_first_stable_release_brings_the_patch(self):
+        old = self.at("linux-big74", "7.4.0", "")
+        self.assert_moved(old, "7.4.1", [f"{CDN}/linux-7.4.tar.xz", f"{CDN}/patch-7.4.1.xz"])
 
     def test_a_series_without_rc_refuses_a_candidate(self):
         with self.assertRaises(SystemExit):
