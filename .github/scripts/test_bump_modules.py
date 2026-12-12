@@ -12,6 +12,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(__file__))
 import bump_modules as bump  # noqa: E402
 import watch_manjaro as watch  # noqa: E402
+from test_watch_manjaro import vercmp_sign  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -38,10 +39,28 @@ class Newest(unittest.TestCase):
         get = github({"o/r/tags?per_page=100": tags})
         self.assertEqual(bump.newest("o/r", "tag", get), ("v0.10.0-ogc2", "0.10.0.ogc2"))
 
+    def test_commit_version_rises_on_the_same_day(self):
+        # (old pkgver, commit date, new pkgver): the new one must be an
+        # upgrade for pacman, checked by its vercmp where installed.
+        cases = (
+            ("20261210", "20261211", "20261211"),
+            ("20261211", "20261211", "20261211.1"),
+            ("20261211.1", "20261211", "20261211.2"),
+            ("20261211.105728", "20261215", "20261215"),
+            ("20261211.105728", "20261211", "20261211.105729"),
+        )
+        for old, date, expected in cases:
+            with self.subTest(old=old, date=date):
+                new = bump.commit_pkgver(date, old)
+                self.assertEqual(new, expected)
+                order = vercmp_sign(new, old)
+                if order is not None:
+                    self.assertEqual(order, 1, f"vercmp {new} {old}")
+
     def test_commit_version_rises_with_its_date(self):
         commit = {"sha": SHA, "commit": {"committer": {"date": "2026-11-15T09:20:40Z"}}}
         get = github({"o/r/commits?per_page=1": [commit]})
-        self.assertEqual(bump.newest("o/r", "commit", get), (SHA, "20261115.092040"))
+        self.assertEqual(bump.newest("o/r", "commit", get), (SHA, "20261115"))
 
     def test_hostile_upstream_answers_refused(self):
         """Guards: security refusal: what reaches the PKGBUILD the CI builds and signs."""
@@ -189,7 +208,7 @@ class Bump(unittest.TestCase):
         bump.bump(self.root, github(answers), lambda _d: "sha256sums=('SKIP')")
         directory = watch.module_package(self.series[-1], "nct6687d")
         self.assertEqual(self.value(directory, "_ref"), NEW_SHA)
-        self.assertEqual(self.value(directory, "pkgver"), "20270203.040506")
+        self.assertEqual(self.value(directory, "pkgver"), "20270203")
 
     def test_set_value_needs_exactly_one_line(self):
         for text in ("a=1\n", "pkgver=1\npkgver=2\n"):
