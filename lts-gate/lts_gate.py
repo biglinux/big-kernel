@@ -2,12 +2,14 @@
 """Test the long-term kernel series in testing and promote it to stable.
 
 Each run reads both BigLinux repositories. When testing holds new packages of
-the series linux-big-lts depends on (or of linux-big-lts itself), and every
+the series linux-big-lts depends on (or new metapackages), and every
 module package of the series was rebuilt for the kernel, it boots a VM three
 times (guest/): BigLinux stable with Secure Boot off, to set up the signed
 chain; on, to install the kernel under test; on again, to load each module
 package. When all of it passes it asks Repo Management to move exactly the
-packages testing holds to stable.
+packages testing holds to stable, in one request with each metapackage
+(linux-big, linux-big-*) whose dependencies stable then holds. New
+metapackages alone move without the VM.
 
 A failure is recorded and not retested until testing holds other versions.
 Each new failure, of the gate or of the run, is sent once to Telegram when
@@ -15,6 +17,7 @@ Each new failure, of the gate or of the run, is sent once to Telegram when
 """
 
 import hashlib
+import html
 import io
 import json
 import os
@@ -31,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".github" / "scripts"))
-from watch_manjaro import kernel_rel  # noqa: E402
+from watch_manjaro import kernel_rel, version_key  # noqa: E402
 
 REPO = "https://packages.biglinux.com.br"
 PROMOTE = "https://repo-adm.biglinux.com.br/api/v1/promote"
@@ -81,10 +84,16 @@ class Plan:
     series: str
     # Every package of the series, testing's where it has one.
     test: dict[str, Package]
-    # What testing holds of the series and of linux-big-lts: name -> version.
+    # What moves to stable in one request: name -> version.
     promote: dict[str, str]
+    # What of it the VM must pass first: the series and linux-big-lts.
+    tested: dict[str, str]
+    # What of it moves without the series, while the series waits or failed.
+    untested: dict[str, str]
     # Module packages not yet rebuilt for the kernel under test.
     behind: list[str]
+    # Metapackages left in testing, each with why it waits.
+    waiting: list[str]
 
     @property
     def kernel(self) -> Package:
@@ -133,15 +142,33 @@ def make_plan(testing: dict[str, Package], stable: dict[str, Package]) -> Plan |
     def of_series(name: str) -> bool:
         return name == kernel or name.startswith(f"{kernel}-")
 
-    promote = {
-        name: package.version
+    # Repo Management refuses a version stable already holds.
+    new = {
+        name: package
         for name, package in testing.items()
-        if of_series(name) or name == LTS_META or name.startswith(f"{LTS_META}-")
+        if name not in stable
+        or version_key(package.version) > version_key(stable[name].version)
     }
-    if not promote:
+    promote = {name: p.version for name, p in new.items() if of_series(name)}
+    promote, waiting = add_metapackages(new, stable, promote)
+    if not promote and not waiting:
         return None
+    tested = {
+        name: version
+        for name, version in promote.items()
+        if of_series(name) or name == LTS_META
+    }
+    untested, _ = add_metapackages(
+        {
+            name: p
+            for name, p in new.items()
+            if name not in tested and not of_series(name)
+        },
+        stable,
+        {},
+    )
     test = {name: package for name, package in stable.items() if of_series(name)}
-    test |= {name: package for name, package in testing.items() if of_series(name)}
+    test |= {name: package for name, package in new.items() if of_series(name)}
     if kernel not in test:
         raise GateError(f"{kernel} is in neither repository")
     version = test[kernel].version
@@ -156,7 +183,71 @@ def make_plan(testing: dict[str, Package], stable: dict[str, Package]) -> Plan |
             built_for_kernel = package.version.rsplit("-", 1)[1].split(".")[0] == rel
         if not built_for_kernel:
             behind.append(f"{name} {package.version}")
-    return Plan(series, test, promote, behind)
+    return Plan(series, test, promote, tested, untested, behind, waiting)
+
+
+def add_metapackages(
+    new: dict[str, Package], stable: dict[str, Package], promote: dict[str, str]
+) -> tuple[dict[str, str], list[str]]:
+    """PROMOTE plus the new metapackages stable can take with it, and why the
+    others wait.
+
+    Stable must never hold a package that depends on one it lacks. Every new
+    metapackage starts in the request; one whose linux-big dependency the
+    result lacks waits, and so does one whose new version would leave a
+    package stable keeps without the version it pins. What is left is checked
+    again, until nothing more waits.
+    """
+    promote = dict(promote)
+    metapackages = {
+        name for name in new if name == "linux-big" or name.startswith("linux-big-")
+    }
+    promote |= {name: new[name].version for name in metapackages}
+    before = {name: package.version for name, package in stable.items()}
+    waiting: dict[str, list[str]] = {}
+    while True:
+        result = stable | {name: new[name] for name in promote}
+        after = {name: package.version for name, package in result.items()}
+        held: dict[str, list[str]] = {}
+        for name, package in result.items():
+            for dep in package.depends:
+                if not dep.startswith("linux-big") or satisfied(dep, after):
+                    continue
+                target = DEPENDENCY.fullmatch(dep)[1]
+                if name in metapackages and name in promote:
+                    held.setdefault(name, []).append(f"needs {dep}")
+                elif target in metapackages and satisfied(dep, before):
+                    held.setdefault(target, []).append(
+                        f"would leave {name} without {dep}"
+                    )
+        if not held:
+            break
+        for name, reasons in held.items():
+            promote.pop(name, None)
+            waiting.setdefault(name, []).extend(reasons)
+    return promote, [f"{name} {', '.join(waiting[name])}" for name in sorted(waiting)]
+
+
+DEPENDENCY = re.compile(r"([^<>=]+)(?:(<=|>=|<|>|=)(.+))?")
+
+
+def satisfied(dependency: str, available: dict[str, str]) -> bool:
+    """Whether AVAILABLE meets DEPENDENCY: a name, or name=version.
+
+    As in pacman, a pinned version without a pkgrel matches any pkgrel. The
+    packages here pin with = or not at all; any other operator is never met,
+    so the metapackage waits instead of moving unchecked.
+    """
+    match = DEPENDENCY.fullmatch(dependency)
+    if match is None or match[1] not in available:
+        return False
+    operator, pinned = match[2], match[3]
+    if operator is None:
+        return True
+    have = available[match[1]]
+    if "-" not in pinned:
+        have = have.rsplit("-", 1)[0]
+    return operator == "=" and version_key(have) == version_key(pinned)
 
 
 def fetch(url: str) -> bytes:
@@ -358,7 +449,9 @@ def run_gate(plan: Plan) -> str | None:
             line for line in lines if line.startswith("module ") and " failed" in line
         ]
         if missing or failures:
-            return f"{stage}: missing {missing}; {failures}"
+            return "\n".join(
+                [stage, *(f"missing: {line}" for line in missing), *failures]
+            )
         print(f"{stage}: passed", flush=True)
         if stage == "1-setup":
             subprocess.run(
@@ -408,13 +501,15 @@ def promote(packages: dict[str, str], token: str) -> dict:
         request = urllib.request.Request(url, headers=headers)
 
 
-def notify(text: str) -> None:
-    """Send TEXT to the Telegram chat, unless it is the last notice sent.
+def notify(title: str, detail: str, logs: Path | None = None) -> None:
+    """Send a failure to the Telegram chat, unless it is the last notice sent.
 
+    DETAIL goes in a preformatted block, which Telegram copies with one tap.
     The service exits with an error every run while a failure stands, so the
     same failure is sent once. A notice that cannot be sent is reported and
     leaves the run's result as it was.
     """
+    text = f"{title}\n{detail}"
     last = STATE / "last-notice"
     if last.exists() and last.read_text(encoding="utf-8") == text:
         return
@@ -429,7 +524,8 @@ def notify(text: str) -> None:
         data=json.dumps(
             {
                 "chat_id": chat,
-                "text": f"lts-gate on {socket.gethostname()}: {text}"[:TELEGRAM_LIMIT],
+                "text": notice_html(title, detail, logs),
+                "parse_mode": "HTML",
             }
         ).encode(),
         headers={"Content-Type": "application/json"},
@@ -450,6 +546,32 @@ def notify(text: str) -> None:
     last.write_text(text, encoding="utf-8")
 
 
+def notice_html(title: str, detail: str, logs: Path | None) -> str:
+    """The notice as Telegram HTML, DETAIL cut to fit one message.
+
+    Telegram counts the limit in UTF-16 units of the text without its tags.
+    """
+    header = f"\N{LARGE RED CIRCLE} {title}\nlts-gate on {socket.gethostname()}\n\n"
+    footer = f"\nLogs: {logs}" if logs else ""
+    room = TELEGRAM_LIMIT - utf16_units(header + footer)
+    if utf16_units(detail) > room:
+        cut = detail.encode("utf-16-le")[: 2 * (room - 1)]
+        detail = cut.decode("utf-16-le", errors="ignore") + "\N{HORIZONTAL ELLIPSIS}"
+    lines = [
+        f"\N{LARGE RED CIRCLE} <b>{html.escape(title)}</b>",
+        f"<i>lts-gate on {html.escape(socket.gethostname())}</i>",
+        "",
+        f"<pre>{html.escape(detail)}</pre>",
+    ]
+    if logs:
+        lines.append(f"Logs: <code>{html.escape(str(logs))}</code>")
+    return "\n".join(lines)
+
+
+def utf16_units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
 def save_state(state: dict) -> None:
     path = STATE / "state.json"
     temporary = path.with_suffix(".tmp")
@@ -457,39 +579,53 @@ def save_state(state: dict) -> None:
     temporary.replace(path)
 
 
+def move(packages: dict[str, str]) -> None:
+    if not packages:
+        return
+    reply = promote(packages, TOKEN.read_text().strip())
+    moved = ", ".join(f"{name} {version}" for name, version in sorted(packages.items()))
+    print(f"stable: {reply['status']}: {moved}")
+
+
 def main() -> int:
     STATE.mkdir(parents=True, exist_ok=True)
     plan = make_plan(read_repo("testing"), read_repo("stable"))
     if plan is None:
-        print("testing holds nothing of the long-term series")
+        print("nothing new in testing")
+        return 0
+    for line in plan.waiting:
+        print(f"waiting: {line}")
+    if not plan.tested:
+        move(plan.promote)
         return 0
     kernel = plan.kernel
     if plan.behind:
         print(
             f"waiting for module packages built for {kernel.name} {kernel.version}: {', '.join(plan.behind)}"
         )
+        move(plan.untested)
         return 0
     try:
         state = json.loads((STATE / "state.json").read_text())
     except FileNotFoundError:
         state = {}
-    if state.get("candidate") != plan.promote:
+    if state.get("candidate") != plan.tested:
         print(
             f"testing {kernel.name} {kernel.version} ({len(plan.test)} packages)",
             flush=True,
         )
         reason = run_gate(plan)
-        state = {"candidate": plan.promote, "failure": reason}
+        state = {"candidate": plan.tested, "failure": reason}
         save_state(state)
     if state["failure"]:
-        message = f"{kernel.name} {kernel.version} failed: {state['failure']}; logs in {STATE / 'logs'}"
-        print(message, file=sys.stderr)
-        notify(message)
+        title = f"{kernel.name} {kernel.version} failed"
+        print(
+            f"{title}:\n{state['failure']}\nlogs in {STATE / 'logs'}", file=sys.stderr
+        )
+        notify(title, state["failure"], STATE / "logs")
+        move(plan.untested)
         return 1
-    reply = promote(plan.promote, TOKEN.read_text().strip())
-    print(
-        f"stable: {reply['status']}: {', '.join(f'{n} {v}' for n, v in sorted(plan.promote.items()))}"
-    )
+    move(plan.promote)
     return 0
 
 
@@ -498,8 +634,8 @@ if __name__ == "__main__":
         sys.exit(main())
     except GateError as error:
         print(error, file=sys.stderr)
-        notify(str(error))
+        notify("lts-gate error", str(error))
         sys.exit(1)
     except Exception as error:
-        notify(f"stopped by {type(error).__name__}: {error}")
+        notify(f"lts-gate stopped by {type(error).__name__}", str(error))
         raise
