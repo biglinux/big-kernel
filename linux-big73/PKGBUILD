@@ -19,8 +19,8 @@
 
 _basekernel=7.3
 pkgbase=linux-big73
-pkgver=7.3.8
-pkgrel=2
+pkgver=7.3.9
+pkgrel=1
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -141,7 +141,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
-            '3ae93412aa342bc40fe1bc372308c435505c01b2e266b73c01f55d2ef801523c'
+            'de88e42186c6c93eef0a79ee6893fd3516c1094664be347a7cc04c323c66914c'
             '480a66e086a62bf59ced33b25d443e57341e0416d1f69468725c9372d7a64119'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
