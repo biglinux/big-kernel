@@ -117,7 +117,8 @@ enabled() { local esp; esp=$(find_esp 2>/dev/null) && [[ -f $esp/$ESP_DIR/shimx6
 
 # The GRUB config next to the loader: finds /boot/grub and hands over to the
 # grub.cfg update-grub writes. Unlocks LUKS first when /boot is encrypted,
-# as grub-install does, behind the themed prompt when THEMED is yes. Each
+# as grub-install does. THEMED is no (GRUB asks in plain text), yes (the themed
+# prompt, drawn once) or loop (unlock.cfg redraws it on every attempt). Each
 # probe is checked: a stub without the file system's UUID would leave GRUB at
 # its prompt.
 stub() {
@@ -130,11 +131,21 @@ stub() {
   if [[ $'\n'$abstraction$'\n' == *$'\n'cryptodisk$'\n'* ]]; then
     ids=$(grub-probe --target=cryptodisk_uuid /boot/grub) || die "grub-probe cannot find the encrypted disk of /boot/grub"
     [[ -n $ids ]] || die "grub-probe gave no UUID for the encrypted disk of /boot/grub"
-    [[ $themed == yes ]] && crypto+="set crypt_dir=\$cmdpath/crypt"$'\n'"source \$crypt_dir/prompt.cfg"$'\n'
+    [[ $themed != no ]] && crypto+="set crypt_dir=\$cmdpath/crypt"$'\n'
+    [[ $themed == yes ]] && crypto+="source \$crypt_dir/prompt.cfg"$'\n'
+    local step=0 total
+    total=$(wc -w <<<"$ids")
     for id in $ids; do
+      step=$((step + 1))
+      if [[ $themed == loop ]]; then
+        crypto+="set crypt_uuid=$id"$'\n'
+        ((total == 1)) || crypto+="set crypt_step=$step/$total"$'\n'
+        crypto+="source \$crypt_dir/unlock.cfg"$'\n'
+      fi
+      # Asks nothing for a disk unlock.cfg already opened.
       crypto+="cryptomount -u $id"$'\n'
     done
-    [[ $themed == yes ]] && crypto+="background_image"$'\n'"clear"$'\n'
+    [[ $themed != no ]] && crypto+="background_image"$'\n'"clear"$'\n'
   fi
   cat <<EOF
 # Written by big-secureboot: finds /boot/grub and loads its grub.cfg.
@@ -159,6 +170,15 @@ place() {
   cp -f "$file" "$dest.new" || { rm -f "$dest.new"; return 1; }
   sync "$dest.new"
   mv -f "$dest.new" "$dest"
+}
+
+# Whether the prompt in DIR can redraw itself around an input field: unlock.cfg
+# places its text on the cells of one font, which our signed GRUB has to carry.
+field_prompt_fits() {
+  local font
+  [[ -f $1/unlock.cfg ]] || return 1
+  font=$(sed -n 's/^set gfxterm_font="\(.*\)"$/\1/p' "$1/unlock.cfg")
+  [[ -n $font ]] && LC_ALL=C grep -aqF -- "$font" "$SHARE/grubx64.efi"
 }
 
 distributor() { (set +eu; . /etc/default/grub >/dev/null 2>&1; d=${GRUB_DISTRIBUTOR:-}; printf %s "${d%% *}"); }
@@ -191,7 +211,7 @@ fallback_is_ours() {
 }
 
 install_loaders() {
-  local esp dir name cfg prompt='' themed=no file
+  local esp dir name cfg prompt='' themed=no file files
   esp=$(find_esp)
   # A GRUB shim would refuse must never replace one that boots.
   signed_by_ca "$SHARE/grubx64.efi" ||
@@ -200,6 +220,7 @@ install_loaders() {
     prompt=$(mktemp -d)
     if "$CRYPT_PROMPT" "$prompt"; then
       themed=yes
+      if field_prompt_fits "$prompt"; then themed=loop; fi
     else
       say "big-secureboot: the themed passphrase prompt could not be prepared; GRUB asks in plain text."
     fi
@@ -219,9 +240,14 @@ install_loaders() {
     # The prompt's files before the grub.cfg that reads them. Its font stays
     # out: GRUB loads none from disk under Secure Boot, and ours carries it.
     rm -rf -- "${esp:?}/$dir/crypt"
-    if [[ $themed == yes ]] && grep -q '^cryptomount ' "$cfg"; then
+    if [[ $themed != no ]] && grep -q '^cryptomount ' "$cfg"; then
       mkdir -p "$esp/$dir/crypt/locale"
-      for file in "$prompt"/{prompt.cfg,background.png} "$prompt"/locale/*.mo; do
+      files=("$prompt"/{prompt.cfg,background.png} "$prompt"/locale/*.mo)
+      if [[ $themed == loop ]]; then
+        mkdir -p "$esp/$dir/crypt/unlock-locale"
+        files+=("$prompt"/{unlock.cfg,field.png,wrong.png,giveup.png} "$prompt"/unlock-locale/*.mo)
+      fi
+      for file in "${files[@]}"; do
         [[ -f $file ]] || continue
         place "$file" "$esp/$dir/crypt/${file#"$prompt"/}"
       done
