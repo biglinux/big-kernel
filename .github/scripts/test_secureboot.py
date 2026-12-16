@@ -145,13 +145,13 @@ class TestStub(unittest.TestCase):
 
     SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
 
-    def stub(self, abstraction, themed="no"):
+    def stub(self, abstraction, themed="no", disks="a4f4eb65-a78a-4988-9660-3fec037d8d1a"):
         with tempfile.TemporaryDirectory() as bin_dir:
             # grub-probe's own output on that install: one module a line.
             answers = {
                 "fs_uuid": "ec356ae3-76aa-4bc9-a698-2e97cad8fdf7",
                 "abstraction": abstraction,
-                "cryptodisk_uuid": "a4f4eb65-a78a-4988-9660-3fec037d8d1a",
+                "cryptodisk_uuid": disks,
             }
             cases = "".join(
                 f'  --target={target}) printf "%b\\n" {answer!r} ;;\n'
@@ -192,8 +192,54 @@ class TestStub(unittest.TestCase):
         self.assertLess(draw, unlock)
         self.assertLess(unlock, stub.index("background_image"))
 
+    def test_each_disk_gets_the_field_prompt_before_its_unlock(self):
+        stub = self.stub("cryptodisk\nluks2", themed="loop")
+        uuid = "a4f4eb65-a78a-4988-9660-3fec037d8d1a"
+        order = [
+            stub.index("set crypt_dir=$cmdpath/crypt"),
+            stub.index(f"set crypt_uuid={uuid}"),
+            stub.index("source $crypt_dir/unlock.cfg"),
+            stub.index(f"cryptomount -u {uuid}"),
+            stub.index("background_image"),
+        ]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("prompt.cfg", stub)
+        self.assertNotIn("crypt_step", stub)
+
+    def test_several_disks_are_numbered_and_each_one_is_unlocked(self):
+        """Guards: two identical screens read as a rejected password."""
+        stub = self.stub("cryptodisk\nluks2", themed="loop", disks="first\nsecond")
+        order = [
+            stub.index("set crypt_uuid=first"),
+            stub.index("set crypt_step=1/2"),
+            stub.index("cryptomount -u first"),
+            stub.index("set crypt_uuid=second"),
+            stub.index("set crypt_step=2/2"),
+            stub.index("cryptomount -u second"),
+        ]
+        self.assertEqual(order, sorted(order))
+
     def test_plain_boot_draws_no_prompt(self):
-        self.assertNotIn("prompt.cfg", self.stub("", themed="yes"))
+        for themed in ("yes", "loop"):
+            self.assertNotIn("$crypt_dir", self.stub("", themed=themed))
+
+    def fits(self, unlock_cfg, image):
+        with tempfile.TemporaryDirectory() as tmp:
+            if unlock_cfg is not None:
+                with open(os.path.join(tmp, "unlock.cfg"), "w") as f:
+                    f.write(unlock_cfg)
+            with open(os.path.join(tmp, "grubx64.efi"), "wb") as f:
+                f.write(image)
+            program = f"SHARE={tmp}\neval \"$(sed -n '/^field_prompt_fits() {{/,/^}}/p' {self.SCRIPT})\"\nfield_prompt_fits {tmp}\n"
+            return subprocess.run(["bash", "-c", program]).returncode == 0
+
+    def test_the_field_prompt_needs_its_font_in_our_grub(self):
+        """Guards: regression: a signed GRUB built before the theme shipped the
+        font draws the text in another one, off the field."""
+        cfg = 'set gfxterm_font="Terminus Bold 20"\n'
+        self.assertTrue(self.fits(cfg, b"\0NAME\0Terminus Bold 20\0"))
+        self.assertFalse(self.fits(cfg, b"\0NAME\0Terminus Regular 16\0"))
+        self.assertFalse(self.fits(None, b"\0NAME\0Terminus Bold 20\0"))
 
 
 def load_tpm():
