@@ -61,8 +61,8 @@ _built_with=(
 
 pkgbase=big-secureboot
 pkgname=(big-secureboot big-secureboot-live)
-pkgver=1.3.0
-pkgrel=2
+pkgver=1.3.1
+pkgrel=1
 pkgdesc="Secure Boot for BigLinux, set up as Easy Anti-Cheat requires: shim, a signed GRUB and the BigLinux key"
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
@@ -184,11 +184,12 @@ build() {
   grub-mkimage -O x86_64-efi -p /EFI/big-secureboot --sbat sbat.csv \
     -m memdisk.tar -c early.cfg -o grubx64.efi "${_grub_modules[@]}"
 
-  # The live GRUB. Its theme (biglinux-live, in iso-profiles) names Terminus
-  # 14 and 16 and DejaVu Sans 10; these files carry exactly those names.
+  # The live GRUB. Its themes (biglinux-live, in iso-profiles) name Terminus
+  # 14, 16 and Bold 20 and DejaVu Sans 10; these files carry exactly those names.
   rm -rf live-memdisk
   install -Dm644 -t live-memdisk/fonts /usr/share/grub/unicode.pf2 \
-    /usr/share/grub/ter-u14n.pf2 /usr/share/grub/ter-u16n.pf2
+    /usr/share/grub/ter-u14n.pf2 /usr/share/grub/ter-u16n.pf2 \
+    /usr/share/grub/ter-u20b.pf2
   grub-mkfont -s 10 -o live-memdisk/fonts/dejavu_10.pf2 /usr/share/fonts/TTF/DejaVuSans.ttf
   # The firmware starts it from the ISO's EFI partition, which holds no menu:
   # the ISO's own file system is the one with /boot/grub/kernels.cfg. The
