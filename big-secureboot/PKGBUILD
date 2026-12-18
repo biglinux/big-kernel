@@ -55,7 +55,7 @@ _shimver=16.1-7
 # One 'package=version' a line.
 _built_with=(
   'grub=2:2.16-4'
-  'grub-theme-biglinux=26.12.08-1106'
+  'grub-theme-biglinux=26.12.16-0945'
   'grub-theme-community=1:26.10.31-1730'
 )
 
