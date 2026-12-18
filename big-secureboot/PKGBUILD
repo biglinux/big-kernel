@@ -18,10 +18,10 @@
 #     boot entry;
 #   - the TPM unlock of an encrypted disk, when the user turns it on
 #     (boot.cfg, tpm.py; ../secureboot/TPM.md);
-#   - what Easy Anti-Cheat checks besides Secure Boot: kexec off
-#     (90-big-secureboot.conf) and the Intel IOMMU on (90-big-secureboot.cfg,
-#     a GRUB drop-in). The kernel lockdown comes from linux-big itself, which
-#     locks down when booted with Secure Boot. The boot entries stay the
+#   - what Easy Anti-Cheat checks besides Secure Boot, on the kernel command
+#     line of a boot under Secure Boot only: lockdown, kexec off and the
+#     IOMMU translating device DMA (05_big-secureboot, a GRUB script, and
+#     90-big-secureboot.cfg, a GRUB drop-in). The boot entries stay the
 #     usual ones.
 #
 # big-secureboot-live, built here too, is the same chain for the live ISO:
@@ -61,8 +61,8 @@ _built_with=(
 
 pkgbase=big-secureboot
 pkgname=(big-secureboot big-secureboot-live)
-pkgver=1.3.2
-pkgrel=2
+pkgver=1.3.3
+pkgrel=1
 pkgdesc="Secure Boot for BigLinux, set up as Easy Anti-Cheat requires: shim, a signed GRUB and the BigLinux key"
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
@@ -80,8 +80,8 @@ makedepends=(
 source=(
   "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/os/Packages/s/shim-x64-${_shimver}.x86_64.rpm"
   big-secureboot
+  05_big-secureboot
   90-big-secureboot.cfg
-  90-big-secureboot.conf
   sbat.csv.in
   boot.cfg
   tpm.py
@@ -194,8 +194,12 @@ build() {
   # The firmware starts it from the ISO's EFI partition, which holds no menu:
   # the ISO's own file system is the one with /boot/grub/kernels.cfg. The
   # prefix stays in the memdisk, so "loadfont unicode" finds the font there
-  # and no module is ever read from the ISO, Secure Boot or not.
-  cat > live-memdisk/boot.cfg <<'CFG'
+  # and no module is ever read from the ISO, Secure Boot or not. The live
+  # menu's start entries end with ${big_secureboot_cmdline}: under Secure
+  # Boot, the Easy Anti-Cheat options, from the same source as the installed
+  # system's menu.
+  bash big-secureboot grub-options > live-memdisk/boot.cfg
+  cat >> live-memdisk/boot.cfg <<'CFG'
 for font in (memdisk)/fonts/*.pf2; do loadfont "$font"; done
 if [ ! -f /boot/grub/kernels.cfg ]; then
   search --no-floppy --set=root --file /boot/grub/kernels.cfg
@@ -242,8 +246,8 @@ package_big-secureboot() {
   install -Dm644 big-secureboot-tpm.service "$pkgdir/usr/lib/systemd/system/big-secureboot-tpm.service"
   install -Dm755 big-secureboot "$pkgdir/usr/bin/big-secureboot"
   install -Dm644 tpm.py "$pkgdir/usr/lib/big-secureboot/tpm.py"
+  install -Dm755 05_big-secureboot "$pkgdir/etc/grub.d/05_big-secureboot"
   install -Dm644 90-big-secureboot.cfg "$pkgdir/etc/default/grub.d/90-big-secureboot.cfg"
-  install -Dm644 90-big-secureboot.conf "$pkgdir/usr/lib/sysctl.d/90-big-secureboot.conf"
 }
 
 # What the ISO build copies to the ISO's \EFI\BOOT, under these names.

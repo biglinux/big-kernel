@@ -127,16 +127,40 @@ class TestPackage(unittest.TestCase):
         for needed in ("btrfs", "luks2", "argon2", "tpm", "tpm2_key_protector", "tss2", "gfxmenu", "png"):
             self.assertIn(needed, modules)
 
-    def test_what_easy_anti_cheat_checks_besides_secure_boot(self):
-        with open(os.path.join(self.DIR, "90-big-secureboot.cfg"), encoding="utf-8") as f:
-            grub = f.read()
-        self.assertIn("intel_iommu=on", grub)
-        self.assertIn("iommu.passthrough=0", grub)
-        self.assertIn('${GRUB_CMDLINE_LINUX_DEFAULT}', grub, "the user's own options must stay")
-        with open(os.path.join(self.DIR, "90-big-secureboot.conf"), encoding="utf-8") as f:
-            self.assertRegex(f.read(), r"(?m)^kernel\.kexec_load_disabled = 1$")
-        for name in ("90-big-secureboot.cfg", "90-big-secureboot.conf"):
-            self.assertIn(name, self.text)
+    def test_easy_anti_cheat_options_only_under_secure_boot(self):
+        """Guards: regression: the options Easy Anti-Cheat checks on the kernel
+        command line reach the installed kernels' entries, but only when GRUB
+        started under Secure Boot (it sets lockdown=y then). The variable's name
+        is a contract with the live menu in iso-profiles."""
+        # Epic's EAC Linux v2 setup guide, Fedora: the options it adds.
+        wanted = {"lockdown=integrity", "sysctl.kernel.kexec_load_disabled=1", "intel_iommu=on", "iommu.passthrough=0"}
+        with open(os.path.join(self.DIR, "05_big-secureboot"), encoding="utf-8") as f:
+            self.assertRegex(f.read(), r"(?m)^exec /usr/bin/big-secureboot grub-options$")
+        script = subprocess.run(
+            ["bash", os.path.join(self.DIR, "big-secureboot"), "grub-options"],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        match = re.fullmatch(
+            r'if \[ "\$\{lockdown\}" = "y" \]; then\n'
+            r'  set big_secureboot_cmdline="([^"]*)"\n'
+            r"  export big_secureboot_cmdline\nfi\n",
+            script,
+        )
+        self.assertIsNotNone(match, script)
+        self.assertEqual(set(match[1].split()), wanted)
+        # Sourced as grub-mkconfig does: the user's options stay, and the
+        # variable reaches grub.cfg unexpanded, for GRUB to expand at boot.
+        dropin = subprocess.run(
+            ["sh", "-c", '. "$1"; printf %s "$GRUB_CMDLINE_LINUX_DEFAULT"', "sh",
+             os.path.join(self.DIR, "90-big-secureboot.cfg")],
+            env={"PATH": os.environ["PATH"], "GRUB_CMDLINE_LINUX_DEFAULT": "quiet splash"},
+            capture_output=True, text=True, check=True,
+        ).stdout
+        self.assertEqual(dropin, "quiet splash ${big_secureboot_cmdline}")
+        # The live GRUB sets the same variable for the live menu's start entries.
+        self.assertIn("bash big-secureboot grub-options > live-memdisk/boot.cfg\n  cat >> live-memdisk/boot.cfg <<", self.text)
+        self.assertIn('install -Dm755 05_big-secureboot "$pkgdir/etc/grub.d/05_big-secureboot"', self.text)
+        self.assertIn('install -Dm644 90-big-secureboot.cfg "$pkgdir/etc/default/grub.d/90-big-secureboot.cfg"', self.text)
 
 
 class TestStub(unittest.TestCase):

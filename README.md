@@ -604,9 +604,14 @@ The package brings:
 - `big-secureboot-tpm.service`, enabled by `big-secureboot tpm enable`, which
   seals the disk key again for the installed shim and GRUB when the boot
   chain changed (`secureboot/TPM.md`), sandboxed.
-- What Easy Anti-Cheat Linux v2 checks besides Secure Boot: kexec off
-  (`/usr/lib/sysctl.d/90-big-secureboot.conf`) and the Intel IOMMU on
-  (`intel_iommu=on`, through `/etc/default/grub.d/90-big-secureboot.cfg`).
+- What Easy Anti-Cheat Linux v2 checks besides Secure Boot, on the kernel
+  command line, where the boot measurements record it: `lockdown=integrity`,
+  `sysctl.kernel.kexec_load_disabled=1`, `intel_iommu=on` and
+  `iommu.passthrough=0`. GRUB adds them to the entries of the installed
+  kernels, only when it started under Secure Boot
+  (`/etc/grub.d/05_big-secureboot`, `/etc/default/grub.d/90-big-secureboot.cfg`);
+  snapshot entries go without them. The live ISO's two start entries get them
+  the same way, from the GRUB of `big-secureboot-live`.
 
 It installs in its own ESP directory, `\EFI\big-secureboot`, with its own
 firmware boot entry, which the grub package's hooks never touch. They do

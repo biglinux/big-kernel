@@ -1,0 +1,4 @@
+#!/bin/sh
+# big-secureboot: the Easy Anti-Cheat kernel options, for a boot under Secure
+# Boot only; /etc/default/grub.d/90-big-secureboot.cfg puts them on the entries.
+exec /usr/bin/big-secureboot grub-options
