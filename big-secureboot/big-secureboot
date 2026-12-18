@@ -742,11 +742,13 @@ cmd_status() {
     tainted=unknown
   fi
   [[ ,$(cat /sys/kernel/security/lsm 2>/dev/null), == *,bpf,* ]] && bpf=yes
-  local cmdline option options=yes
-  cmdline=" $(</proc/cmdline) "
-  for option in $KERNEL_OPTIONS; do
-    [[ $cmdline == *" $option "* ]] || options=no
-  done
+  local cmdline option options=no
+  if { cmdline=$(</proc/cmdline); } 2>/dev/null; then
+    options=yes
+    for option in $KERNEL_OPTIONS; do
+      [[ " $cmdline " == *" $option "* ]] || options=no
+    done
+  fi
   # The TPM unlock: off, active or recovery-required, which tpm.py records
   # with its reason. Its directory is root's.
   local unlock=off reason='' name value
