@@ -17,6 +17,9 @@
 #                                         (the pacman hook)
 #   big-secureboot record                 write the status where users read
 #                                         it (at boot, and after each change)
+#   big-secureboot grub-options           the GRUB script that adds the Easy
+#                                         Anti-Cheat options under Secure
+#                                         Boot (grub-mkconfig runs it)
 #   big-secureboot tpm enable|disable     unlock the encrypted disk with the
 #                                         TPM instead of the passphrase
 #   big-secureboot tpm reseal             seal the TPM key again for the
@@ -49,12 +52,13 @@
 # enrolled, "refresh" (the package upgrade) requests the CA and the removal
 # of the old key, both confirmed on the same blue screen at the next boot.
 #
-# Easy Anti-Cheat also wants the kernel locked down, kexec off and the IOMMU
-# on. linux-big locks itself down when booted with Secure Boot
-# (CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT); the package turns kexec off
-# (/usr/lib/sysctl.d/90-big-secureboot.conf) and adds intel_iommu=on to the
-# boot menu (/etc/default/grub.d/90-big-secureboot.cfg). The boot entries
-# stay the usual ones.
+# Easy Anti-Cheat also wants lockdown, kexec off and the IOMMU translating
+# device DMA, asked for on the kernel command line GRUB measures
+# (KERNEL_OPTIONS). Only a boot under Secure Boot gets them:
+# /etc/grub.d/05_big-secureboot sets a GRUB variable to them when GRUB is
+# locked down, and /etc/default/grub.d/90-big-secureboot.cfg puts that
+# variable on the entries of the installed kernels. The boot entries stay the
+# usual ones.
 
 set -euo pipefail
 
@@ -67,6 +71,9 @@ LOADER='\EFI\big-secureboot\shimx64.efi'
 CERT=$SHARE/big-secureboot.der
 RETIRED=$SHARE/retired
 PASSWORD=big
+# What Easy Anti-Cheat Linux v2 checks on the measured kernel command line,
+# as Epic's setup guide gives it for Fedora.
+KERNEL_OPTIONS='lockdown=integrity sysctl.kernel.kexec_load_disabled=1 intel_iommu=on iommu.passthrough=0'
 # "status --json" as root last saw it, for programs that run as a user: the
 # MokList and the ESP are root's.
 RECORD=/run/big-secureboot/status.json
@@ -535,7 +542,6 @@ Old crash dumps kept by the firmware usually fill it: ls /sys/firmware/efi/efiva
   ensure_boot_entry
   update-grub >/dev/null 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg >/dev/null 2>&1 ||
     say "Warning: the GRUB menu could not be updated; run update-grub."
-  sysctl -q -p /usr/lib/sysctl.d/90-big-secureboot.conf || true
   say "Boot loaders installed in $(find_esp)/$ESP_DIR, boot entry \"$LABEL\" in place."
   if [[ $kernels == *' unsigned'* ]]; then
     say "These kernels are not signed and do not start with Secure Boot on; pick linux-big in the menu:"
@@ -736,6 +742,11 @@ cmd_status() {
     tainted=unknown
   fi
   [[ ,$(cat /sys/kernel/security/lsm 2>/dev/null), == *,bpf,* ]] && bpf=yes
+  local cmdline option options=yes
+  cmdline=" $(</proc/cmdline) "
+  for option in $KERNEL_OPTIONS; do
+    [[ $cmdline == *" $option "* ]] || options=no
+  done
   # The TPM unlock: off, active or recovery-required, which tpm.py records
   # with its reason. Its directory is root's.
   local unlock=off reason='' name value
@@ -752,9 +763,9 @@ cmd_status() {
   if [[ ${1:-} == --json ]]; then
     reason=${reason//\\/\\\\}
     reason=${reason//\"/\\\"}
-    printf '{"uefi":"%s","secure_boot":"%s","firmware_trusts_shim":"%s","loaders":"%s","boot_entry":"%s","fallback":"%s","key":"%s","other_moks":%s,"signed_kernel":"%s","lockdown":"%s","iommu":"%s","kexec_disabled":"%s","tpm2":"%s","linux_big":"%s","unsigned_module_loaded":"%s","bpf_lsm":"%s","tpm_unlock":"%s","tpm_unlock_reason":"%s"}\n' \
+    printf '{"uefi":"%s","secure_boot":"%s","firmware_trusts_shim":"%s","loaders":"%s","boot_entry":"%s","fallback":"%s","key":"%s","other_moks":%s,"signed_kernel":"%s","lockdown":"%s","iommu":"%s","kexec_disabled":"%s","tpm2":"%s","linux_big":"%s","unsigned_module_loaded":"%s","bpf_lsm":"%s","kernel_options":"%s","tpm_unlock":"%s","tpm_unlock_reason":"%s"}\n' \
       "$uefi" "$secure_boot" "$trusts" "$loaders" "$entry" "$fallback" "$key" "${others:-0}" "$signed" \
-      "${lockdown:-none}" "$iommu" "$kexec" "$tpm" "$linux_big" "$tainted" "$bpf" "$unlock" "$reason"
+      "${lockdown:-none}" "$iommu" "$kexec" "$tpm" "$linux_big" "$tainted" "$bpf" "$options" "$unlock" "$reason"
     return 0
   fi
   local pass=0 fail=0
@@ -808,6 +819,7 @@ cmd_status() {
   check "TPM 2.0" "$tpm"
   check "kernel linux-big" "$linux_big"
   check "no unsigned module loaded" "$tainted" no
+  check "options on the kernel command line: $KERNEL_OPTIONS" "$options"
   check "IOMMU translating device DMA" "$iommu" translated
   local locked=no
   [[ $lockdown == integrity || $lockdown == confidentiality ]] && locked=yes
@@ -848,6 +860,15 @@ cmd_tpm() {
   [[ $1 == reseal ]] || cmd_record
 }
 
+# The menu's part of KERNEL_OPTIONS, for grub-mkconfig. GRUB sets "lockdown"
+# to y only when it started under Secure Boot; the export carries the
+# variable into the entries of submenus.
+cmd_grub_options() {
+  # shellcheck disable=SC2016 # GRUB expands ${lockdown}, not this shell.
+  printf 'if [ "${lockdown}" = "y" ]; then\n  set big_secureboot_cmdline="%s"\n  export big_secureboot_cmdline\nfi\n' \
+    "$KERNEL_OPTIONS"
+}
+
 case ${1:-} in
   enable)  shift; cmd_enable "$@" ;;
   disable) shift; cmd_disable "$@" ;;
@@ -855,6 +876,7 @@ case ${1:-} in
   record)  cmd_record ;;
   kernels) cmd_kernels ;;
   status)  shift; cmd_status "$@" ;;
+  grub-options) cmd_grub_options ;;
   tpm)     shift; cmd_tpm "$@" ;;
-  *) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '2,26s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
