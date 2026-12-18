@@ -9,9 +9,9 @@ post_install() {
   /usr/bin/big-secureboot enable --auto || true
 }
 
-# New loaders reach the ESP, when enabled; the menu follows the new
-# /etc/grub.d/05_big-secureboot and /etc/default/grub.d/90-big-secureboot.cfg,
-# written by zz-update-grub.hook at the end of the transaction where it exists.
+# New loaders reach the ESP, when enabled; zz-update-grub.hook, where it
+# exists, writes the menu again at the end of the transaction, from the
+# package's files in /etc/grub.d and /etc/default/grub.d.
 post_upgrade() {
   # The unit came with 1.3.0; later upgrades keep what the administrator chose.
   if (( $(vercmp "$2" 1.3.0) < 0 )); then

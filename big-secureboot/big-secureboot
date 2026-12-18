@@ -822,6 +822,9 @@ cmd_status() {
   check "kernel linux-big" "$linux_big"
   check "no unsigned module loaded" "$tainted" no
   check "options on the kernel command line: $KERNEL_OPTIONS" "$options"
+  if [[ $options == no && $secure_boot == yes ]]; then
+    say "          GRUB adds them at the next start of an installed kernel (a snapshot entry goes without)"
+  fi
   check "IOMMU translating device DMA" "$iommu" translated
   local locked=no
   [[ $lockdown == integrity || $lockdown == confidentiality ]] && locked=yes
@@ -862,9 +865,10 @@ cmd_tpm() {
   [[ $1 == reseal ]] || cmd_record
 }
 
-# The menu's part of KERNEL_OPTIONS, for grub-mkconfig. GRUB sets "lockdown"
-# to y only when it started under Secure Boot; the export carries the
-# variable into the entries of submenus.
+# The menu's part of KERNEL_OPTIONS, for grub-mkconfig and for the live GRUB's
+# memdisk boot.cfg (PKGBUILD). GRUB sets "lockdown" to y only when it started
+# under Secure Boot; the export carries the variable into the entries of
+# submenus.
 cmd_grub_options() {
   # shellcheck disable=SC2016 # GRUB expands ${lockdown}, not this shell.
   printf 'if [ "${lockdown}" = "y" ]; then\n  set big_secureboot_cmdline="%s"\n  export big_secureboot_cmdline\nfi\n' \

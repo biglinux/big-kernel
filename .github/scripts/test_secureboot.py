@@ -129,8 +129,9 @@ class TestPackage(unittest.TestCase):
 
     def test_easy_anti_cheat_options_only_under_secure_boot(self):
         """Guards: regression: the options Easy Anti-Cheat checks on the kernel
-        command line reach every Linux entry, but only when GRUB started under
-        Secure Boot (it sets lockdown=y then)."""
+        command line reach the installed kernels' entries, but only when GRUB
+        started under Secure Boot (it sets lockdown=y then). The variable's name
+        is a contract with the live menu in iso-profiles."""
         # Epic's EAC Linux v2 setup guide, Fedora: the options it adds.
         wanted = {"lockdown=integrity", "sysctl.kernel.kexec_load_disabled=1", "intel_iommu=on", "iommu.passthrough=0"}
         with open(os.path.join(self.DIR, "05_big-secureboot"), encoding="utf-8") as f:
@@ -139,10 +140,14 @@ class TestPackage(unittest.TestCase):
             ["bash", os.path.join(self.DIR, "big-secureboot"), "grub-options"],
             capture_output=True, text=True, check=True,
         ).stdout
-        match = re.fullmatch(r'if \[ "\$\{lockdown\}" = "y" \]; then\n  set (\w+)="([^"]*)"\n  export \1\nfi\n', script)
+        match = re.fullmatch(
+            r'if \[ "\$\{lockdown\}" = "y" \]; then\n'
+            r'  set big_secureboot_cmdline="([^"]*)"\n'
+            r"  export big_secureboot_cmdline\nfi\n",
+            script,
+        )
         self.assertIsNotNone(match, script)
-        variable, options = match.groups()
-        self.assertEqual(set(options.split()), wanted)
+        self.assertEqual(set(match[1].split()), wanted)
         # Sourced as grub-mkconfig does: the user's options stay, and the
         # variable reaches grub.cfg unexpanded, for GRUB to expand at boot.
         dropin = subprocess.run(
@@ -151,7 +156,7 @@ class TestPackage(unittest.TestCase):
             env={"PATH": os.environ["PATH"], "GRUB_CMDLINE_LINUX_DEFAULT": "quiet splash"},
             capture_output=True, text=True, check=True,
         ).stdout
-        self.assertEqual(dropin, "quiet splash ${" + variable + "}")
+        self.assertEqual(dropin, "quiet splash ${big_secureboot_cmdline}")
         # The live GRUB sets the same variable for the live menu's start entries.
         self.assertIn("bash big-secureboot grub-options > live-memdisk/boot.cfg\n  cat >> live-memdisk/boot.cfg <<", self.text)
         self.assertIn('install -Dm755 05_big-secureboot "$pkgdir/etc/grub.d/05_big-secureboot"', self.text)
