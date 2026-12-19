@@ -1,0 +1,44 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sat, 19 Dec 2026 01:10:00 -0300
+Subject: [PATCH] x86/microcode/amd: keep the SHA check under Secure Boot
+
+microcode.amd_sha_check=off makes the loader take any microcode patch on a
+Zen 1 to Zen 5 CPU whose firmware still runs a revision with the broken
+signature check. The patch comes from the unsigned initrd and the option
+is read before the lockdown level is set, so under Secure Boot root could
+load microcode of its own. Ignore the option when the firmware booted the
+kernel with Secure Boot enabled, behind CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT.
+
+---
+--- a/arch/x86/kernel/cpu/microcode/amd.c
++++ b/arch/x86/kernel/cpu/microcode/amd.c
+@@ -22,6 +22,7 @@
+ #define pr_fmt(fmt) "microcode: " fmt
+ 
+ #include <linux/earlycpio.h>
++#include <linux/efi.h>
+ #include <linux/firmware.h>
+ #include <linux/bsearch.h>
+ #include <linux/uaccess.h>
+@@ -786,9 +787,18 @@
+ 
+ 	if (cmdline_find_option(boot_command_line, "microcode.amd_sha_check", buf, 4)) {
+ 		if (!strncmp(buf, "off", 3)) {
+-			sha_check = false;
+-			pr_warn_once("It is a very very bad idea to disable the blobs SHA check!\n");
+-			add_taint(TAINT_CPU_OUT_OF_SPEC, LOCKDEP_STILL_OK);
++			/*
++			 * The initrd the microcode comes from is not signed, and
++			 * lockdown is not set yet: Secure Boot decides here.
++			 */
++			if (IS_ENABLED(CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT) &&
++			    boot_params.secure_boot == efi_secureboot_mode_enabled) {
++				pr_warn_once("Secure Boot: ignoring microcode.amd_sha_check=off\n");
++			} else {
++				sha_check = false;
++				pr_warn_once("It is a very very bad idea to disable the blobs SHA check!\n");
++				add_taint(TAINT_CPU_OUT_OF_SPEC, LOCKDEP_STILL_OK);
++			}
+ 		}
+ 	}
+ 

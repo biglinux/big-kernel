@@ -8,16 +8,23 @@ Secure Boot verifies the kernel image, but a kernel that still loads
 unsigned modules or kexecs unsigned images lets anyone with root replace
 what was verified. Fedora, Ubuntu and Debian carry a patch to the same
 effect (originally by David Howells); this is a minimal version of it: the
-architecture calls the lockdown LSM once it has read the Secure Boot state,
-before the initrd and the ACPI table upgrade are processed, so lockdown
-covers them too. That needs the lockdown LSM initialised early
-(SECURITY_LOCKDOWN_LSM_EARLY). With Secure Boot disabled nothing changes.
+architecture sets the lockdown level once it has read the Secure Boot
+state. That needs the lockdown LSM initialized early
+(SECURITY_LOCKDOWN_LSM_EARLY). With Secure Boot disabled the level stays
+what lockdown= set.
+
+Since 6.12, where the LSM hooks became static calls, setup_arch() runs
+before early_security_init() registers the lockdown hook, so there
+security_locked_down() allows everything even when lockdown= or the Secure
+Boot state has already set the level: an ACPI table in the unsigned initrd,
+or an RSDP given with acpi_rsdp=, would still be used.
+lockdown_early_locked_down() checks the level directly, and the ACPI table
+upgrade and the RSDP lookup call it as well.
 
 ---
-diff -ruN a/arch/x86/kernel/setup.c b/arch/x86/kernel/setup.c
---- a/arch/x86/kernel/setup.c	2026-11-09 14:16:07.511891400 -0300
-+++ b/arch/x86/kernel/setup.c	2026-11-09 14:16:07.551638444 -0300
-@@ -11,6 +11,7 @@
+--- a/arch/x86/kernel/setup.c
++++ b/arch/x86/kernel/setup.c
+@@ -12,6 +12,7 @@
  #include <linux/crash_dump.h>
  #include <linux/dma-map-ops.h>
  #include <linux/efi.h>
@@ -25,7 +32,7 @@ diff -ruN a/arch/x86/kernel/setup.c b/arch/x86/kernel/setup.c
  #include <linux/hugetlb.h>
  #include <linux/ima.h>
  #include <linux/init_ohci1394_dma.h>
-@@ -1163,6 +1164,9 @@
+@@ -1175,6 +1176,9 @@
  			break;
  		case efi_secureboot_mode_enabled:
  			pr_info("Secure boot enabled\n");
@@ -35,10 +42,33 @@ diff -ruN a/arch/x86/kernel/setup.c b/arch/x86/kernel/setup.c
  			break;
  		default:
  			pr_info("Secure boot could not be determined\n");
-diff -ruN a/include/linux/security.h b/include/linux/security.h
---- a/include/linux/security.h	2026-11-09 14:16:07.519891490 -0300
-+++ b/include/linux/security.h	2026-11-09 14:16:07.550753416 -0300
-@@ -170,6 +170,10 @@
+--- a/drivers/acpi/osl.c
++++ b/drivers/acpi/osl.c
+@@ -203,7 +203,8 @@
+ 	 * specific location (if appropriate) so it can be carried
+ 	 * over further kexec()s.
+ 	 */
+-	if (acpi_rsdp && !security_locked_down(LOCKDOWN_ACPI_TABLES)) {
++	if (acpi_rsdp && !security_locked_down(LOCKDOWN_ACPI_TABLES) &&
++	    !lockdown_early_locked_down(LOCKDOWN_ACPI_TABLES)) {
+ 		acpi_arch_set_root_pointer(acpi_rsdp);
+ 		return acpi_rsdp;
+ 	}
+--- a/drivers/acpi/tables.c
++++ b/drivers/acpi/tables.c
+@@ -487,7 +487,8 @@
+ 	if (table_nr == 0)
+ 		return;
+ 
+-	if (security_locked_down(LOCKDOWN_ACPI_TABLES)) {
++	if (security_locked_down(LOCKDOWN_ACPI_TABLES) ||
++	    lockdown_early_locked_down(LOCKDOWN_ACPI_TABLES)) {
+ 		pr_notice("kernel is locked down, ignoring table override\n");
+ 		return;
+ 	}
+--- a/include/linux/security.h
++++ b/include/linux/security.h
+@@ -170,6 +170,19 @@
  
  extern const char *const lockdown_reasons[LOCKDOWN_CONFIDENTIALITY_MAX+1];
  
@@ -46,12 +76,20 @@ diff -ruN a/include/linux/security.h b/include/linux/security.h
 +void __init lock_kernel_down_secure_boot(void);
 +#endif
 +
++#ifdef CONFIG_SECURITY_LOCKDOWN_LSM
++int __init lockdown_early_locked_down(enum lockdown_reason what);
++#else
++static inline int lockdown_early_locked_down(enum lockdown_reason what)
++{
++	return 0;
++}
++#endif
++
  /* These functions are in security/commoncap.c */
  extern int cap_capable(const struct cred *cred, struct user_namespace *ns,
  		       int cap, unsigned int opts);
-diff -ruN a/security/lockdown/Kconfig b/security/lockdown/Kconfig
---- a/security/lockdown/Kconfig	2026-11-09 14:16:07.517891468 -0300
-+++ b/security/lockdown/Kconfig	2026-11-09 14:16:07.544219220 -0300
+--- a/security/lockdown/Kconfig
++++ b/security/lockdown/Kconfig
 @@ -16,6 +16,18 @@
  	  subsystem is fully initialised. If enabled, lockdown will
  	  unconditionally be called before any other LSMs.
@@ -71,9 +109,8 @@ diff -ruN a/security/lockdown/Kconfig b/security/lockdown/Kconfig
  choice
  	prompt "Kernel default lockdown mode"
  	default LOCK_DOWN_KERNEL_FORCE_NONE
-diff -ruN a/security/lockdown/lockdown.c b/security/lockdown/lockdown.c
---- a/security/lockdown/lockdown.c	2026-11-09 14:16:07.514891434 -0300
-+++ b/security/lockdown/lockdown.c	2026-11-09 14:16:07.549109585 -0300
+--- a/security/lockdown/lockdown.c
++++ b/security/lockdown/lockdown.c
 @@ -52,6 +52,19 @@
  
  early_param("lockdown", lockdown_param);
@@ -94,3 +131,22 @@ diff -ruN a/security/lockdown/lockdown.c b/security/lockdown/lockdown.c
  /**
   * lockdown_is_locked_down - Find out if the kernel is locked down
   * @what: Tag to use in notice generated if lockdown is in effect
+@@ -72,6 +85,18 @@
+ 	return 0;
+ }
+ 
++/**
++ * lockdown_early_locked_down - Check lockdown before the LSM hooks exist
++ * @what: Tag to use in notice generated if lockdown is in effect
++ *
++ * security_locked_down() allows everything until early_security_init(),
++ * which runs after setup_arch(). Returns -EPERM when @what is locked down.
++ */
++int __init lockdown_early_locked_down(enum lockdown_reason what)
++{
++	return lockdown_is_locked_down(what);
++}
++
+ static struct security_hook_list lockdown_hooks[] __ro_after_init = {
+ 	LSM_HOOK_INIT(locked_down, lockdown_is_locked_down),
+ };
