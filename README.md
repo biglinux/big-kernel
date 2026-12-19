@@ -629,9 +629,10 @@ Only signed modules load then: the packaged ones (`linux-bigNN-nvidia*`, …)
 are signed, while a module built locally by DKMS is not. Hibernation is not
 available either. The initramfs and the command line are not signed, so
 under any lockdown, `lockdown=` included, ACPI tables from the initramfs and
-`acpi_rsdp=` are refused. With Secure Boot off and no `lockdown=`, nothing
-changes. Under Secure Boot, only linux-big boots, since it is the kernel
-signed with the BigLinux key.
+`acpi_rsdp=` are refused, and under Secure Boot `microcode.amd_sha_check=off`
+is ignored (`0301-x86-microcode-amd-keep-the-SHA-check-under-Secure-Boot.patch`).
+With Secure Boot off and no `lockdown=`, nothing changes. Under Secure Boot,
+only linux-big boots, since it is the kernel signed with the BigLinux key.
 
 ---
 

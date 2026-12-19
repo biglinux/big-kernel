@@ -145,6 +145,7 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         # BigLinux: lock down in Secure Boot mode, as Fedora, Ubuntu and
         # Debian do (big-secureboot)
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
+        0301-x86-microcode-amd-keep-the-SHA-check-under-Secure-Boot.patch
 )
 sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
             'e553c0fbfaecf464650d5086f989042df4430b7c05a68550e3ddbf6ddc468461'
@@ -203,7 +204,8 @@ sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
             'd6582c06e7b2386f41fdf8465554e5058a1d1a5ca3a90560b77b630652346fd4'
             'bd34498df4e29df46ea9ab7ce7a82e004dd3a7551adac28a3c402fae7f842918'
-            '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d')
+            '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
+            'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad')
 
 _srcdir="linux-${_basekernel}${_rc:+-$_rc}"
 

@@ -62,20 +62,47 @@ class TestLockdown(unittest.TestCase):
     """Booted with Secure Boot, linux-big locks itself down (integrity), as
     Easy Anti-Cheat requires: only signed modules load."""
 
-    PATCH = "0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch"
+    PATCHES = (
+        "0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch",
+        "0301-x86-microcode-amd-keep-the-SHA-check-under-Secure-Boot.patch",
+    )
 
-    def test_every_series_carries_the_patch_and_the_options(self):
+    def test_every_series_carries_the_patches_and_the_options(self):
         kernels = list(pkgbuilds(r"linux-big[0-9]+"))
         self.assertTrue(kernels)
         for name, text in kernels:
             with self.subTest(name):
-                self.assertIn(self.PATCH, text)
-                self.assertTrue(os.path.isfile(os.path.join(ROOT, name, self.PATCH)))
+                for patch in self.PATCHES:
+                    self.assertIn(patch, text)
+                    self.assertTrue(os.path.isfile(os.path.join(ROOT, name, patch)))
                 with open(os.path.join(ROOT, name, "config"), encoding="utf-8") as f:
                     config = f.read()
                 for option in ("CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y", "CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT=y"):
                     self.assertIn(option + "\n", config)
                     self.assertIn("  " + option + "\n", text, "prepare() must check it survives")
+
+    def test_the_patches_check_before_the_lsm_hooks_exist(self):
+        """Guards: security refusal: a refreshed patch that drops one of these
+        hunks still applies, and the kernel takes initrd ACPI tables, acpi_rsdp=
+        or unchecked microcode under Secure Boot again."""
+        expected = {
+            self.PATCHES[0]: {
+                "drivers/acpi/tables.c": "lockdown_early_locked_down(LOCKDOWN_ACPI_TABLES)",
+                "drivers/acpi/osl.c": "lockdown_early_locked_down(LOCKDOWN_ACPI_TABLES)",
+            },
+            self.PATCHES[1]: {
+                "arch/x86/kernel/cpu/microcode/amd.c": "efi_secureboot_mode_enabled",
+            },
+        }
+        for name, _ in pkgbuilds(r"linux-big[0-9]+"):
+            for patch, needed in expected.items():
+                with self.subTest(name=name, patch=patch):
+                    with open(os.path.join(ROOT, name, patch), encoding="utf-8") as f:
+                        parts = re.split(r"^\+\+\+ b/(\S+)\n", f.read(), flags=re.MULTILINE)
+                    hunks = dict(zip(parts[1::2], parts[2::2]))
+                    for path, call in needed.items():
+                        added = [line for line in hunks.get(path, "").splitlines() if line.startswith("+")]
+                        self.assertTrue(any(call in line for line in added), f"{path} must add {call}")
 
 
 class TestCertificate(unittest.TestCase):
