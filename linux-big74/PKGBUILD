@@ -24,7 +24,7 @@ _basekernel=7.4
 _rc=rc6
 pkgbase=linux-big74
 pkgver=7.4.0rc6
-pkgrel=1
+pkgrel=2
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -203,7 +203,7 @@ sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
             'd6582c06e7b2386f41fdf8465554e5058a1d1a5ca3a90560b77b630652346fd4'
             'bd34498df4e29df46ea9ab7ce7a82e004dd3a7551adac28a3c402fae7f842918'
-            '44be4bc1911684ea1126b2bcda90c4a443b4b66befe28be5ea8eab02c9adf04e')
+            '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d')
 
 _srcdir="linux-${_basekernel}${_rc:+-$_rc}"
 
