@@ -3,7 +3,6 @@
 # linux-big73: the BigLinux kernel, 7.3 series.
 #
 # kernel.org sources, Manjaro's configuration and hardware patches, and on top:
-#   - the BORE scheduler (Masahito Suzuki, firelzrd/bore-scheduler)
 #   - the ADIOS I/O scheduler (Masahito Suzuki, firelzrd/adios)
 #   - the POC idle CPU selector (Masahito Suzuki, firelzrd/poc-selector)
 #   - BigLinux's Intel Xe fixes, sent upstream
@@ -104,7 +103,6 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
         0010-brost-scope-lnl-flush-wa.patch
         # Schedulers
-        0200-sched-bore-7.0.1.patch
         0201-block-adios-3.3.0r2.patch
         0202-sched-poc-selector-v3.0.2.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
@@ -144,7 +142,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'de88e42186c6c93eef0a79ee6893fd3516c1094664be347a7cc04c323c66914c'
-            'db53f85fb1bd3ddab9788a996a597142df310426d7a5ea1b7a9bc1f2a1083292'
+            '903c363e02a8e14a591e780002a0153d30a0d2991b0af5fedebf16f49dbdb8c6'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
@@ -180,7 +178,6 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
             'eb4be3acedd744b5c03522fc87af945fe4a3253a4b758f8e0ef715f7a48b1781'
-            '59349771e5cde001b5456b29b9d302f5dca9cdbe60beb43d1161a85b21c1a82d'
             '4f186fa06bfb0e0e08320cb53a38afebe6d9eaa5c820396015c59f993bf8e1b6'
             'c22730f2c67d86ed8bf20a2873652140eef60a87303678b20da0091b2a5f4658'
             'b6959fae413a4537f7dedbde18c20d767ef63c33b9d1ec0a9f21d0251672408f'
@@ -225,7 +222,6 @@ _required_options=(
   CONFIG_CC_IS_CLANG=y
   CONFIG_LTO_CLANG_THIN=y
   CONFIG_AUTOFDO_CLANG=y
-  CONFIG_SCHED_BORE=y
   CONFIG_SCHED_POC_SELECTOR=y
   CONFIG_MQ_IOSCHED_ADIOS=y
   CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
@@ -336,7 +332,7 @@ check() {
 }
 
 _package() {
-  pkgdesc="The BigLinux kernel and modules: BORE, ADIOS, POC, Clang ThinLTO and Intel Xe fixes"
+  pkgdesc="The BigLinux kernel and modules: ADIOS, POC, Clang ThinLTO and Intel Xe fixes"
   depends=(
     'coreutils'
     'initramfs'

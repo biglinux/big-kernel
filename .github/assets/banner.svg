@@ -780,12 +780,12 @@
   <text x="580" y="364" font-family="Inter" font-weight="400" font-size="24" fill="#9aa3c7">Tuned for gaming, fast for everyone.</text>
   <!-- what makes it different -->
   <g font-family="Inter" font-weight="600" font-size="19" fill="#e6e8f5">
-    <rect x="580" y="408" width="176" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
-    <text x="668" y="437" text-anchor="middle">BORE scheduler</text>
-    <rect x="770" y="408" width="156" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
-    <text x="848" y="437" text-anchor="middle">POC selector</text>
-    <rect x="940" y="408" width="136" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
-    <text x="1008" y="437" text-anchor="middle">ADIOS I/O</text>
+    <rect x="580" y="408" width="196" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
+    <text x="678" y="437" text-anchor="middle">le9uo protection</text>
+    <rect x="790" y="408" width="156" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
+    <text x="868" y="437" text-anchor="middle">POC selector</text>
+    <rect x="960" y="408" width="136" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
+    <text x="1028" y="437" text-anchor="middle">ADIOS I/O</text>
     <rect x="580" y="466" width="172" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
     <text x="666" y="495" text-anchor="middle">Clang ThinLTO</text>
     <rect x="766" y="466" width="170" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>

@@ -190,9 +190,6 @@ CONFIG_LOCALVERSION	"-MANJARO"	"-big"	BigLinux's kernel name (README: How it dif
 CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT	n	y	lockdown under Secure Boot (patch 0300, big-secureboot)
 CONFIG_SECURITY_LOCKDOWN_LSM_EARLY	n	y	lockdown under Secure Boot (patch 0300, big-secureboot)
 
-CONFIG_MIN_BASE_SLICE_NS	n	2000000	BORE scheduler (README: How it differs)
-CONFIG_SCHED_BORE	n	y	BORE scheduler (README: How it differs)
-
 CONFIG_MQ_IOSCHED_ADIOS	n	y	ADIOS I/O scheduler, the default (README: How it differs)
 CONFIG_MQ_IOSCHED_DEFAULT_ADIOS	n	y	ADIOS I/O scheduler, the default (README: How it differs)
 
