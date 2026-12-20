@@ -289,21 +289,27 @@ jobs:
             const open = await github.paginate(github.rest.issues.listForRepo, { ...repo, state: 'open' });
             for (const { title, body } of issues) {
               const reported = open.find(issue => issue.title === title);
-              if (!reported && body === null) {
-                continue;
+              let action;
+              if (body === null) {
+                if (reported) {
+                  action = 'close';
+                }
+              } else if (!reported) {
+                action = 'open';
+              } else if (reported.body !== body) {
+                action = 'update';
               }
-              if (reported?.body === body) {
-                core.info(`already reported: ${title}`);
+              if (!action) {
                 continue;
               }
               if (process.env.DRY_RUN === 'true') {
-                core.info(`dry run, would report: ${title}\n${body}`);
+                core.info(`dry run, would ${action}: ${title}\n${body ?? ''}`);
                 continue;
               }
-              if (!reported) {
+              if (action === 'open') {
                 await github.rest.issues.create({ ...repo, title, body });
                 core.info(`opened: ${title}`);
-              } else if (body === null) {
+              } else if (action === 'close') {
                 await github.rest.issues.createComment({ ...repo, issue_number: reported.number, body: 'No difference is left.' });
                 await github.rest.issues.update({ ...repo, issue_number: reported.number, state: 'closed' });
                 core.info(`closed: ${title}`);
