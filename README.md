@@ -251,6 +251,10 @@ role switch (`SENSORS_STEAMDECK`, `LEDS_STEAMDECK`, `EXTCON_STEAMDECK`), the
 MSI Claw and OneXPlayer controllers (`HID_MSI`, `HID_OXP`) and the Realtek
 RTL8922A Wi-Fi 7 cards on USB and PCIe (`RTW89_8922AU`, `RTW89_8922DE`).
 
+`0105-media-i2c-intel-cvs` (7.3 only) builds the Intel CVS camera bridge, as
+7.4 does: on Lunar Lake, Arrow Lake and Panther Lake laptops whose camera goes
+through a CVS chip, the camera does not stream without it.
+
 ---
 
 ## Installing

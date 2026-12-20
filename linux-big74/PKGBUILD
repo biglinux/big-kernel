@@ -147,7 +147,7 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         0301-x86-microcode-amd-keep-the-SHA-check-under-Secure-Boot.patch
 )
 sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
-            'e553c0fbfaecf464650d5086f989042df4430b7c05a68550e3ddbf6ddc468461'
+            '74d9dc84d3e1463df559d749f384ba241955a492d0acfa3e9917d327c327466f'
             '50fab29230e2901740e315a6b63a1477fca4994409c9aa084e5d007b92f438c9'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'

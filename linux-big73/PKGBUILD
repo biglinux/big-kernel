@@ -124,6 +124,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # Follow-up to 0103 by Navon John Lukose: map those buffers WC on the CPU
         # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
+        # BigLinux: build the Intel CVS camera bridge, as 7.4 does
+        0105-media-i2c-intel-cvs-build-it-with-the-IPU6-driver.patch
         # Open Gaming Collective: handheld and gaming laptop support (device IDs,
         # quirks, MSI Claw and MSI laptop drivers, card readers)
         0400-ayaneo-ec-new-devices.patch
@@ -142,7 +144,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'de88e42186c6c93eef0a79ee6893fd3516c1094664be347a7cc04c323c66914c'
-            '480a66e086a62bf59ced33b25d443e57341e0416d1f69468725c9372d7a64119'
+            'a1de75fcf92dbf9f3f1e7450fb4921c58e71bcd234ebfdf1e99d7a41e3fd7709'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
@@ -188,6 +190,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '85689db7f888c5fba374b1fcc803e3e26ffc927fdef4d87a022ae9f275635449'
             '91bdd01e6a8ec2de0ca198c0a1916fb588e801abfb28cbdd7e745e7a5e2c9492'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
+            'eee2bb45f78f4cb376087a36c329469ac89ab8feab74154a8a3da3813acdcfed'
             'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
             'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
