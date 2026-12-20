@@ -658,12 +658,12 @@ BigLinux already tunes the running system — sysctl values for gaming and
 memory, I/O scheduler rules per disk type (`auto-rules-io`). linux-big does not
 override any of that: it works at the level only a kernel build can reach.
 
-That includes the I/O scheduler. ADIOS is the kernel's default, but BigLinux's
-udev rules pick a scheduler per disk at boot, and they win. To try ADIOS on a
-disk yourself:
+That includes the I/O scheduler. ADIOS is the kernel's default, and
+`auto-rules-io` picks one per disk at boot: ADIOS for NVMe and SSDs, BFQ for
+hard disks and eMMC. To try another on a disk until the rules set it again:
 
 ```bash
-echo adios | sudo tee /sys/block/nvme0n1/queue/scheduler
+echo bfq | sudo tee /sys/block/nvme0n1/queue/scheduler
 ```
 
 ---
