@@ -22,8 +22,8 @@ name: 🐧 Follow the kernel series
 # them. See .github/scripts/bump_modules.py.
 #
 # Last, it compares each series' config with the one Manjaro builds the same
-# series with, and keeps an issue open for a difference that
-# linux-bigNN/config.manjaro-delta does not list. See
+# series with, and keeps an issue open, until it is resolved, for a difference
+# that linux-bigNN/config.manjaro-delta does not list. See
 # .github/scripts/compare_manjaro_config.py.
 
 on:
@@ -274,30 +274,28 @@ jobs:
           path: manjaro-config-cache
           key: ${{ steps.manjaro-names.outputs.key }}
 
+      # A run on another branch only logs what it would do.
       - name: Report config differences from Manjaro
-        if: steps.manjaro.outcome == 'success'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
-          DRY_RUN: ${{ inputs.dry_run || false }}
+          DRY_RUN: ${{ inputs.dry_run || github.ref_name != github.event.repository.default_branch }}
         with:
           script: |
             const issues = JSON.parse(require('fs').readFileSync(`${process.env.RUNNER_TEMP}/manjaro-config.json`, 'utf8'));
             // One open issue per series, closed once nothing is left. A change gets a
-            // comment, since GitHub notifies nobody of an edited body, and the comment
-            // goes first: when the edit fails, the next run finds the old body and retries.
+            // comment, since GitHub notifies nobody of an edited body; it goes before the
+            // edit, so a failed edit is retried.
             const repo = { owner: context.repo.owner, repo: context.repo.repo };
-            const open = await github.paginate(github.rest.issues.listForRepo, { ...repo, state: 'open' });
+            const open = await github.paginate(github.rest.issues.listForRepo, { ...repo, state: 'open', creator: 'github-actions[bot]' });
             for (const { title, body } of issues) {
               const reported = open.find(issue => issue.title === title);
-              let action;
-              if (body === null) {
-                if (reported) {
-                  action = 'close';
-                }
-              } else if (!reported) {
-                action = 'open';
-              } else if (reported.body !== body) {
-                action = 'update';
+              let action = 'update';
+              if (!reported) {
+                action = body === null ? null : 'open';
+              } else if (body === null) {
+                action = 'close';
+              } else if (reported.body === body) {
+                action = null;
               }
               if (!action) {
                 continue;
@@ -310,7 +308,6 @@ jobs:
                 await github.rest.issues.create({ ...repo, title, body });
                 core.info(`opened: ${title}`);
               } else if (action === 'close') {
-                await github.rest.issues.createComment({ ...repo, issue_number: reported.number, body: 'No difference is left.' });
                 await github.rest.issues.update({ ...repo, issue_number: reported.number, state: 'closed' });
                 core.info(`closed: ${title}`);
               } else {

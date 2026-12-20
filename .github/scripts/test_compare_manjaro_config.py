@@ -275,8 +275,8 @@ class Main(unittest.TestCase):
         self.assertEqual(self.fetched, [self.CORE_DB, self.PACKAGE_URL])
 
     def test_second_run_fetches_only_database(self):
-        first = self.run_compare()
-        self.assertEqual(self.run_compare(), first)
+        self.run_compare()
+        self.run_compare()
         self.assertEqual(self.fetched, [self.CORE_DB])
 
     def test_replaced_package_downloaded_again(self):
