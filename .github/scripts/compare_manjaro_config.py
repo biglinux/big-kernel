@@ -10,12 +10,13 @@ one a line: symbol, Manjaro's value, ours and why, separated by tabs, with
 "n" for a symbol that is not set or absent. A difference matches a line only
 on all three values.
 
---result gets, as JSON for the workflow, one issue per series that has a
-difference no line explains or a line whose difference is gone. Its title
-names the series and not Manjaro's version, so the workflow updates the open
-issue of a series instead of opening another. A series Manjaro does not build
-is skipped. The configs are kept in --cache by the package's SHA-256, so a
-run that finds the same packages downloads nothing.
+--result gets, as JSON for the workflow, the issue of each series compared:
+its body lists the differences no line explains and the lines whose
+difference is gone, and is null when there are none. Its title names the
+series and not Manjaro's version, so the workflow updates the open issue of a
+series instead of opening another, and closes it once the body is null. A
+series Manjaro does not build is skipped. The configs are kept in --cache by
+the package's SHA-256, so a run that finds the same packages downloads nothing.
 """
 
 import argparse
@@ -108,7 +109,10 @@ def code_block(lines):
 
 
 def issue(kernel, package, version, new, stale):
-    """The issue that reports one series' differences."""
+    """The issue of one series: no body when nothing is left to resolve."""
+    title = f"{kernel}: config differs from Manjaro's {package}"
+    if not (new or stale):
+        return {"title": title, "body": None}
     delta = f"{kernel}/{DELTA}"
     body = [f"`{kernel}/config` differs from the config of Manjaro's {package} {version} (unstable)."]
     if new:
@@ -121,7 +125,7 @@ def issue(kernel, package, version, new, stale):
         f"Resolve each difference by changing `{kernel}/config`, or by adding its line to `{delta}`",
         "with a tab and the reason. Update or remove each line whose difference is gone.",
     ]
-    return {"title": f"{kernel}: config differs from Manjaro's {package}", "body": "\n".join(body)}
+    return {"title": title, "body": "\n".join(body)}
 
 
 def download(url):
@@ -161,7 +165,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=".", help="the big-kernel repository")
     parser.add_argument("--cache", required=True, help="Manjaro's configs, by package SHA-256")
-    parser.add_argument("--result", required=True, help="write the issues to open here, as JSON")
+    parser.add_argument("--result", required=True, help="write the issue of each series here, as JSON")
     args = parser.parse_args()
 
     os.makedirs(args.cache, exist_ok=True)
@@ -185,8 +189,7 @@ def main():
         with open(config, encoding="utf-8") as ours:
             new, stale = compare(manjaro, read_config(ours.read()), known)
         watch.log(f"{kernel} against {package} {entry['VERSION']}: {len(new)} new difference(s), {len(stale)} stale line(s)")
-        if new or stale:
-            issues.append(issue(kernel, package, entry["VERSION"], new, stale))
+        issues.append(issue(kernel, package, entry["VERSION"], new, stale))
     for name in os.listdir(args.cache):
         if name not in kept and CACHED_CONFIG.fullmatch(name):
             os.remove(os.path.join(args.cache, name))

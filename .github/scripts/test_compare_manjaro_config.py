@@ -259,8 +259,9 @@ class Main(unittest.TestCase):
         self.assertIn(named, str(raised.exception.code))
         self.assertFalse(os.path.exists(self.result))
 
-    def test_listed_differences_open_nothing(self):
-        self.assertEqual(self.run_compare(), [])
+    def test_clean_series_has_no_body(self):
+        # linux-big72 is not in the result: a series Manjaro does not build is not clean.
+        self.assertEqual(self.run_compare(), [{"title": "linux-big73: config differs from Manjaro's linux73", "body": None}])
 
     def test_new_and_stale_make_one_issue(self):
         self.write_delta(DELTA.replace("CONFIG_SCHED_BORE\tn\ty", "CONFIG_SCHED_BORE\tn\tm"))
@@ -274,8 +275,8 @@ class Main(unittest.TestCase):
         self.assertEqual(self.fetched, [self.CORE_DB, self.PACKAGE_URL])
 
     def test_second_run_fetches_only_database(self):
-        self.run_compare()
-        self.assertEqual(self.run_compare(), [])
+        first = self.run_compare()
+        self.assertEqual(self.run_compare(), first)
         self.assertEqual(self.fetched, [self.CORE_DB])
 
     def test_replaced_package_downloaded_again(self):
