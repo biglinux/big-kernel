@@ -1,0 +1,216 @@
+# Where linux-big74/config differs from Manjaro's linux74 config on purpose, one
+# difference a line: symbol, Manjaro's value, ours and why, separated by tabs ("n": not set
+# or absent). .github/scripts/compare_manjaro_config.py reports every difference not listed here.
+
+CONFIG_ACER_WMI_BATTERY	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_AD5529R	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_AD7768	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_AD9910	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_BT_HCIBTUSB_QCOM	n	y	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_COREBOOT_CFR	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_EDAC_INTEL_BFF_RESET	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_HID_PULSAR	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_LEDS_LTC3208	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_MAX40080	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_MCP47FEB02_I2C	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_MCP47FEB02_SPI	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_MPNIC	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_NBL	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_NINTENDO_SWITCH2_USB	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_PCS_XPCS_PLATFORM	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_PNFS_BLOCK_LAYOUT	n	y	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_REGULATOR_NEX10000UB	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_RTW88_8723B	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_RTW88_8723BS	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_SENSORS_HONOR_FMI	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_SENSORS_MAX20826	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_SENSORS_MINISFORUM_UM780XTX	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_SENSORS_TDA38740	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_SND_SOC_ES9039Q2M	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_SND_SOC_INTEL_CHT_RT5677_MACH	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_SND_SOC_NAU8360	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_TCP_CONG_ROCCET	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_TI_ADS112C04	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_VEML6031X00	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_VIDEO_IMX576	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_VIDEO_MAX9296A	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_VIDEO_MAX96724	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_VIDEO_OS02G10	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_VIDEO_OV05C10	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+CONFIG_VIDEO_S5KJN5	n	m	new in 7.4: CachyOS builds it, Manjaro's linux74 does not
+
+CONFIG_AD4062	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_ADI_I3C_MASTER	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_CDNS_I3C_MASTER	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_DW_I3C_MASTER	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_I3C	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_I3C_HUB	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_IIO_ST_LSM6DSX_I3C	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_INV_ICM45600_I3C	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_MCTP_TRANSPORT_I3C	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_MIPI_I3C_HCI	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_MIPI_I3C_HCI_PCI	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_REGMAP_I3C	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+CONFIG_SVC_I3C_MASTER	n	m	I3C bus: Intel Meteor Lake and later, AMD AMDI0015, DDR5 SPD sensors
+
+CONFIG_AD4691	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_AD5706R	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_ADF41513	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_ADIN1140	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_ADIN1140_PHY	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_AIR_AN8801_PHY	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_ALIBABA_EEA	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_AMD_HALO_LED	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_AMD_PMF_UTIL_SUPPORT	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_APDS9999	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_BACKLIGHT_MAX25014	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_BACKLIGHT_SY7758	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_BATTERY_CHARGER_SURFACE_RT	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_BINFMT_MISC_BPF	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_CAN_VIRTIO_CAN	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_CHARGER_BQ25630	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_CHARGER_SGM41542	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_DELL_DW5826E_RESET	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_DINGHAI	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_DINGHAI_PF	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_DMABUF_HEAPS_SYSTEM_CC_SHARED	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_DM_INLINECRYPT	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_DRM_PANEL_FOCALTECH_OTA7290B	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_FPGA_MGR_EFINIX_SPI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_GPIO_LTC4283	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_GPIO_WATCHDOG	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_GPIO_WAVESHARE_DSI_TOUCH	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_HID_HYPERX	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_HID_MSI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_HID_OXP	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_HID_RAKK	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_INPUT_AMD_SFH_TABLETMODE	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_INPUT_ISA1200_HAPTIC	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_INTEL_SSEI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_INTEL_SSEI_HW_HECI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_INV_ICM42607	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_INV_ICM42607_I2C	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_INV_ICM42607_SPI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_IPMI_SI_ASYNC_INIT	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_IXD	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_LEDS_LTC3220	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_LENOVO_SE30G2_SE60_WDT	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_LENOVO_YB9_KBDOCK	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_LTC2378	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_MCP47A1	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_MCP47FEB02	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_MEDIATEK_MT6323_AUXADC	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_MM81X	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_MM81X_SDIO	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_MM81X_USB	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_MMC5983	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_NET_DSA_TAG_MT7628	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_NET_DSA_TAG_NETC	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_NTFS_FS_WOF_COMPRESSION	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_NXPWIFI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_NXPWIFI_SDIO	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_PHY_NXP_TJA1145	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_PSE_REALTEK_MCU	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_PSE_REALTEK_MCU_I2C	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_PSE_REALTEK_MCU_UART	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_QMC5883L	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_QMC6308	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_RTW89_8922AU	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_RTW89_8922D	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_RTW89_8922DE	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SCSI_LEAPRAID	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSIRION_SLF3S	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_ARCTIC_FAN_CONTROLLER	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_D1U74T	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_E50SN12051	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_EMC1812	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_KB9002	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_LTC4283	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_LX1308	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_MAX20830	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_MAX20860A	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_MAX20860A_REGULATOR	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_MP2985	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_MPQ82D00	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_MPQ8646	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_PROM21_XHCI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_SQ24860	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_SQ24860_REGULATOR	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_VT7505	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SENSORS_XDPE1A2G7B_REGULATOR	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_ADAU1977	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_ADAU1977_I2C	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_ADAU1977_SPI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_AMD_ACP7X	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_CS42XX8_SPI	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_RT766_SDCA_SDW	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_SOF_AMD_ACP7X	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_TAC5XX2_SDW	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_TAS675X	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SND_SOC_WSA885X	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_SWIOTLB_DYNAMIC	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_TI_ADS112C14	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_TOUCHSCREEN_WACOM_W9000	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_USB4_STREAM	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_USB_XHCI_PCI_PROM21	n	y	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_VEML3328	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_VERSAL_SYSMON_CORE	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_VERSAL_SYSMON_I2C	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_VIDEO_HWS	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_VIDEO_IMX471	n	m	Manjaro's linux73 sets it; its linux74 config does not
+CONFIG_VIDEO_IMX678	n	m	Manjaro's linux73 sets it; its linux74 config does not
+
+CONFIG_ANDROID_BINDER_DEVICES	""	"binder,hwbinder,vndbinder"	the binder devices Waydroid opens
+
+CONFIG_ANON_MIN_RATIO	n	15	le9uo working-set protection (README: How it differs)
+CONFIG_CLEAN_LOW_RATIO	n	0	le9uo working-set protection (README: How it differs)
+CONFIG_CLEAN_MIN_RATIO	n	15	le9uo working-set protection (README: How it differs)
+
+CONFIG_DEFAULT_HOSTNAME	"manjaro"	"biglinux"	BigLinux's name
+
+CONFIG_EXTCON_STEAMDECK	n	m	handheld driver from the patches carried here (Steam Deck)
+CONFIG_LEDS_STEAMDECK	n	m	handheld driver from the patches carried here (Steam Deck)
+CONFIG_MFD_STEAMDECK	n	m	handheld driver from the patches carried here (Steam Deck)
+CONFIG_SENSORS_STEAMDECK	n	m	handheld driver from the patches carried here (Steam Deck)
+
+CONFIG_FTRACE_MCOUNT_USE_CC	y	n	GCC only (-mrecord-mcount); linux-big builds with Clang
+
+CONFIG_FTRACE_MCOUNT_USE_OBJTOOL	n	y	objtool records mcount, since Clang has no -mrecord-mcount
+
+CONFIG_HID_ASUS_ALLY	n	m	handheld driver from the patches carried here (ASUS ROG Ally)
+
+CONFIG_I3C_OR_I2C	y	m	follows from CONFIG_I3C=m
+
+CONFIG_KMALLOC_PARTITION_CACHES	n	y	slab hardening (README: How it differs)
+CONFIG_KMALLOC_PARTITION_TYPED	n	y	slab hardening (README: How it differs)
+CONFIG_SLAB_MERGE_DEFAULT	y	n	slab hardening (README: How it differs)
+
+CONFIG_LOCALVERSION	"-MANJARO"	"-big"	BigLinux's kernel name (README: How it differs)
+
+CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT	n	y	lockdown under Secure Boot (patch 0300, big-secureboot)
+CONFIG_SECURITY_LOCKDOWN_LSM_EARLY	n	y	lockdown under Secure Boot (patch 0300, big-secureboot)
+
+CONFIG_MIN_BASE_SLICE_NS	n	2000000	BORE scheduler (README: How it differs)
+CONFIG_SCHED_BORE	n	y	BORE scheduler (README: How it differs)
+
+CONFIG_MQ_IOSCHED_ADIOS	n	y	ADIOS I/O scheduler, the default (README: How it differs)
+CONFIG_MQ_IOSCHED_DEFAULT_ADIOS	n	y	ADIOS I/O scheduler, the default (README: How it differs)
+
+CONFIG_NTFS_DEBUG	y	n	debug option, kept off
+
+CONFIG_REGULATOR_DA903X	m	n	GCC only (depends on !CC_IS_CLANG)
+
+CONFIG_RUST_FW_LOADER_ABSTRACTIONS	y	n	Rust abstraction no driver here uses
+
+CONFIG_SCHED_POC_SELECTOR	n	y	POC idle CPU selector (README: How it differs)
+
+CONFIG_SYSTEM_TRUSTED_KEYS	""	"certs/biglinux-secureboot-signing.pem"	BigLinux's Secure Boot key, trusted for out-of-tree modules
+
+CONFIG_USE_X86_SEG_SUPPORT	y	n	GCC only (named address spaces); linux-big builds with Clang
+
+CONFIG_WARN_CONTEXT_ANALYSIS	n	y	Clang only: compile-time context-analysis warnings
+
+CONFIG_X86_X32_ABI	y	n	needs GNU objcopy; linux-big builds with LLVM
+
+CONFIG_ZOTAC_ZONE_HID	n	m	handheld driver from the patches carried here (Zotac Zone)
+CONFIG_ZOTAC_ZONE_PLATFORM	n	m	handheld driver from the patches carried here (Zotac Zone)

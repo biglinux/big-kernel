@@ -191,9 +191,8 @@ def fetch(url):
         return response.read()
 
 
-def read_database(data):
-    """Return {pkgname: 'pkgver-pkgrel'} from a pacman repository database."""
-    versions = {}
+def database_entries(data):
+    """Yield (pkgname, {FIELD: first line}) for each package in a pacman repository database."""
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
         for member in archive:
             if not member.name.endswith("/desc"):
@@ -204,9 +203,13 @@ def read_database(data):
                     key = line.strip("%")
                 elif line and key and key not in fields:
                     fields[key] = line
-            if "NAME" in fields and "VERSION" in fields:
-                versions[fields["NAME"]] = fields["VERSION"]
-    return versions
+            if "NAME" in fields:
+                yield fields["NAME"], fields
+
+
+def read_database(data):
+    """Return {pkgname: 'pkgver-pkgrel'} from a pacman repository database."""
+    return {name: fields["VERSION"] for name, fields in database_entries(data) if "VERSION" in fields}
 
 
 class Tree:

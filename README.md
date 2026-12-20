@@ -398,6 +398,22 @@ does the same when kernel.org marks the current series end of life; an older
 series at its end of life is the one kept for the machines that boot it, and
 is left as it is.
 
+Last, the watcher compares each series' `config` with the one Manjaro
+unstable builds that series with (`linuxNN-headers`). It keeps one issue open
+per series, with a comment when its list changes, for a difference that
+`linux-bigNN/config.manjaro-delta` does not list, or for a line there whose
+difference is gone. Each line of that file is a difference kept on purpose:
+symbol, Manjaro's value, ours and why, separated by tabs. Symbols the compiler
+and linker decide are left out, since Manjaro builds with GCC. By hand, from
+the repository root:
+
+```bash
+python3 .github/scripts/compare_manjaro_config.py --cache DIR --result issues.json
+```
+
+`--cache` keeps Manjaro's configs by package file between runs, `--result`
+gets the issues as JSON, and `--root` points at another checkout.
+
 Three decisions stay with a person: moving a kernel from testing to stable,
 moving to the next series, and refreshing a patch that stopped applying.
 
