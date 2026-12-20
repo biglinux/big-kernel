@@ -296,18 +296,16 @@ def main():
     if args.no_prepare:
         return finish("bumped", to=latest, dropped=dropped, prepared=False)
 
-    # prepare() applies every patch and checks every required option. makepkg
-    # finds the downloads next to the PKGBUILD instead of fetching them again.
-    for path in downloads:
-        shutil.copy(path, kernel_dir)
+    # prepare() applies every patch and checks every required option. SRCDEST:
+    # makepkg downloads into the cache, not the directory the workflow commits.
     run = subprocess.run(
         ["makepkg", "--nobuild", "--nocheck", "--syncdeps", "--noconfirm", "--noprogressbar", "--cleanbuild"],
+        check=False,
         cwd=kernel_dir,
+        env={**os.environ, "SRCDEST": os.path.abspath(args.cache)},
         capture_output=True,
         text=True,
     )
-    for path in downloads:
-        os.remove(os.path.join(kernel_dir, os.path.basename(path)))
     shutil.rmtree(os.path.join(kernel_dir, "src"), ignore_errors=True)
     if run.returncode != 0:
         with open(pkgbuild, "w", encoding="utf-8") as out:
