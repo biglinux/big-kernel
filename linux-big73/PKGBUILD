@@ -18,8 +18,8 @@
 
 _basekernel=7.3
 pkgbase=linux-big73
-pkgver=7.3.9
-pkgrel=3
+pkgver=7.3.10
+pkgrel=1
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -141,7 +141,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0301-x86-microcode-amd-keep-the-SHA-check-under-Secure-Boot.patch
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
-            'de88e42186c6c93eef0a79ee6893fd3516c1094664be347a7cc04c323c66914c'
+            '433a91c26996e24831ce8524a755ead152493adc8e3c50398b709775dd53d444'
             '903c363e02a8e14a591e780002a0153d30a0d2991b0af5fedebf16f49dbdb8c6'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
@@ -191,7 +191,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
             'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
-            'ba434849e9c8995c015c1265337c7db7293ad981d6bc80ff3df0435ddb8be799'
+            '02688b0e42e1fb0b995f5f864cc849d689780199cc20cdf5d555d1c580197100'
             'c55880bbd4e7580c8c8b469ffa4ab1e57ee1df1809cdcc42731b44d8a91bd946'
             '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
             '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
