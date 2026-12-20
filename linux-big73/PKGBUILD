@@ -144,7 +144,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'de88e42186c6c93eef0a79ee6893fd3516c1094664be347a7cc04c323c66914c'
-            'a1de75fcf92dbf9f3f1e7450fb4921c58e71bcd234ebfdf1e99d7a41e3fd7709'
+            'db53f85fb1bd3ddab9788a996a597142df310426d7a5ea1b7a9bc1f2a1083292'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
@@ -240,6 +240,8 @@ _required_options=(
   CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y
   CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT=y
   CONFIG_SYSTEM_TRUSTED_KEYS='"certs/biglinux-secureboot-signing.pem"'
+  CONFIG_KMALLOC_PARTITION_TYPED=y
+  '# CONFIG_SLAB_MERGE_DEFAULT is not set'
 )
 
 prepare() {

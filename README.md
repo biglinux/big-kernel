@@ -167,6 +167,7 @@ changes only this:
 | Profile-guided optimisation | no | **ready** (`CONFIG_AUTOFDO_CLANG`) |
 | Default I/O scheduler | — | **ADIOS** (`CONFIG_MQ_IOSCHED_DEFAULT_ADIOS`) |
 | Working-set protection | no | **le9uo** (`vm.workingset_protection`) |
+| Slab hardening | caches merged | **kmalloc split by type, no merging** (`CONFIG_KMALLOC_PARTITION_TYPED`, `CONFIG_SLAB_MERGE_DEFAULT` off) |
 | Intel Xe TLB workaround | no | **yes** (`Wa_22016122933`) |
 | Kernel name | `-MANJARO` | `-big` |
 
