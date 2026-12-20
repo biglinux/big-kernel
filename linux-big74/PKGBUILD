@@ -20,10 +20,10 @@ _basekernel=7.4
 # The release candidate while the series has no release, as Manjaro names it
 # (pkgver 7.4.0rc6 sorts before 7.4.0); empty from the first release on.
 # .github/scripts/bump_kernel.py moves both, and the sources with them.
-_rc=rc6
+_rc=rc7
 pkgbase=linux-big74
-pkgver=7.4.0rc6
-pkgrel=3
+pkgver=7.4.0rc7
+pkgrel=1
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -154,7 +154,7 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         pahole-0002-dwarf_loader-merged-CU-language.diff
         pahole-0003-dwarf_loader-excluded-CU-types.diff
 )
-sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
+sha256sums=('cd2dcf0b09e287d82d400897db820882f87e7a3b4824d8ea58513e0d41a0f0e4'
             'ab6c3ab972d7ac3d586cb51aec34b13a09e3a0deb9795e9558a2166f11ff4465'
             '50fab29230e2901740e315a6b63a1477fca4994409c9aa084e5d007b92f438c9'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
