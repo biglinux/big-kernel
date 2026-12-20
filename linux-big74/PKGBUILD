@@ -90,7 +90,6 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         0013-FOR-UPSTREAM-hid-asus-ally-add-JS-response-curves.patch
         0014-FOR-UPSTREAM-hid-asus-ally-mcu_version-attribute.patch
         0015-FOR-UPSTREAM-hid-asus-ally-add-calibrations-wip.patch
-        0016-FOR-UPSTREAM-debug-by-default.patch
         0017-FOR-UPSTREAM-hid-asus-ally-grab-short-press-QAM-on-R.patch
         0018-FOR-UPSTREAM-hid-asus-ally-disable-wakeup-attribute-.patch
         0020-MAINTAINED-EXTERNALLY-hid-asus-ally-Separate-trigger.patch
@@ -169,7 +168,6 @@ sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
             '2d28bd93775f1d322054c2e3c3131c9fff534708cfdf17e7c862a1345c950bb8'
             '28669c788cd05e3def6f8903ddc002f642fecfb805cd1e0e9e542841b578167b'
             '0c12fb9f262bf104a10eef9b6ebda099756d251fdfde6266ea799e72da02704f'
-            'd930164aa218c7865c0e37e29a83a65dacdd46ba65a4d458f4b72d7938a4c5e4'
             '8787aaa51e5559169412793534081944908c3a592e4aea53aa8a7351297314cb'
             '095dd0051a9bdafb5e39456cf49ae3d12d464e5ea9b03044499fba3cc5cd3ce1'
             '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
