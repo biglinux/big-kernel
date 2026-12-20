@@ -659,8 +659,9 @@ memory, I/O scheduler rules per disk type (`auto-rules-io`). linux-big does not
 override any of that: it works at the level only a kernel build can reach.
 
 That includes the I/O scheduler. ADIOS is the kernel's default, and
-`auto-rules-io` picks one per disk at boot: ADIOS for NVMe and SSDs, BFQ for
-hard disks and eMMC. To try another on a disk until the rules set it again:
+`auto-rules-io` picks one per disk: ADIOS for NVMe and SSDs, BFQ for disks
+that report as rotational, eMMC and SD cards. To try another on a disk until
+udev sets it again:
 
 ```bash
 echo bfq | sudo tee /sys/block/nvme0n1/queue/scheduler
