@@ -1,0 +1,24 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sat, 19 Dec 2026 23:05:00 -0300
+Subject: [PATCH] rust: allow Rust with LTO and BTF
+
+Commit 5daa0c35a1f0 ("rust: Disallow BTF generation with Rust + LTO")
+keeps RUST off when LTO and BTF are both on, because pahole dropped or
+mis-typed the C types of merged LTO compilation units when it excluded
+the Rust ones. The two dwarf_loader fixes this package builds pahole
+with (pahole-*.diff) handle merged units, so accept RUST whenever pahole
+can exclude Rust, as CachyOS does. This brings back the Rust Android
+binder, which 7.4 ships instead of the C one.
+
+---
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -2065,7 +2065,7 @@
+ 	depends on !MODVERSIONS || GENDWARFKSYMS
+ 	depends on !GCC_PLUGIN_RANDSTRUCT
+ 	depends on !RANDSTRUCT
+-	depends on !DEBUG_INFO_BTF || (PAHOLE_HAS_LANG_EXCLUDE && !LTO)
++	depends on !DEBUG_INFO_BTF || PAHOLE_HAS_LANG_EXCLUDE
+ 	depends on !CFI || HAVE_CFI_ICALL_NORMALIZE_INTEGERS_RUSTC
+ 	select CFI_ICALL_NORMALIZE_INTEGERS if CFI
+ 	depends on !KASAN || CC_IS_CLANG

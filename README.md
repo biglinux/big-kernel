@@ -241,10 +241,12 @@ Not taken yet: the Collective's VRR through DisplayPort-to-HDMI adapters, its
 `VRRmax=0` handling and its debugfs override, which conflict with how 7.4
 rewrote the same code.
 
-7.4 has no Android Binder, so no Waydroid: 7.4 removed the C driver, and the
-Rust one needs `CONFIG_RUST`, which the kernel does not allow together with
-BTF and ThinLTO, both required here. Waydroid users stay on 7.3
-(`linux-big-lts`).
+7.4 removed the C Android Binder, so Waydroid needs the Rust one, and with it
+`CONFIG_RUST`, which upstream does not allow together with BTF and ThinLTO
+because pahole mishandled the merged LTO units. `0500-rust-allow-lto-with-btf`
+lifts that restriction, and `prepare()` builds pahole 1.32 with the two
+`dwarf_loader` fixes that make it safe (`pahole-*.diff`, posted upstream and
+carried by CachyOS). Drop the pahole build once the system pahole has them.
 
 With them, 7.3 and 7.4 also build the drivers its own tree has for these machines but
 the Manjaro configuration leaves out: the Steam Deck sensors, LEDs and USB
