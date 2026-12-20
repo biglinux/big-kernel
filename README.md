@@ -411,7 +411,7 @@ the repository root:
 python3 .github/scripts/compare_manjaro_config.py --cache DIR --result issues.json
 ```
 
-`--cache` keeps Manjaro's configs by package file between runs, `--result`
+`--cache` keeps Manjaro's configs by package SHA-256 between runs, `--result`
 gets the issues as JSON, and `--root` points at another checkout.
 
 Three decisions stay with a person: moving a kernel from testing to stable,

@@ -236,9 +236,9 @@ jobs:
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
-      # Manjaro's config of each series, by package file: a run that finds the
+      # Manjaro's config of each series, by package SHA-256: a run that finds the
       # same packages downloads nothing, and saves nothing. The key names the
-      # files, since a rebuild can keep the bytes of the previous config.
+      # files, since a new package can keep the bytes of the previous config.
       - name: Restore Manjaro's configs
         id: manjaro-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

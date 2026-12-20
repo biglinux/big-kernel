@@ -233,7 +233,8 @@ class Main(unittest.TestCase):
             out.write(text)
 
     def serve(self, data, sha256=None):
-        entry = {"VERSION": "7.3.9-2", "FILENAME": self.FILENAME, "SHA256SUM": sha256 or hashlib.sha256(data).hexdigest()}
+        self.sha256 = sha256 or hashlib.sha256(data).hexdigest()
+        entry = {"VERSION": "7.3.9-2", "FILENAME": self.FILENAME, "SHA256SUM": self.sha256}
         self.mirror = {self.CORE_DB: database({"linux73-headers": entry, "linux73": {"VERSION": "7.3.9-2"}}),
                        self.PACKAGE_URL: data}
 
@@ -277,6 +278,14 @@ class Main(unittest.TestCase):
         self.assertEqual(self.run_compare(), [])
         self.assertEqual(self.fetched, [self.CORE_DB])
 
+    def test_replaced_package_downloaded_again(self):
+        # Guards: regression: core.db can list another package under the same file name.
+        self.run_compare()
+        self.serve(package([(f"{BUILD}/.config", MANJARO_CONFIG.replace("CONFIG_ZRAM=m", "CONFIG_ZRAM=y").encode())]))
+        issues = self.run_compare()
+        self.assertEqual(self.fetched, [self.CORE_DB, self.PACKAGE_URL])
+        self.assertIn("CONFIG_ZRAM\ty\tm\n", issues[0]["body"])
+
     def test_sha256_mismatch_refused(self):
         self.serve(self.mirror[self.PACKAGE_URL], sha256="0" * 64)
         self.assert_refused(self.PACKAGE_URL)
@@ -317,12 +326,11 @@ class Main(unittest.TestCase):
     def test_unlisted_configs_leave_cache(self):
         # Guards: regression: --cache may name a directory that holds other files.
         os.makedirs(os.path.join(self.cache, "notes"))
-        for name in ("linux73-headers-7.3.8-1-x86_64.pkg.tar.zst.config",
-                     "linux73-headers-7.3.8-1-x86_64.pkg.tar.zst.config.part", "todo.txt"):
+        for name in ("0" * 64 + ".config", "0" * 64 + ".config.part", "todo.txt"):
             with open(os.path.join(self.cache, name), "w", encoding="utf-8") as out:
                 out.write(MANJARO_CONFIG)
         self.run_compare()
-        self.assertEqual(sorted(os.listdir(self.cache)), sorted([self.FILENAME + ".config", "notes", "todo.txt"]))
+        self.assertEqual(sorted(os.listdir(self.cache)), sorted([self.sha256 + ".config", "notes", "todo.txt"]))
 
 
 if __name__ == "__main__":

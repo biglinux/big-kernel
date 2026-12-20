@@ -14,8 +14,8 @@ on all three values.
 difference no line explains or a line whose difference is gone. Its title
 names the series and not Manjaro's version, so the workflow updates the open
 issue of a series instead of opening another. A series Manjaro does not build
-is skipped. The configs are kept in --cache by package file, so a run that
-finds the same packages downloads nothing.
+is skipped. The configs are kept in --cache by the package's SHA-256, so a
+run that finds the same packages downloads nothing.
 """
 
 import argparse
@@ -46,7 +46,7 @@ SYMBOL = re.compile(r"CONFIG_\w+")
 PACKAGE_FILE = re.compile(r"[A-Za-z0-9@_+][A-Za-z0-9@._+-]*\.pkg\.tar\.zst")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # A name this script writes in --cache, the only kind it removes.
-CACHED_CONFIG = re.compile(PACKAGE_FILE.pattern + r"\.config(?:\.part)?")
+CACHED_CONFIG = re.compile(SHA256.pattern + r"\.config(?:\.part)?")
 PACKAGE_VERSION = re.compile(r"(?:[0-9]+:)?[A-Za-z0-9._+]+-[0-9]+(?:\.[0-9]+)?")
 
 
@@ -160,7 +160,7 @@ def headers_config(entry, cached):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=".", help="the big-kernel repository")
-    parser.add_argument("--cache", required=True, help="Manjaro's configs, by package file")
+    parser.add_argument("--cache", required=True, help="Manjaro's configs, by package SHA-256")
     parser.add_argument("--result", required=True, help="write the issues to open here, as JSON")
     args = parser.parse_args()
 
@@ -179,7 +179,7 @@ def main():
                 and PACKAGE_FILE.fullmatch(entry.get("FILENAME", ""))
                 and SHA256.fullmatch(entry.get("SHA256SUM", ""))):
             raise SystemExit(f"error: core.db lists no valid version, package file and SHA-256 for {package}-headers")
-        cached = entry["FILENAME"] + ".config"
+        cached = entry["SHA256SUM"] + ".config"
         kept.add(cached)
         manjaro = read_config(headers_config(entry, os.path.join(args.cache, cached)))
         with open(config, encoding="utf-8") as ours:
