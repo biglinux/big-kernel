@@ -18,13 +18,13 @@ Signed-off-by: Jan200101 <sentrycraft123@gmail.com>
  create mode 100644 drivers/mfd/steamdeck.c
 
 diff --git a/drivers/mfd/Kconfig b/drivers/mfd/Kconfig
-index 8b93856de432..af335d9150e9 100644
+index 87ed55c15..427f733a7 100644
 --- a/drivers/mfd/Kconfig
 +++ b/drivers/mfd/Kconfig
-@@ -2260,5 +2260,16 @@ config MFD_RSMU_SPI
- 	  Additional drivers must be enabled in order to use the functionality
+@@ -2597,5 +2597,16 @@ config MFD_MAX7360
+ 	  additional drivers must be enabled in order to use the functionality
  	  of the device.
-
+ 
 +config MFD_STEAMDECK
 +	tristate "Valve Steam Deck"
 +	select MFD_CORE
@@ -39,14 +39,18 @@ index 8b93856de432..af335d9150e9 100644
  endmenu
  endif
 diff --git a/drivers/mfd/Makefile b/drivers/mfd/Makefile
-index 7ed3ef4a698c..d01254ef0106 100644
+index f8101d2a9..f48e35465 100644
 --- a/drivers/mfd/Makefile
 +++ b/drivers/mfd/Makefile
-@@ -280,2 +280,4 @@ obj-$(CONFIG_MFD_RSMU_I2C)	+= rsmu_i2c.o rsmu_core.o
- obj-$(CONFIG_MFD_RSMU_I2C)	+= rsmu_i2c.o rsmu_core.o
- obj-$(CONFIG_MFD_RSMU_SPI)	+= rsmu_spi.o rsmu_core.o
+@@ -279,6 +279,8 @@ obj-$(CONFIG_MFD_ROHM_BD71828)	+= rohm-bd71828.o
+ obj-$(CONFIG_MFD_ROHM_BD718XX)	+= rohm-bd718x7.o
+ obj-$(CONFIG_MFD_ROHM_BD957XMUF)	+= rohm-bd9576.o
+ obj-$(CONFIG_MFD_ROHM_BD96801)	+= rohm-bd96801.o
 +
 +obj-$(CONFIG_MFD_STEAMDECK)	+= steamdeck.o
+ obj-$(CONFIG_MFD_STMFX) 	+= stmfx.o
+ obj-$(CONFIG_MFD_KHADAS_MCU) 	+= khadas-mcu.o
+ obj-$(CONFIG_MFD_ACER_A500_EC)	+= acer-ec-a500.o
 diff --git a/drivers/mfd/steamdeck.c b/drivers/mfd/steamdeck.c
 new file mode 100644
 index 000000000000..0e504b3c2796
@@ -221,17 +225,17 @@ index 7ac3daaf59ce..d784c78417cf 100644
  	tristate "ST Microelectronics STTS751"
  	depends on I2C
 diff --git a/drivers/hwmon/Makefile b/drivers/hwmon/Makefile
-index 11d076cad8a2..d03c1e1d339f 100644
+index d4c345ed7..6e31b484d 100644
 --- a/drivers/hwmon/Makefile
 +++ b/drivers/hwmon/Makefile
-@@ -207,6 +207,7 @@ obj-$(CONFIG_SENSORS_SMSC47M1)	+= smsc47
- obj-$(CONFIG_SENSORS_SMSC47M192)+= smsc47m192.o
+@@ -231,6 +231,7 @@ obj-$(CONFIG_SENSORS_SMSC47M192)+= smsc47m192.o
+ obj-$(CONFIG_SENSORS_ALTERA_SOCFPGA_HWMON)	+= socfpga-hwmon.o
  obj-$(CONFIG_SENSORS_SPARX5)	+= sparx5-temp.o
  obj-$(CONFIG_SENSORS_SPD5118)	+= spd5118.o
 +obj-$(CONFIG_SENSORS_STEAMDECK) += steamdeck-hwmon.o
  obj-$(CONFIG_SENSORS_STTS751)	+= stts751.o
  obj-$(CONFIG_SENSORS_SURFACE_FAN)+= surface_fan.o
- obj-$(CONFIG_SENSORS_SY7636A)	+= sy7636a-hwmon.o
+ obj-$(CONFIG_SENSORS_SURFACE_TEMP)+= surface_temp.o
 diff --git a/drivers/hwmon/steamdeck-hwmon.c b/drivers/hwmon/steamdeck-hwmon.c
 new file mode 100644
 index 000000000000..fab9e9460bd4
@@ -479,13 +483,13 @@ Signed-off-by: Jan200101 <sentrycraft123@gmail.com>
  create mode 100644 drivers/leds/leds-steamdeck.c
 
 diff --git a/drivers/leds/Kconfig b/drivers/leds/Kconfig
-index 499d0f215a8b..d1d761695cd6 100644
+index 7ec2c8d78..b819ec694 100644
 --- a/drivers/leds/Kconfig
 +++ b/drivers/leds/Kconfig
-@@ -864,6 +864,13 @@ config LEDS_ACER_A500
- 	  This option enables support for the Power Button LED of
- 	  Acer Iconia Tab A500.
-
+@@ -1054,6 +1054,13 @@ config LEDS_LTC3208
+ 	  To compile this driver as a module, choose M here: the module will
+ 	  be called ltc3208.
+ 
 +config LEDS_STEAMDECK
 +	tristate "LED support for Steam Deck"
 +	depends on LEDS_CLASS && MFD_STEAMDECK
@@ -494,15 +498,15 @@ index 499d0f215a8b..d1d761695cd6 100644
 +	  power button) on Steam Deck
 +
  source "drivers/leds/blink/Kconfig"
-
+ 
  comment "Flash and Torch LED drivers"
 diff --git a/drivers/leds/Makefile b/drivers/leds/Makefile
-index 4fd2f92cd198..130a1c175dde 100644
+index 4d4b08915..652d4e818 100644
 --- a/drivers/leds/Makefile
 +++ b/drivers/leds/Makefile
-@@ -75,6 +75,7 @@
- obj-$(CONFIG_LEDS_REGULATOR)		+= leds-regulator.o
+@@ -90,6 +90,7 @@ obj-$(CONFIG_LEDS_REGULATOR)		+= leds-regulator.o
  obj-$(CONFIG_LEDS_SC27XX_BLTC)		+= leds-sc27xx-bltc.o
+ obj-$(CONFIG_LEDS_ST1202)		+= leds-st1202.o
  obj-$(CONFIG_LEDS_SUN50I_A100)		+= leds-sun50i-a100.o
 +obj-$(CONFIG_LEDS_STEAMDECK)		+= leds-steamdeck.o
  obj-$(CONFIG_LEDS_SUNFIRE)		+= leds-sunfire.o
@@ -605,13 +609,13 @@ Signed-off-by: Jan200101 <sentrycraft123@gmail.com>
  create mode 100644 drivers/extcon/extcon-steamdeck.c
 
 diff --git a/drivers/extcon/Kconfig b/drivers/extcon/Kconfig
-index 290186e44e6b..4d444a9e2c1f 100644
+index 68d9df7d2..ca1ad4afa 100644
 --- a/drivers/extcon/Kconfig
 +++ b/drivers/extcon/Kconfig
-@@ -189,4 +189,11 @@ config EXTCON_USBC_TUSB320
- 	  Say Y here to enable support for USB Type C cable detection extcon
- 	  support using a TUSB320.
-
+@@ -228,4 +228,11 @@ config EXTCON_RTK_TYPE_C
+ 	  The DHC (Digital Home Hub) RTD series SoC contains a type c module.
+ 	  This driver will detect the status of the type-c port.
+ 
 +config EXTCON_STEAMDECK
 +	tristate "Steam Deck extcon support"
 +	depends on MFD_STEAMDECK

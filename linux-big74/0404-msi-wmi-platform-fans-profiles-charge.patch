@@ -255,7 +255,7 @@ Signed-off-by: Antheas Kapenekakis <lkml@antheas.dev>
  1 file changed, 44 insertions(+)
 
 diff --git a/drivers/platform/x86/msi-wmi-platform.c b/drivers/platform/x86/msi-wmi-platform.c
-index 9423621..1125a41 100644
+index 9143141a4..5ba2a111c 100644
 --- a/drivers/platform/x86/msi-wmi-platform.c
 +++ b/drivers/platform/x86/msi-wmi-platform.c
 @@ -80,8 +80,12 @@ enum msi_wmi_platform_method {
@@ -318,7 +318,7 @@ index 9423621..1125a41 100644
 +	const struct dmi_system_id *dmi_id;
  	int ret;
  
- 	data = devm_kzalloc(&wdev->dev, sizeof(*data), GFP_KERNEL);
+ 	data = devm_kzalloc_obj(&wdev->dev, *data);
 @@ -423,6 +461,12 @@ static int msi_wmi_platform_probe(struct wmi_device *wdev, const void *context)
  	data->wdev = wdev;
  	dev_set_drvdata(&wdev->dev, data);
