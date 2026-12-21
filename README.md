@@ -225,7 +225,7 @@ grouped by topic. Each file lists the original commits and their authors.
 | `0406-hid-msi` | MSI Claw controller: suspend and resume fixes, RGB LED fixes |
 | `0407-oxpec` | more OneXPlayer models, and the SuiPlay0X1, in the OneXPlayer embedded controller driver |
 | `0408-panel-orientation` | the built-in screen the right way up on more AYANEO, AOKZOE, GPD, OneXPlayer, Tectoy Zeenix and SuiPlay0X1 handhelds |
-| `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` cleared when inactive, the CH7218 HDMI adapter, `passive_vrr` properties), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
+| `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` cleared when inactive, the CH7218 HDMI adapter), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
 | `0410-x86-tsc-directsync` | 7.4 only. The `tsc=directsync` boot option, for CPUs without `IA32_TSC_ADJUST` whose cores' clocks come up apart: the kernel writes the TSC directly to sync them instead of marking it unstable and falling back to the slower HPET clock; it also keeps the TSC across suspend |
 
 Not taken yet: the Collective's VRR through DisplayPort-to-HDMI adapters, its
