@@ -1,0 +1,21 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Subject: [PATCH] media: i2c: intel-cvs: build it with the IPU6 driver
+
+VIDEO_INTEL_CVS sits in a menu that is hidden while
+MEDIA_SUBDRV_AUTOSELECT is on, and it has no default, so a kernel that
+autoselects its media ancillary drivers never builds it. On Lunar Lake,
+Arrow Lake and Panther Lake laptops whose camera goes through a CVS chip,
+ACPI makes the sensor wait for the CVS driver, so the camera never
+streams. 7.4 gives the option this default; take it here.
+
+---
+--- a/drivers/media/i2c/cvs/Kconfig
++++ b/drivers/media/i2c/cvs/Kconfig
+@@ -4,6 +4,7 @@
+ 	tristate "Intel CVS CSI-2 bridge support"
+ 	depends on I2C && ACPI && VIDEO_DEV
+ 	depends on IPU_BRIDGE || !IPU_BRIDGE
++	default VIDEO_INTEL_IPU6
+ 	select MEDIA_CONTROLLER
+ 	select VIDEO_V4L2_SUBDEV_API
+ 	select V4L2_FWNODE

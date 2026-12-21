@@ -20,6 +20,11 @@ name: 🐧 Follow the kernel series
 # And it moves the modules built from GitHub sources (xone, xpadneo, ...) to
 # each new upstream release, in every series; the module watcher then builds
 # them. See .github/scripts/bump_modules.py.
+#
+# Last, it compares each series' config with the one Manjaro builds the same
+# series with, and keeps an issue open, until it is resolved, for a difference
+# that linux-bigNN/config.manjaro-delta does not list. See
+# .github/scripts/compare_manjaro_config.py.
 
 on:
   schedule:
@@ -203,8 +208,8 @@ jobs:
             }
 
       # A new upstream release of a module built from GitHub: a new pkgver in
-      # every series, which the module watcher then sends to be built. Last: an
-      # upstream repository that does not answer holds back no step above.
+      # every series, which the module watcher then sends to be built. After the
+      # kernels: an upstream repository that does not answer holds back none of them.
       - name: Follow the GitHub modules
         id: modules
         env:
@@ -230,3 +235,87 @@ jobs:
           done
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      # Manjaro's config of each series, by package SHA-256: a run that finds the
+      # same packages downloads nothing, and saves nothing. The key names the
+      # files, since a new package can keep the bytes of the previous config.
+      - name: Restore Manjaro's configs
+        id: manjaro-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: manjaro-config-cache
+          key: manjaro-config-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: manjaro-config-
+
+      # Last: a mirror that does not answer holds back no step above.
+      - name: Compare each config with Manjaro's
+        id: manjaro
+        run: |
+          python3 .github/scripts/compare_manjaro_config.py --cache manjaro-config-cache \
+            --result "$RUNNER_TEMP/manjaro-config.json"
+
+      - name: Name Manjaro's configs
+        id: manjaro-names
+        if: always() && steps.manjaro.outcome != 'skipped'
+        run: |
+          shopt -s nullglob
+          configs=(manjaro-config-cache/*.config)
+          if (( ${#configs[@]} )); then
+            names=$(printf '%s\n' "${configs[@]##*/}" | sha256sum)
+            echo "key=manjaro-config-${names%% *}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save Manjaro's configs
+        if: >-
+          always() && steps.manjaro-names.outputs.key != '' &&
+          steps.manjaro-names.outputs.key != steps.manjaro-cache.outputs.cache-matched-key
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: manjaro-config-cache
+          key: ${{ steps.manjaro-names.outputs.key }}
+
+      # A run on another branch only logs what it would do.
+      - name: Report config differences from Manjaro
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          DRY_RUN: ${{ inputs.dry_run || github.ref_name != github.event.repository.default_branch }}
+        with:
+          script: |
+            const issues = JSON.parse(require('fs').readFileSync(`${process.env.RUNNER_TEMP}/manjaro-config.json`, 'utf8'));
+            // One open issue per series, closed once nothing is left. A change gets a
+            // comment, since GitHub notifies nobody of an edited body; it goes before the
+            // edit, so a failed edit is retried.
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const open = await github.paginate(github.rest.issues.listForRepo, { ...repo, state: 'open', creator: 'github-actions[bot]' });
+            for (const { title, body } of issues) {
+              const reported = open.find(issue => issue.title === title);
+              let action = 'update';
+              if (!reported) {
+                action = body === null ? null : 'open';
+              } else if (body === null) {
+                action = 'close';
+              } else if (reported.body === body) {
+                action = null;
+              }
+              if (!action) {
+                continue;
+              }
+              if (process.env.DRY_RUN === 'true') {
+                core.info(`dry run, would ${action}: ${title}\n${body ?? ''}`);
+                continue;
+              }
+              if (action === 'open') {
+                await github.rest.issues.create({ ...repo, title, body });
+                core.info(`opened: ${title}`);
+              } else if (action === 'close') {
+                await github.rest.issues.update({ ...repo, issue_number: reported.number, state: 'closed' });
+                core.info(`closed: ${title}`);
+              } else {
+                await github.rest.issues.createComment({
+                  ...repo, issue_number: reported.number,
+                  body: 'The differences changed: the description lists them as they are now.',
+                });
+                await github.rest.issues.update({ ...repo, issue_number: reported.number, body });
+                core.info(`updated: ${title}`);
+              }
+            }

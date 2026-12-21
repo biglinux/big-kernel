@@ -24,7 +24,7 @@ _basekernel=7.4
 _rc=rc6
 pkgbase=linux-big74
 pkgver=7.4.0rc6
-pkgrel=2
+pkgrel=3
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -32,6 +32,7 @@ makedepends=(
   bc
   binutils
   clang
+  cmake
   cpio
   gettext
   glibc
@@ -66,6 +67,7 @@ options=(
   !lto
   !strip
 )
+_pahole=1.32
 source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         config
         # Manjaro: security and hardware fixes
@@ -90,7 +92,6 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         0013-FOR-UPSTREAM-hid-asus-ally-add-JS-response-curves.patch
         0014-FOR-UPSTREAM-hid-asus-ally-mcu_version-attribute.patch
         0015-FOR-UPSTREAM-hid-asus-ally-add-calibrations-wip.patch
-        0016-FOR-UPSTREAM-debug-by-default.patch
         0017-FOR-UPSTREAM-hid-asus-ally-grab-short-press-QAM-on-R.patch
         0018-FOR-UPSTREAM-hid-asus-ally-disable-wakeup-attribute-.patch
         0020-MAINTAINED-EXTERNALLY-hid-asus-ally-Separate-trigger.patch
@@ -146,9 +147,17 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         # Debian do (big-secureboot)
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
         0301-x86-microcode-amd-keep-the-SHA-check-under-Secure-Boot.patch
+        # BigLinux: Rust with ThinLTO and BTF, for the Rust Android binder
+        # (Waydroid). The Kconfig change, and pahole with the two dwarf_loader
+        # fixes it needs, posted upstream and carried by CachyOS; prepare()
+        # builds it. Drop the pahole build once the system pahole has them.
+        0500-rust-allow-lto-with-btf.patch
+        https://fedorapeople.org/~acme/dwarves/dwarves-${_pahole}.tar.xz
+        pahole-0002-dwarf_loader-merged-CU-language.diff
+        pahole-0003-dwarf_loader-excluded-CU-types.diff
 )
 sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
-            'e553c0fbfaecf464650d5086f989042df4430b7c05a68550e3ddbf6ddc468461'
+            'e431530ef813bedbc1f5109ff86a4397da148a48429b483950e0f83b52cc81ab'
             '50fab29230e2901740e315a6b63a1477fca4994409c9aa084e5d007b92f438c9'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
@@ -169,7 +178,6 @@ sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
             '2d28bd93775f1d322054c2e3c3131c9fff534708cfdf17e7c862a1345c950bb8'
             '28669c788cd05e3def6f8903ddc002f642fecfb805cd1e0e9e542841b578167b'
             '0c12fb9f262bf104a10eef9b6ebda099756d251fdfde6266ea799e72da02704f'
-            'd930164aa218c7865c0e37e29a83a65dacdd46ba65a4d458f4b72d7938a4c5e4'
             '8787aaa51e5559169412793534081944908c3a592e4aea53aa8a7351297314cb'
             '095dd0051a9bdafb5e39456cf49ae3d12d464e5ea9b03044499fba3cc5cd3ce1'
             '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
@@ -205,7 +213,11 @@ sha256sums=('82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825'
             'd6582c06e7b2386f41fdf8465554e5058a1d1a5ca3a90560b77b630652346fd4'
             'bd34498df4e29df46ea9ab7ce7a82e004dd3a7551adac28a3c402fae7f842918'
             '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
-            'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad')
+            'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad'
+            '1ae9e98d7b1ecb3edcdcf64c697d54f8477e398dbd3d4eb92e5724cc5ebfbb18'
+            '319cbf319e9fc92065a5407ce47eb868d73566f3d4840a56832734e4579df947'
+            'c9b1c220d839280719802e71086f11e8ebe346c212efcb7995eda2749c87581f'
+            'b58b36951c89fd1d4ccc40c799b1761fdcc213064fe7bb83d4531467cdd55391')
 
 _srcdir="linux-${_basekernel}${_rc:+-$_rc}"
 
@@ -240,10 +252,13 @@ _required_options=(
   CONFIG_PREEMPT_DYNAMIC=y
   CONFIG_SCHED_CLASS_EXT=y
   CONFIG_NTSYNC=m
+  CONFIG_ANDROID_BINDER_IPC_RUST=y
   CONFIG_DEBUG_INFO_BTF=y
   CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y
   CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT=y
   CONFIG_SYSTEM_TRUSTED_KEYS='"certs/biglinux-secureboot-signing.pem"'
+  CONFIG_KMALLOC_PARTITION_TYPED=y
+  '# CONFIG_SLAB_MERGE_DEFAULT is not set'
 )
 
 prepare() {
@@ -273,6 +288,14 @@ prepare() {
     patch -Np1 < "../$src"
   done
 
+  # Kbuild takes pahole from PAHOLE, so olddefconfig and build pass this one.
+  echo "Building pahole..."
+  for src in ../pahole-*.diff; do
+    patch -d "../dwarves-$_pahole" -Np1 < "$src"
+  done
+  cmake -S "../dwarves-$_pahole" -B ../pahole -D CMAKE_BUILD_TYPE=Release
+  cmake --build ../pahole --target pahole
+
   echo "Setting config..."
   cp ../config .config
   # The certificate of the key the CI signs the out-of-tree modules with
@@ -283,7 +306,7 @@ prepare() {
   # The config is kept fully resolved. A generic x86-64 target is required:
   # the package runs on every user's CPU, not on the one that built it.
   scripts/config -d X86_NATIVE_CPU
-  make "${_llvm[@]}" olddefconfig
+  make "${_llvm[@]}" PAHOLE="$srcdir/pahole/pahole" olddefconfig
   diff -u ../config .config || :
 
   local option missing=()
@@ -306,7 +329,8 @@ build() {
     msg "Optimising with the AutoFDO profile $_autofdo_profile"
     autofdo=(CLANG_AUTOFDO_PROFILE="$srcdir/$_autofdo_profile")
   fi
-  make "${_llvm[@]}" "${autofdo[@]}" ${MAKEFLAGS} bzImage modules
+  make "${_llvm[@]}" PAHOLE="$srcdir/pahole/pahole" "${autofdo[@]}" ${MAKEFLAGS} \
+    bzImage modules
   make -C tools/bpf/bpftool "${_llvm[@]}" vmlinux.h feature-clang-bpf-co-re=1
 }
 

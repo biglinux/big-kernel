@@ -167,6 +167,7 @@ changes only this:
 | Profile-guided optimisation | no | **ready** (`CONFIG_AUTOFDO_CLANG`) |
 | Default I/O scheduler | — | **ADIOS** (`CONFIG_MQ_IOSCHED_DEFAULT_ADIOS`) |
 | Working-set protection | no | **le9uo** (`vm.workingset_protection`) |
+| Slab hardening | caches merged | **kmalloc split by type, no merging** (`CONFIG_KMALLOC_PARTITION_TYPED`, `CONFIG_SLAB_MERGE_DEFAULT` off) |
 | Intel Xe TLB workaround | no | **yes** (`Wa_22016122933`) |
 | Kernel name | `-MANJARO` | `-big` |
 
@@ -240,16 +241,22 @@ Not taken yet: the Collective's VRR through DisplayPort-to-HDMI adapters, its
 `VRRmax=0` handling and its debugfs override, which conflict with how 7.4
 rewrote the same code.
 
-7.4 has no Android Binder, so no Waydroid: 7.4 removed the C driver, and the
-Rust one needs `CONFIG_RUST`, which the kernel does not allow together with
-BTF and ThinLTO, both required here. Waydroid users stay on 7.3
-(`linux-big-lts`).
+7.4 removed the C Android Binder, so Waydroid needs the Rust one, and with it
+`CONFIG_RUST`, which upstream does not allow together with BTF and ThinLTO
+because pahole mishandled the merged LTO units. `0500-rust-allow-lto-with-btf`
+lifts that restriction, and `prepare()` builds pahole 1.32 with the two
+`dwarf_loader` fixes that make it safe (`pahole-*.diff`, posted upstream and
+carried by CachyOS). Drop the pahole build once the system pahole has them.
 
 With them, 7.3 and 7.4 also build the drivers its own tree has for these machines but
 the Manjaro configuration leaves out: the Steam Deck sensors, LEDs and USB
 role switch (`SENSORS_STEAMDECK`, `LEDS_STEAMDECK`, `EXTCON_STEAMDECK`), the
 MSI Claw and OneXPlayer controllers (`HID_MSI`, `HID_OXP`) and the Realtek
 RTL8922A Wi-Fi 7 cards on USB and PCIe (`RTW89_8922AU`, `RTW89_8922DE`).
+
+`0105-media-i2c-intel-cvs` (7.3 only) builds the Intel CVS camera bridge, as
+7.4 does: on Lunar Lake, Arrow Lake and Panther Lake laptops whose camera goes
+through a CVS chip, the camera does not stream without it.
 
 ---
 
@@ -390,6 +397,22 @@ built: the watcher opens an issue naming the patch or the option, once. It
 does the same when kernel.org marks the current series end of life; an older
 series at its end of life is the one kept for the machines that boot it, and
 is left as it is.
+
+Last, the watcher compares each series' `config` with the one Manjaro
+unstable builds that series with (`linuxNN-headers`). It keeps one issue open
+per series for a difference that `linux-bigNN/config.manjaro-delta` does not
+list, or for a line there whose difference is gone; it comments when that list
+changes and closes the issue once it is empty. Each line of that file is a
+difference kept on purpose: symbol, Manjaro's value, ours and why, separated by
+tabs. Symbols the compiler and linker decide are left out, since Manjaro builds
+with GCC. By hand, from the repository root:
+
+```bash
+python3 .github/scripts/compare_manjaro_config.py --cache DIR --result issues.json
+```
+
+`--cache` keeps Manjaro's configs by package SHA-256 between runs, `--result`
+gets the issue of each series as JSON, and `--root` points at another checkout.
 
 Three decisions stay with a person: moving a kernel from testing to stable,
 moving to the next series, and refreshing a patch that stopped applying.

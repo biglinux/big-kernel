@@ -411,6 +411,25 @@ class Main(unittest.TestCase):
         after = {name: open(os.path.join(self.kernel, name)).read() for name in os.listdir(self.kernel)}
         self.assertEqual(after, before)
 
+    def test_prepare_leaves_series_clean(self):
+        # Guards: regression: the workflow commits the series directory with git add -A.
+        self.series([("0001-ours.patch", diff("a.c", A, A_OURS))])
+        before = sorted(os.listdir(self.kernel))
+        bin_dir = os.path.join(self.work.name, "bin")
+        os.makedirs(bin_dir)
+        makepkg = os.path.join(bin_dir, "makepkg")
+        with open(makepkg, "w", encoding="utf-8") as out:
+            out.write('#!/bin/sh\n: > "${SRCDEST:-.}/dwarves-1.32.tar.xz"\n')
+        os.chmod(makepkg, 0o755)
+        old_path = os.environ["PATH"]
+        os.environ["PATH"] = bin_dir + os.pathsep + old_path
+        try:
+            result = self.run_watcher(KERNEL_ORG, prepare=True)
+        finally:
+            os.environ["PATH"] = old_path
+        self.assertEqual(result["status"], "bumped")
+        self.assertEqual(sorted(os.listdir(self.kernel)), before)
+
     def test_end_of_life_on_the_last_release_is_reported_not_acted_on(self):
         self.series([("0001-ours.patch", diff("a.c", A, A_OURS))])
         before = self.pkgbuild()

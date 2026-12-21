@@ -20,7 +20,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.9
-pkgrel=2
+pkgrel=3
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -87,7 +87,6 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0013-FOR-UPSTREAM-hid-asus-ally-add-JS-response-curves.patch
         0014-FOR-UPSTREAM-hid-asus-ally-mcu_version-attribute.patch
         0015-FOR-UPSTREAM-hid-asus-ally-add-calibrations-wip.patch
-        0016-FOR-UPSTREAM-debug-by-default.patch
         0017-FOR-UPSTREAM-hid-asus-ally-grab-short-press-QAM-on-R.patch
         0018-FOR-UPSTREAM-hid-asus-ally-disable-wakeup-attribute-.patch
         0020-MAINTAINED-EXTERNALLY-hid-asus-ally-Separate-trigger.patch
@@ -125,6 +124,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # Follow-up to 0103 by Navon John Lukose: map those buffers WC on the CPU
         # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
+        # BigLinux: build the Intel CVS camera bridge, as 7.4 does
+        0105-media-i2c-intel-cvs-build-it-with-the-IPU6-driver.patch
         # Open Gaming Collective: handheld and gaming laptop support (device IDs,
         # quirks, MSI Claw and MSI laptop drivers, card readers)
         0400-ayaneo-ec-new-devices.patch
@@ -143,7 +144,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'de88e42186c6c93eef0a79ee6893fd3516c1094664be347a7cc04c323c66914c'
-            '480a66e086a62bf59ced33b25d443e57341e0416d1f69468725c9372d7a64119'
+            'db53f85fb1bd3ddab9788a996a597142df310426d7a5ea1b7a9bc1f2a1083292'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
@@ -164,7 +165,6 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '2d28bd93775f1d322054c2e3c3131c9fff534708cfdf17e7c862a1345c950bb8'
             '28669c788cd05e3def6f8903ddc002f642fecfb805cd1e0e9e542841b578167b'
             '0c12fb9f262bf104a10eef9b6ebda099756d251fdfde6266ea799e72da02704f'
-            'd930164aa218c7865c0e37e29a83a65dacdd46ba65a4d458f4b72d7938a4c5e4'
             '8787aaa51e5559169412793534081944908c3a592e4aea53aa8a7351297314cb'
             '095dd0051a9bdafb5e39456cf49ae3d12d464e5ea9b03044499fba3cc5cd3ce1'
             '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
@@ -190,6 +190,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '85689db7f888c5fba374b1fcc803e3e26ffc927fdef4d87a022ae9f275635449'
             '91bdd01e6a8ec2de0ca198c0a1916fb588e801abfb28cbdd7e745e7a5e2c9492'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
+            'eee2bb45f78f4cb376087a36c329469ac89ab8feab74154a8a3da3813acdcfed'
             'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
             'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
@@ -235,10 +236,13 @@ _required_options=(
   CONFIG_PREEMPT_DYNAMIC=y
   CONFIG_SCHED_CLASS_EXT=y
   CONFIG_NTSYNC=m
+  CONFIG_ANDROID_BINDER_IPC=y
   CONFIG_DEBUG_INFO_BTF=y
   CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y
   CONFIG_LOCK_DOWN_IN_EFI_SECURE_BOOT=y
   CONFIG_SYSTEM_TRUSTED_KEYS='"certs/biglinux-secureboot-signing.pem"'
+  CONFIG_KMALLOC_PARTITION_TYPED=y
+  '# CONFIG_SLAB_MERGE_DEFAULT is not set'
 )
 
 prepare() {
