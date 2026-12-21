@@ -149,7 +149,7 @@ class RealPkgbuild(unittest.TestCase):
     def test_drop_removes_the_patch_and_its_own_checksum(self):
         text = REAL["linux-big73"]
         entries, sums = bump.source_entries(text), bump.checksums(text)
-        name = "0000-iwlwifi-fix.patch"
+        name = "0001-steam-deck.patch"
         index = entries.index(name)
         new = bump.drop_patch(text, name)
         self.assertEqual(bump.source_entries(new), entries[:index] + entries[index + 1 :])

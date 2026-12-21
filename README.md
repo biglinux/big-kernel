@@ -48,7 +48,7 @@ gaming or not, on the hardware our users actually have.
 |---|---|
 | **Kernel source** | [kernel.org](https://www.kernel.org), stable series, and the current series' release candidates until its release; verified by checksum |
 | **Base configuration** | the Manjaro kernel configuration used by BigLinux |
-| **Hardware patches** | Manjaro's set: AMD GPU and display fixes, Realtek audio, Intel Wi-Fi, handhelds |
+| **Hardware patches** | Manjaro's set: AMD display fixes, USB suspend, handhelds |
 | **BORE CPU scheduler**, 7.2 only | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
 | **POC idle CPU selector** | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
@@ -190,7 +190,6 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `drm/xe/mcr: Keep GT forcewake during MCR steering` | ports i915's MCR locking; removes a warning on resume |
 | `drm/xe/mcr: Sanitize steering semaphore on GT resume` | releases a semaphore left held across suspend |
 | `drm/i915/vrr: Check TRANS_PUSH_SEND after DSB commit` | removes the `DSB poll error` at boot on Arrow Lake |
-| `drm/xe: Scope LNL_FLUSH_* workaround to affected CPUs` | applies a CPU scheduling workaround only where it is needed (by Matthew Brost) |
 
 **Schedulers**
 
@@ -208,10 +207,9 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0207-le9uo-keep-shrinking-slab` | keeps le9uo from skipping the slab shrink while it protects the LRU (BigLinux) |
 | `0208-le9uo-compute-floors-per-node` | computes le9uo's floors from each node's own RAM on every reclaim pass, so concurrent reclaim on two NUMA nodes never uses the other node's floors (BigLinux) |
 
-**From the Manjaro kernel** — AMD GPU race fix and brightness curve check, USB
-VHCI suspend, Realtek audio, Intel Wi-Fi, unprivileged user namespaces sysctl,
-`simpledrm` with NVIDIA, and handheld support: ASUS ROG Ally and Ally X, Zotac
-Zone, Steam Deck and OrangePi NEO.
+**From the Manjaro kernel** — AMD brightness curve check, USB VHCI suspend,
+unprivileged user namespaces sysctl, `simpledrm` with NVIDIA, and handheld
+support: ASUS ROG Ally and Ally X, Zotac Zone, Steam Deck and OrangePi NEO.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,

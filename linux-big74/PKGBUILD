@@ -72,10 +72,8 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         # Manjaro: security and hardware fixes
         0001-add-sysctl-to-disallow-unprivileged-CLONE_NEWUSER-by.patch
         0002-drivers-firmware-skip-simpledrm-if-nvidia-drm.modese.patch
-        0000-drm-amdgpu-fix-race-condition-in-amdgpu_vm_wait_idle-during-process-kill.patch
         0001-drm-amd-Sanity-check-custom-brightness-curve-data-po.patch
         0000-usb-vhci-hcd-Unconditionally-allow-system-suspend.patch
-        0999-patch_realtek.patch
         # Manjaro: handhelds (ASUS ROG Ally, Zotac Zone, Steam Deck, OrangePi NEO)
         0002-FOR-UPSTREAM-hid-asus-ally-Add-joystick-LED-ring-sup.patch
         0003-FOR-UPSTREAM-hid-asus-ally-do-MCY-FW-validation-in-h.patch
@@ -101,12 +99,10 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         0003-tmp-apply-zotac-screen-quirk.patch
         0005-zone-fix-6.15-rename-del_timer-to-timer_delete.patch
         0001-steam-deck.patch
-        0000-iwlwifi-fix.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
-        0010-brost-scope-lnl-flush-wa.patch
         # Schedulers
         0201-block-adios-3.3.0r2.patch
         0202-sched-poc-selector-v3.0.2.patch
@@ -158,10 +154,8 @@ sha256sums=('cd2dcf0b09e287d82d400897db820882f87e7a3b4824d8ea58513e0d41a0f0e4'
             'ab6c3ab972d7ac3d586cb51aec34b13a09e3a0deb9795e9558a2166f11ff4465'
             '50fab29230e2901740e315a6b63a1477fca4994409c9aa084e5d007b92f438c9'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
-            '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
             '512032c6b93fce24254da6cace7bf101c8f7c824761a0f99deed4b7724ac6f3e'
-            '103688f3fceff664c919d94faab7a6948880710641110eaa71fe107ee06c37e9'
             'edc2c201fd4ca430da977c3efead0e1d9e115ddd353c7077c1ed2564c42de53c'
             '22839a08abd926a9dfb322325f94bc7cbcd9d6b4672068e5c51db54a07a830ba'
             'dfe559cd8bee858f98019d2ef12b9ed37fb469ee7b2dd9697294b310985bdd97'
@@ -186,11 +180,9 @@ sha256sums=('cd2dcf0b09e287d82d400897db820882f87e7a3b4824d8ea58513e0d41a0f0e4'
             '138684588665b8f651dffb4e75c265a2b81f6bd7a606f75f8fc6814a4a63d3fd'
             '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
             'f8cf8ad3e17857b51c3f7dd954eb5ac7ba44bfe0302a40e70b2c496573407edf'
-            '9628a67ac23beaf2de7194d2934386944adc64cb2a4a90e4c38b867b868654b4'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
-            'bdca32fe34493b32d0b69d1ef0150f5d187f67fc9212a90fa863ce83947054bf'
             '4f186fa06bfb0e0e08320cb53a38afebe6d9eaa5c820396015c59f993bf8e1b6'
             '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
             '65fae80e26b35cd4bdf810eb899711824674f680686c9010b20d7835f451f91c'

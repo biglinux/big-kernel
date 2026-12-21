@@ -1,8 +1,8 @@
-From a5c5e6bfa883902a2551519b3dac37ae1807acb9 Mon Sep 17 00:00:00 2001
+From fc668a6e9c5f2d9800947bdd3d027f000030bcbc Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Tales=20A=2E=20Mendon=C3=A7a?= <talesam@gmail.com>
-Date: Wed, 23 Sep 2026 15:18:48 -0300
-Subject: [PATCH 102/103] drm/xe: Log when a timed out TLB invalidation ack
- finally arrives
+Date: Tue, 22 Sep 2026 11:46:33 -0300
+Subject: [PATCH] drm/xe: Log when a timed out TLB invalidation ack finally
+ arrives
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -27,16 +27,18 @@ the TDR has already signaled the fence:
 Link: https://gitlab.freedesktop.org/drm/xe/kernel/-/work_items/8678
 Signed-off-by: Tales A. Mendonça <talesam@gmail.com>
 Reviewed-by: Matthew Brost <matthew.brost@intel.com>
+Signed-off-by: Matthew Brost <matthew.brost@intel.com>
+Link: https://patch.msgid.link/20260922144634.55130-3-talesam@gmail.com
 ---
  drivers/gpu/drm/xe/xe_tlb_inval.c       | 19 +++++++++++++++++++
  drivers/gpu/drm/xe/xe_tlb_inval_types.h | 17 +++++++++++++++++
  2 files changed, 36 insertions(+)
 
 diff --git a/drivers/gpu/drm/xe/xe_tlb_inval.c b/drivers/gpu/drm/xe/xe_tlb_inval.c
-index e99641599..a2e63a391 100644
+index f7d6640d345..c9cc5842d65 100644
 --- a/drivers/gpu/drm/xe/xe_tlb_inval.c
 +++ b/drivers/gpu/drm/xe/xe_tlb_inval.c
-@@ -15,6 +15,7 @@
+@@ -14,6 +14,7 @@
  #include "xe_guc_tlb_inval.h"
  #include "xe_mmio.h"
  #include "xe_pm.h"
@@ -44,7 +46,7 @@ index e99641599..a2e63a391 100644
  #include "xe_tlb_inval.h"
  #include "xe_trace.h"
  
-@@ -138,6 +139,11 @@ static void xe_tlb_inval_fence_timeout(struct work_struct *work)
+@@ -110,6 +111,11 @@ static void xe_tlb_inval_fence_timeout(struct work_struct *work)
  		}
  
  		timedout_seqno = fence->seqno;
@@ -56,7 +58,7 @@ index e99641599..a2e63a391 100644
  
  		fence->base.error = -ETIME;
  		xe_tlb_inval_fence_signal(fence);
-@@ -270,6 +276,7 @@ void xe_tlb_inval_reset(struct xe_tlb_inval *tlb_inval)
+@@ -242,6 +248,7 @@ void xe_tlb_inval_reset(struct xe_tlb_inval *tlb_inval)
  	else
  		pending_seqno = tlb_inval->seqno - 1;
  	WRITE_ONCE(tlb_inval->seqno_recv, pending_seqno);
@@ -64,7 +66,7 @@ index e99641599..a2e63a391 100644
  
  	list_for_each_entry_safe(fence, next,
  				 &tlb_inval->pending_fences, link)
-@@ -467,6 +474,18 @@ void xe_tlb_inval_done_handler(struct xe_tlb_inval *tlb_inval, int seqno)
+@@ -470,6 +477,18 @@ void xe_tlb_inval_done_handler(struct xe_tlb_inval *tlb_inval, int seqno)
  
  	WRITE_ONCE(tlb_inval->seqno_recv, seqno);
  
@@ -84,10 +86,10 @@ index e99641599..a2e63a391 100644
  				 &tlb_inval->pending_fences, link) {
  		trace_xe_tlb_inval_fence_recv(xe, fence);
 diff --git a/drivers/gpu/drm/xe/xe_tlb_inval_types.h b/drivers/gpu/drm/xe/xe_tlb_inval_types.h
-index 3d1797d18..382889662 100644
+index d77be1aedc9..80d2019fa20 100644
 --- a/drivers/gpu/drm/xe/xe_tlb_inval_types.h
 +++ b/drivers/gpu/drm/xe/xe_tlb_inval_types.h
-@@ -102,6 +102,23 @@ struct xe_tlb_inval {
+@@ -112,6 +112,23 @@ struct xe_tlb_inval {
  	 * @pending_lock: protects @pending_fences and updating @seqno_recv.
  	 */
  	spinlock_t pending_lock;
@@ -112,5 +114,5 @@ index 3d1797d18..382889662 100644
  	 * @fence_tdr: schedules a delayed call to xe_tlb_fence_timeout after
  	 * the timeout interval is over.
 -- 
-2.55.0
+2.56.1
 
