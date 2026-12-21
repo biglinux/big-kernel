@@ -148,7 +148,7 @@ if [[ $_testing != "$_stable" ]]; then
 fi
 
 prepare() {
-  rm -rf stable testing
+  rm -rf stable testing dkms
   # The sha256 comes from the same server as the package: Manjaro's signature
   # is what proves the sources the CI signs for Secure Boot are Manjaro's.
   # gpgv reads the keyring pacman ships, in the binary form it takes (the

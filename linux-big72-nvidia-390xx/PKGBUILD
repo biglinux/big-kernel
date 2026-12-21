@@ -85,7 +85,7 @@ source=('nvidia-390xx-linux-7.4.patch')
 sha256sums=('c56407ce4807262117022fd75a5cefbf9b769e2d0425383f5fc7a18feb94f033')
 
 prepare() {
-  rm -rf dkms-src
+  rm -rf dkms-src nvidia
   mkdir dkms-src
   cp -a "/usr/src/nvidia-$pkgver" dkms-src/
   # The patched driver does not build on older kernels, and a driver that
