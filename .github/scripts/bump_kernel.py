@@ -28,6 +28,7 @@ package.
 
 import argparse
 import hashlib
+import http.client
 import json
 import lzma
 import os
@@ -334,7 +335,7 @@ def main():
     # The comparison only reports: without the old release the bump goes on.
     try:
         old_downloads = download(release_sources(series, current), args.cache)
-    except (urllib.error.URLError, TimeoutError) as error:
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as error:
         log(f"{current} not downloaded ({error}): not compared with {latest}")
         old_downloads = None
     sums = [hashlib.sha256(open(path, "rb").read()).hexdigest() for path in downloads]

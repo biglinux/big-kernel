@@ -5,6 +5,7 @@ Run from the repository root: python3 -m unittest discover -s .github/scripts
 
 import difflib
 import hashlib
+import http.client
 import io
 import json
 import lzma
@@ -299,11 +300,13 @@ class Main(unittest.TestCase):
         self.assertEqual(result["dropped"], ["0004-merged.patch"])
 
     def test_a_missing_old_release_does_not_stop_the_bump(self):
-        self.series([("0001-ours.patch", diff("a.c", A, A_OURS))])
         os.remove(os.path.join(self.cache, "patch-7.2.6.xz"))
-        with unittest.mock.patch.object(bump, "fetch", side_effect=urllib.error.URLError("no route")):
-            result = self.run_watcher(KERNEL_ORG)
-        self.assertEqual((result["status"], result["to"], result["absorbed"]), ("bumped", "7.2.9", None))
+        for error in (urllib.error.URLError("no route"), http.client.IncompleteRead(b"")):
+            with self.subTest(error=error):
+                self.series([("0001-ours.patch", diff("a.c", A, A_OURS))])
+                with unittest.mock.patch.object(bump, "fetch", side_effect=error):
+                    result = self.run_watcher(KERNEL_ORG)
+                self.assertEqual((result["status"], result["to"], result["absorbed"]), ("bumped", "7.2.9", None))
 
     def test_release_candidates_then_the_release(self):
         # rc5's tarball already holds 0002; the release drops _rc

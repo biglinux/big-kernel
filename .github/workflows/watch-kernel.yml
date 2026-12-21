@@ -196,7 +196,8 @@ jobs:
                   `Run: ${run}`,
                 ].join('\n');
                 problems.push({ title, body });
-              } else if (result.status === 'failed') {
+              }
+              if (result.status === 'failed') {
                 const title = `${result.kernel}: ${result.to} does not prepare`;
                 const body = [
                   `The update from ${result.from} to ${result.to} failed in prepare(); nothing was committed or built.`,
