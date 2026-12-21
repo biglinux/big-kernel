@@ -16,9 +16,9 @@ The goal is simple: a kernel that feels faster under load, whether you are
 gaming or not, on the hardware our users actually have.
 
 > **Status:** 7.3 is the current series (`linux-big` brings it) and the
-> long-term one for this year (`linux-big-lts`). 7.4 is in testing, built
-> from its release candidates, and installs by name (`linux-big74`). Each
-> kernel series is a package of its own and they install side by side.
+> long-term one for this year (`linux-big-lts`). 7.4 is in testing and
+> installs by name (`linux-big74`). Each kernel series is a package of its
+> own and they install side by side.
 > See [Kernel series](#kernel-series) and the [roadmap](#roadmap).
 
 ---
