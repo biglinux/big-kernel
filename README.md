@@ -222,13 +222,13 @@ grouped by topic. Each file lists the original commits and their authors.
 | `0400-ayaneo-ec` | SuiPlay0X1, AYANEO NEXT 2 and KONKR FIT in the AYANEO embedded controller driver: fans, charge limit; on 7.3 also the AYANEO 2S charge limit (merged in 7.4) |
 | `0401-bmi270` | the motion sensor of the OneXPlayer X1 Pro |
 | `0402-btusb` | 7.3 only (merged in 7.4). Bluetooth of a Realtek RTL8821CE card (USB ID `13d3:3556`) |
-| `0403-card-reader` | Realtek and Genesys Logic SD card readers: power management, SD card power-on and hot-removal fixes |
+| `0403-card-reader` | Realtek PCIe SD card readers: no runtime suspend on the RTS525A, a longer wait after an SD card powers on, and hot-removal of the reader |
 | `0404-msi-wmi-platform` | MSI laptops and the MSI Claw: fan curves, platform profiles, CPU power limits, battery charge limit |
 | `0405-msi-claw-quirks` | MSI Claw: the card reader keeps its ID, and the Wi-Fi card and the controller come back from suspend |
 | `0406-hid-msi` | MSI Claw controller: suspend and resume fixes, RGB LED fixes |
-| `0407-oxpec` | more OneXPlayer models, and the SuiPlay0X1, in the OneXPlayer embedded controller driver |
+| `0407-oxpec` | more OneXPlayer models, and tablet mode on the detachable ones, in the OneXPlayer embedded controller driver |
 | `0408-panel-orientation` | the built-in screen the right way up on more AYANEO, AOKZOE, GPD, OneXPlayer, Tectoy Zeenix and SuiPlay0X1 handhelds |
-| `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` cleared when inactive, the CH7218 HDMI adapter), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
+| `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` kept set while VRR is inactive, the CH7218 HDMI adapter), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
 | `0411-oxpec-check-usb-event` | BigLinux: keeps the OneXPlayer driver from reading a USB bus event as a device |
 
 Not taken yet: the Collective's VRR through DisplayPort-to-HDMI adapters, its
