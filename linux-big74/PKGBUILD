@@ -117,14 +117,14 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         0207-le9uo-keep-shrinking-slab.patch
         # BigLinux: le9uo computes its floors for each node
         0208-le9uo-compute-floors-per-node.patch
-        # Follow-up to 0103 by Navon John Lukose: map those buffers WC on the CPU
-        # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
+        # Follow-up to Wa_22016122933 by Navon John Lukose: map its buffers WC
+        # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
+        # on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
         # Open Gaming Collective: handheld and gaming laptop support (device IDs,
         # quirks, MSI Claw and MSI laptop drivers, card readers)
         0400-ayaneo-ec-new-devices.patch
         0401-bmi270-handheld-pnp-ids.patch
-        0402-btusb-rtl8821ce-13d3-3556.patch
         0403-realtek-genesys-card-reader-fixes.patch
         0404-msi-wmi-platform-fans-profiles-charge.patch
         0405-msi-claw-pci-usb-quirks.patch
@@ -190,14 +190,13 @@ sha256sums=('cd2dcf0b09e287d82d400897db820882f87e7a3b4824d8ea58513e0d41a0f0e4'
             '499e4f77b149238ea3db8e0f22c5e7cfeafe12f22f26a8f6f348d37b12902224'
             '8c21fa3fff1bb6b351dd97330628d6c8d2d8ffb466bd3620441a186e76d8449a'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
-            'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
+            'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
-            'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
             '5d3365c7d74614f93ac8c1c0697595a392df8e84d0f44faac52e8a70e3dd7fa7'
             'a9bd8b007ae2d33b2540ef6df7b88c35046a116252f4ce15f500ab30963e8736'
             '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
             '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
-            '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
+            '345d79b5ac6d5513a28e3661ef0d859b9978def97b65028b9fd7314e3c9a9da7'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
             'd6582c06e7b2386f41fdf8465554e5058a1d1a5ca3a90560b77b630652346fd4'
             'bd34498df4e29df46ea9ab7ce7a82e004dd3a7551adac28a3c402fae7f842918'

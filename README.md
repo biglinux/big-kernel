@@ -141,10 +141,9 @@ hardware workaround `Wa_22016122933`, which the older i915 driver had and the
 Xe driver never inherited.
 
 The series was sent upstream and reviewed by the Xe maintainers
-([issue 8678](https://gitlab.freedesktop.org/drm/xe/kernel/-/work_items/8678)).
-linux-big carries it until it reaches a kernel release, together with a
-follow-up by Navon John Lukose that removes the boot and resume slowdown the
-first version of the workaround caused.
+([issue 8678](https://gitlab.freedesktop.org/drm/xe/kernel/-/work_items/8678));
+the workaround is in 7.3.4 and 7.4. linux-big carries a follow-up by Navon
+John Lukose that removes the boot and resume slowdown the workaround causes.
 
 ---
 
@@ -185,8 +184,7 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 |---|---|
 | `0101` `drm/xe: Capture devcoredump on TLB invalidation timeout` | records the firmware state when a TLB invalidation times out (7.3; merged in 7.4) |
 | `0102` `drm/xe: Log when a timed out TLB invalidation ack finally arrives` | tells a lost acknowledgement from a late one (7.3; merged in 7.4) |
-| `0103` `drm/xe: Implement Wa_22016122933` | **the fix**: GuC-shared memory on the media GT is mapped uncached |
-| `0104` `drm/xe: Map Wa_22016122933 buffers WC on the CPU side` | keeps the fix but maps that memory write-combined on the CPU, as i915 does: boot and resume are ~3 s and ~2.5 s faster (by Navon John Lukose) |
+| `0104` `drm/xe: Map Wa_22016122933 buffers WC on the CPU side` | maps the GuC-shared memory of the media GT write-combined on the CPU, as i915 does, instead of uncached: boot and resume are ~3 s and ~2.5 s faster (by Navon John Lukose) |
 | `drm/xe/mcr: Keep GT forcewake during MCR steering` | ports i915's MCR locking; removes a warning on resume |
 | `drm/xe/mcr: Sanitize steering semaphore on GT resume` | releases a semaphore left held across suspend |
 | `drm/i915/vrr: Check TRANS_PUSH_SEND after DSB commit` | removes the `DSB poll error` at boot on Arrow Lake |
@@ -218,9 +216,9 @@ grouped by topic. Each file lists the original commits and their authors.
 
 | Patch | What it does |
 |---|---|
-| `0400-ayaneo-ec` | AYANEO 2S, AYANEO 3 and KONKR FIT in the AYANEO embedded controller driver: fans, charge limit |
+| `0400-ayaneo-ec` | SuiPlay0X1, AYANEO NEXT 2 and KONKR FIT in the AYANEO embedded controller driver: fans, charge limit; on 7.3 also the AYANEO 2S charge limit (merged in 7.4) |
 | `0401-bmi270` | the motion sensor of the OneXPlayer X1 Pro |
-| `0402-btusb` | Bluetooth of a Realtek RTL8821CE card (USB ID `13d3:3556`) |
+| `0402-btusb` | 7.3 only (merged in 7.4). Bluetooth of a Realtek RTL8821CE card (USB ID `13d3:3556`) |
 | `0403-card-reader` | Realtek and Genesys Logic SD card readers: power management, SD card power-on and hot-removal fixes |
 | `0404-msi-wmi-platform` | MSI laptops and the MSI Claw: fan curves, platform profiles, CPU power limits, battery charge limit |
 | `0405-msi-claw-quirks` | MSI Claw: the card reader keeps its ID, and the Wi-Fi card and the controller come back from suspend |

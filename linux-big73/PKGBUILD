@@ -115,8 +115,9 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # BigLinux: TLB invalidation timeout diagnostics, as merged in 7.4
         0101-drm-xe-Capture-devcoredump-on-TLB-invalidation-timeo.patch
         0102-drm-xe-Log-when-a-timed-out-TLB-invalidation-ack-fin.patch
-        # Follow-up to 0103 by Navon John Lukose: map those buffers WC on the CPU
-        # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
+        # Follow-up to Wa_22016122933 by Navon John Lukose: map its buffers WC
+        # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
+        # on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
         # BigLinux: build the Intel CVS camera bridge, as 7.4 does
         0105-media-i2c-intel-cvs-build-it-with-the-IPU6-driver.patch
