@@ -11,7 +11,10 @@ candidate included, it:
      the release's tarball and its stable patch;
   2. drops the patches that reached the kernel in that release: applied in
      order on the new tree, those that no longer apply but reverse;
-  3. runs the PKGBUILD's own prepare() through makepkg -o, which applies
+  3. lists the patches the release took only in part, as "absorbed": patch
+     adds the same table entry twice without complaint, so prepare() passes
+     and a person has to trim the patch;
+  4. runs the PKGBUILD's own prepare() through makepkg -o, which applies
      every patch and checks every option linux-big exists for.
 
 The result is written to --result as JSON for the workflow: "current" (no
@@ -34,6 +37,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 
 from watch_manjaro import version_key
@@ -184,6 +188,59 @@ def upstreamed_patches(tree, patches):
     return found
 
 
+def added_blocks(patch):
+    """(file, lines) of each run of lines a patch adds, without its indentation."""
+    blocks, target, block, old, new = [], None, [], 0, 0
+    with open(patch, encoding="utf-8", errors="replace") as text:
+        for line in text:
+            in_hunk = old > 0 or new > 0
+            if in_hunk and line.startswith("+"):
+                new -= 1
+                block.append(line[1:])
+                continue
+            if block:
+                blocks.append((target, normalized(block)))
+                block = []
+            if in_hunk:
+                if not line.startswith("\\"):
+                    old -= 1
+                    new -= not line.startswith("-")
+            elif line.startswith("+++ "):
+                target = line[4:].split("\t")[0].strip().partition("/")[2]
+            elif target and (header := re.match(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", line)):
+                old, new = (int(count or 1) for count in header.groups())
+            else:
+                # A commit message may quote a hunk: only one under +++ counts.
+                target = None
+    if block:
+        blocks.append((target, normalized(block)))
+    return [(target, lines) for target, lines in blocks if lines]
+
+
+def normalized(lines):
+    return [" ".join(line.split()) for line in lines if line.strip()]
+
+
+def contains(tree, name, block):
+    path = os.path.join(tree, name)
+    if not os.path.isfile(path):
+        return False
+    with open(path, encoding="utf-8", errors="replace") as text:
+        lines = normalized(text)
+    return any(lines[i : i + len(block)] == block for i in range(len(lines) - len(block) + 1))
+
+
+def absorbed_files(old_tree, new_tree, patch):
+    """The files where the new release has lines the patch adds and the old one lacked.
+
+    Lines both releases have are the patch repeating existing code.
+    """
+    return sorted({
+        name for name, block in added_blocks(patch)
+        if contains(new_tree, name, block) and not contains(old_tree, name, block)
+    })
+
+
 def failure_reasons(output):
     """The lines of a makepkg run that say why it failed.
 
@@ -203,7 +260,7 @@ def failure_reasons(output):
 
 
 def prepare_tree(workdir, tarball, stable_patch=None):
-    """The new kernel tree: the tarball, with the stable patch when it has one."""
+    """A release's kernel tree: the tarball, with the stable patch when it has one."""
     with tarfile.open(tarball) as archive:
         archive.extractall(workdir, filter="tar")
     tree = os.path.join(workdir, sorted(os.listdir(workdir))[0])
@@ -213,6 +270,22 @@ def prepare_tree(workdir, tarball, stable_patch=None):
         with lzma.open(stable_patch) as data:
             subprocess.run(["patch", "-p1", "-s"], cwd=tree, input=data.read(), check=True)
     return tree
+
+
+def download(sources, cache):
+    """The cached files of a release's sources, fetched when missing."""
+    paths = []
+    for _entry, url in sources:
+        name = url.rsplit("/", 1)[1]
+        path = os.path.join(cache, name)
+        if not os.path.exists(path):
+            log(f"downloading {name}")
+            data = fetch(url)
+            with open(path + ".part", "wb") as out:
+                out.write(data)
+            os.replace(path + ".part", path)
+        paths.append(path)
+    return paths
 
 
 def main():
@@ -257,17 +330,13 @@ def main():
     log(f"{args.kernel} {current} -> {latest}")
 
     sources = release_sources(series, latest)
-    downloads = []
-    for _entry, url in sources:
-        name = url.rsplit("/", 1)[1]
-        path = os.path.join(args.cache, name)
-        if not os.path.exists(path):
-            log(f"downloading {name}")
-            data = fetch(url)
-            with open(path + ".part", "wb") as out:
-                out.write(data)
-            os.replace(path + ".part", path)
-        downloads.append(path)
+    downloads = download(sources, args.cache)
+    # The comparison only reports: without the old release the bump goes on.
+    try:
+        old_downloads = download(release_sources(series, current), args.cache)
+    except (urllib.error.URLError, TimeoutError) as error:
+        log(f"{current} not downloaded ({error}): not compared with {latest}")
+        old_downloads = None
     sums = [hashlib.sha256(open(path, "rb").read()).hexdigest() for path in downloads]
 
     original = text
@@ -275,12 +344,19 @@ def main():
 
     kernel_dir = os.path.dirname(pkgbuild)
     dropped = []
-    with tempfile.TemporaryDirectory() as workdir:
+    with tempfile.TemporaryDirectory() as workdir, tempfile.TemporaryDirectory() as old_workdir:
         tree = prepare_tree(workdir, *downloads)
         patches = [os.path.join(kernel_dir, e) for e in source_entries(text) if e.endswith(".patch")]
+        # Before upstreamed_patches(), which applies the series to the tree.
+        absorbed = None
+        if old_downloads:
+            old_tree = prepare_tree(old_workdir, *old_downloads)
+            absorbed = {os.path.basename(patch): absorbed_files(old_tree, tree, patch) for patch in patches}
         for patch in upstreamed_patches(tree, patches):
             log(f"{os.path.basename(patch)}: already in {latest}, dropped")
             dropped.append(os.path.basename(patch))
+    if absorbed is not None:
+        absorbed = {name: files for name, files in absorbed.items() if files and name not in dropped}
     # Kept to put the series back when prepare() fails: the workflow goes on
     # to commit other changes, and a pull --rebase refuses a dirty tree.
     removed = {}
@@ -294,7 +370,7 @@ def main():
         out.write(text)
 
     if args.no_prepare:
-        return finish("bumped", to=latest, dropped=dropped, prepared=False)
+        return finish("bumped", to=latest, dropped=dropped, absorbed=absorbed, prepared=False)
 
     # prepare() applies every patch and checks every required option. SRCDEST:
     # makepkg downloads into the cache, not the directory the workflow commits.
@@ -313,8 +389,8 @@ def main():
         for path, data in removed.items():
             with open(path, "wb") as out:
                 out.write(data)
-        return finish("failed", to=latest, dropped=dropped, reasons=failure_reasons(run.stdout + run.stderr))
-    return finish("bumped", to=latest, dropped=dropped, prepared=True)
+        return finish("failed", to=latest, dropped=dropped, absorbed=absorbed, reasons=failure_reasons(run.stdout + run.stderr))
+    return finish("bumped", to=latest, dropped=dropped, absorbed=absorbed, prepared=True)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
+import urllib.error
 
 sys.path.insert(0, os.path.dirname(__file__))
 import bump_kernel as bump  # noqa: E402
@@ -197,6 +199,9 @@ sha256sums=(%s)
 A = ["old a1\n", "old a2\n", "old a3\n"]
 A_OURS = ["ours a1\n", "ours a2\n", "ours a3\n"]
 B, B_FIXED = ["old b\n"], ["fixed b\n"]
+TABLE = [f"\t{{ row {n} }},\n" for n in range(20)]
+ENTRY = ["\t{ new device },\n"]
+TABLE_FIXED = TABLE[:15] + ENTRY + TABLE[15:]
 
 
 def diff(path, before, after):
@@ -222,13 +227,15 @@ class Main(unittest.TestCase):
         os.makedirs(self.kernel)
         os.makedirs(self.cache)
         with tarfile.open(os.path.join(self.cache, "linux-7.2.tar.xz"), "w:xz") as archive:
-            for name, lines in (("a.c", A), ("b.c", B)):
+            for name, lines in (("a.c", A), ("b.c", B), ("table.c", TABLE)):
                 data = "".join(lines).encode()
                 info = tarfile.TarInfo(f"linux-7.2/{name}")
                 info.size = len(data)
                 archive.addfile(info, io.BytesIO(data))
         with lzma.open(os.path.join(self.cache, "patch-7.2.9.xz"), "wb") as out:
-            out.write(diff("b.c", B, B_FIXED).encode())
+            out.write((diff("b.c", B, B_FIXED) + diff("table.c", TABLE, TABLE_FIXED)).encode())
+        with lzma.open(os.path.join(self.cache, "patch-7.2.6.xz"), "wb") as out:
+            out.write(diff("Makefile", [], ["SUBLEVEL = 6\n"]).encode())
         self.tarball_sha = hashlib.sha256(open(os.path.join(self.cache, "linux-7.2.tar.xz"), "rb").read()).hexdigest()
         self.patch_sha = hashlib.sha256(open(os.path.join(self.cache, "patch-7.2.9.xz"), "rb").read()).hexdigest()
         self.releases = os.path.join(base, "releases.json")
@@ -277,15 +284,37 @@ class Main(unittest.TestCase):
         self.assertEqual(bump.checksums(text), [self.tarball_sha, self.patch_sha, *self.sums[2:5]])
         self.assertFalse(os.path.exists(os.path.join(self.kernel, "0003-merged.patch")))
 
+    def test_a_table_entry_the_release_took_is_reported(self):
+        # The release put the entry further down, so the patch still applies
+        # and adds a second one. 0003 repeats a row that 7.2.6 already had.
+        ours = TABLE[:3] + ENTRY + TABLE[3:]
+        self.series([
+            ("0001-ours.patch", diff("a.c", A, A_OURS)),
+            ("0002-devices.patch", "Quotes a hunk:\n@@ -1 +1,2 @@\n row\n+new\n\n" + diff("table.c", TABLE, ours)),
+            ("0003-repeats.patch", diff("table.c", TABLE, TABLE[:10] + TABLE[5:6] + TABLE[10:])),
+            ("0004-merged.patch", diff("b.c", B, B_FIXED)),
+        ])
+        result = self.run_watcher(KERNEL_ORG)
+        self.assertEqual(result["absorbed"], {"0002-devices.patch": ["table.c"]})
+        self.assertEqual(result["dropped"], ["0004-merged.patch"])
+
+    def test_a_missing_old_release_does_not_stop_the_bump(self):
+        self.series([("0001-ours.patch", diff("a.c", A, A_OURS))])
+        os.remove(os.path.join(self.cache, "patch-7.2.6.xz"))
+        with unittest.mock.patch.object(bump, "fetch", side_effect=urllib.error.URLError("no route")):
+            result = self.run_watcher(KERNEL_ORG)
+        self.assertEqual((result["status"], result["to"], result["absorbed"]), ("bumped", "7.2.9", None))
+
     def test_release_candidates_then_the_release(self):
-        # The candidate's tarball already holds 0002; the release drops _rc
+        # rc5's tarball already holds 0002; the release drops _rc
         # and builds from its own tarball, with no stable patch yet.
-        with tarfile.open(os.path.join(self.cache, "linux-7.2-rc5.tar.gz"), "w:gz") as archive:
-            for name, lines in (("a.c", A), ("b.c", B_FIXED)):
-                data = "".join(lines).encode()
-                info = tarfile.TarInfo(f"linux-7.2-rc5/{name}")
-                info.size = len(data)
-                archive.addfile(info, io.BytesIO(data))
+        for candidate, b_lines in (("7.2-rc4", B), ("7.2-rc5", B_FIXED)):
+            with tarfile.open(os.path.join(self.cache, f"linux-{candidate}.tar.gz"), "w:gz") as archive:
+                for name, lines in (("a.c", A), ("b.c", b_lines)):
+                    data = "".join(lines).encode()
+                    info = tarfile.TarInfo(f"linux-{candidate}/{name}")
+                    info.size = len(data)
+                    archive.addfile(info, io.BytesIO(data))
         self.series([("0001-ours.patch", diff("a.c", A, A_OURS)), ("0002-merged.patch", diff("b.c", B, B_FIXED))])
         text = self.pkgbuild().replace("pkgver=7.2.6\n", "_rc=rc4\npkgver=7.2.0rc4\n")
         text = text.replace("        https://cdn.kernel.org/pub/linux/kernel/v7.x/patch-${pkgver}.xz\n", "")
