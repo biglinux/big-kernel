@@ -20,9 +20,9 @@ _basekernel=7.4
 # The release candidate while the series has no release, as Manjaro names it
 # (pkgver 7.4.0rc6 sorts before 7.4.0); empty from the first release on.
 # .github/scripts/bump_kernel.py moves both, and the sources with them.
-_rc=rc7
+_rc=
 pkgbase=linux-big74
-pkgver=7.4.0rc7
+pkgver=7.4.0
 pkgrel=2
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
@@ -67,7 +67,7 @@ options=(
   !strip
 )
 _pahole=1.32
-source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
+source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         config
         # Manjaro: security and hardware fixes
         0001-add-sysctl-to-disallow-unprivileged-CLONE_NEWUSER-by.patch
@@ -152,7 +152,7 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         pahole-0002-dwarf_loader-merged-CU-language.diff
         pahole-0003-dwarf_loader-excluded-CU-types.diff
 )
-sha256sums=('cd2dcf0b09e287d82d400897db820882f87e7a3b4824d8ea58513e0d41a0f0e4'
+sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             'ab6c3ab972d7ac3d586cb51aec34b13a09e3a0deb9795e9558a2166f11ff4465'
             '0813fbcb07ad1c69b585f1dba9b910854fad35dc3b7e25343e58c05786e45352'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
