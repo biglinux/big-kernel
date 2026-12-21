@@ -134,9 +134,6 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         # Open Gaming Collective: HDMI 2.1 VRR and FreeSync fixes, and BigLinux's
         # fix for HDMI Forum VRR sinks without a FreeSync VCP code
         0409-hdmi-vrr-freesync.patch
-        # Open Gaming Collective: tsc=directsync, for handhelds whose CPUs lack
-        # IA32_TSC_ADJUST and lose TSC sync across suspend
-        0410-x86-tsc-directsync.patch
         # BigLinux: lock down in Secure Boot mode, as Fedora, Ubuntu and
         # Debian do (big-secureboot)
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
@@ -199,7 +196,6 @@ sha256sums=('cd2dcf0b09e287d82d400897db820882f87e7a3b4824d8ea58513e0d41a0f0e4'
             '345d79b5ac6d5513a28e3661ef0d859b9978def97b65028b9fd7314e3c9a9da7'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
             '905891f71ca5be85a53d55a9440ab32ae54daa4a4a74fd14ce4c28b81cfd0582'
-            'bd34498df4e29df46ea9ab7ce7a82e004dd3a7551adac28a3c402fae7f842918'
             '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
             'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad'
             '1ae9e98d7b1ecb3edcdcf64c697d54f8477e398dbd3d4eb92e5724cc5ebfbb18'
