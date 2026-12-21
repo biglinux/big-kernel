@@ -81,6 +81,20 @@ depends=("$_kernel_pkg=$_kernel" "nvidia-390xx-utils=$pkgver" 'libglvnd')
 makedepends=("$_kernel_pkg-headers=$_kernel" "nvidia-390xx-dkms=$pkgver")
 provides=("nvidia=$pkgver" 'NVIDIA-MODULE')
 options=('!strip' '!debug')
+source=('nvidia-390xx-linux-7.4.patch')
+sha256sums=('c56407ce4807262117022fd75a5cefbf9b769e2d0425383f5fc7a18feb94f033')
+
+prepare() {
+  rm -rf dkms-src
+  mkdir dkms-src
+  cp -a "/usr/src/nvidia-$pkgver" dkms-src/
+  # The patched driver does not build on older kernels, and a driver that
+  # already supports 7.4 needs no patch.
+  if (( $(vercmp "$_kpkgver" 7.4) >= 0 )) &&
+    ! grep -q atomic_create_state "dkms-src/nvidia-$pkgver/nvidia-drm/nvidia-drm-crtc.c"; then
+    patch -d "dkms-src/nvidia-$pkgver" -Np1 -i "$srcdir/nvidia-390xx-linux-7.4.patch"
+  fi
+}
 
 build() {
   _check_kernel
@@ -97,7 +111,7 @@ build() {
   # everything else, since conftest relies on it to detect kernel features.
   IGNORE_CC_MISMATCH=1 \
     KCFLAGS="-Wno-unused-command-line-argument -Wno-error=strict-prototypes" \
-    fakeroot dkms build --dkmstree "$srcdir" -m "nvidia/$pkgver" -k "$_kernver"
+    fakeroot dkms build --dkmstree "$srcdir" --sourcetree "$srcdir/dkms-src" -m "nvidia/$pkgver" -k "$_kernver"
 }
 
 package() {

@@ -130,10 +130,12 @@ conflicts=("$_kernel_pkg-nvidia-580xx")
 options=('!strip' '!debug')
 source=('nvidia-select'
         'nvidia-580xx-open.hook'
-        'nvidia-580xx-open-remove.hook')
+        'nvidia-580xx-open-remove.hook'
+        'nvidia-580xx-open-linux-7.4.patch')
 sha256sums=('ce1572381988e5551c17c8eae627629ecefe79d02cd191b3eba5f547b64a359c'
             'a220ed0ad23b7377d17d6d9369767c872d35246c3a4f093380ff9feeeb2c9906'
-            'cc1c1da48de542ddf0d1cc5e71d5a222991fe98768888677b70d83ec7ae0c289')
+            'cc1c1da48de542ddf0d1cc5e71d5a222991fe98768888677b70d83ec7ae0c289'
+            'd487ecbdd56a461cfcad74082f64e42f84767554107c00af42e365a16be3f42f')
 # Saved under a name that does not end in .pkg.tar.zst: build-package
 # publishes every *.pkg.tar.zst left in the build directory, and on
 # 2026-10-08 it published Manjaro's own dkms package to BigCommunity.
@@ -146,6 +148,7 @@ if [[ $_testing != "$_stable" ]]; then
 fi
 
 prepare() {
+  rm -rf stable testing
   # The sha256 comes from the same server as the package: Manjaro's signature
   # is what proves the sources the CI signs for Secure Boot are Manjaro's.
   # gpgv reads the keyring pacman ships, in the binary form it takes (the
@@ -168,15 +171,28 @@ prepare() {
     mkdir -p testing
     bsdtar -xf "$_testing_src" -C testing usr/src
   fi
+  mkdir -p stable/usr/src
+  cp -a "/usr/src/nvidia-$_stable" stable/usr/src/
+  # The patched driver does not build on older kernels, and a driver that
+  # already supports 7.4 needs no patch.
+  if (( $(vercmp "$_kpkgver" 7.4) >= 0 )); then
+    local tree
+    for tree in {stable,testing}/usr/src/nvidia-*/; do
+      if [[ -d $tree ]] && ! grep -q vma_is_hugetlb "$tree/kernel-open/nvidia-uvm/uvm_hmm.c"; then
+        patch -d "$tree" -Np1 -i "$srcdir/nvidia-580xx-open-linux-7.4.patch"
+      fi
+    done
+  fi
 }
 
 build() {
   _check_kernel
   # dkms reads the kernel configuration and builds with Clang and ld.lld,
-  # as linux-big requires. Stable's sources are the installed
-  # nvidia-580xx-open-dkms; testing's, the package extracted in prepare().
+  # as linux-big requires. prepare() copied stable's sources from the
+  # installed nvidia-580xx-open-dkms and extracted testing's package.
   mkdir -p "$srcdir/dkms"
-  fakeroot dkms build --dkmstree "$srcdir/dkms" -m "nvidia/$_stable" -k "$_kernver"
+  fakeroot dkms build --dkmstree "$srcdir/dkms" --sourcetree "$srcdir/stable/usr/src" \
+    -m "nvidia/$_stable" -k "$_kernver"
   if [[ $_testing != "$_stable" ]]; then
     fakeroot dkms build --dkmstree "$srcdir/dkms" --sourcetree "$srcdir/testing/usr/src" \
       -m "nvidia/$_testing" -k "$_kernver"
