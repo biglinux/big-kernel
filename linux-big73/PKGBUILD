@@ -94,6 +94,9 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0003-tmp-apply-zotac-screen-quirk.patch
         0005-zone-fix-6.15-rename-del_timer-to-timer_delete.patch
         0001-steam-deck.patch
+        # BigLinux: the Ally driver probes only USB devices and tears down
+        # only the interface being removed
+        0022-HID-asus-ally-probe-only-USB-devices-and-tear-down-p.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
@@ -168,6 +171,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '138684588665b8f651dffb4e75c265a2b81f6bd7a606f75f8fc6814a4a63d3fd'
             '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
             'f8cf8ad3e17857b51c3f7dd954eb5ac7ba44bfe0302a40e70b2c496573407edf'
+            '964dc1d1b5e2e747a92dc650d7000056edef46663b43646669ab9c096f75d2b2'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'

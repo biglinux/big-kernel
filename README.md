@@ -208,6 +208,9 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 **From the Manjaro kernel** — AMD brightness curve check, USB VHCI suspend,
 unprivileged user namespaces sysctl, `simpledrm` with NVIDIA, and handheld
 support: ASUS ROG Ally and Ally X, Zotac Zone, Steam Deck and OrangePi NEO.
+`0022-HID-asus-ally` (BigLinux) makes the Ally driver bind only to USB
+devices, so a virtual HID device with the Ally's IDs cannot crash the
+kernel, and tear down only the interface being removed.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
