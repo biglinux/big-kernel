@@ -134,6 +134,8 @@ source=(https://git.kernel.org/torvalds/t/linux-${_basekernel}-${_rc}.tar.gz
         0406-hid-msi-suspend-and-rgb-fixes.patch
         0407-oxpec-new-devices.patch
         0408-panel-orientation-handhelds.patch
+        # BigLinux: the OneXPlayer driver ignores USB bus events
+        0411-oxpec-check-usb-event.patch
         # Open Gaming Collective: HDMI 2.1 VRR and FreeSync fixes, and BigLinux's
         # fix for HDMI Forum VRR sinks without a FreeSync VCP code
         0409-hdmi-vrr-freesync.patch
@@ -199,6 +201,7 @@ sha256sums=('cd2dcf0b09e287d82d400897db820882f87e7a3b4824d8ea58513e0d41a0f0e4'
             '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
             '345d79b5ac6d5513a28e3661ef0d859b9978def97b65028b9fd7314e3c9a9da7'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
+            '39d74c71a395a5b08ac9101b28c1e6851d0ddc7bd4846785094e6eb66ccd19ec'
             '905891f71ca5be85a53d55a9440ab32ae54daa4a4a74fd14ce4c28b81cfd0582'
             '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
             'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad'

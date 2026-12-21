@@ -229,6 +229,7 @@ grouped by topic. Each file lists the original commits and their authors.
 | `0407-oxpec` | more OneXPlayer models, and the SuiPlay0X1, in the OneXPlayer embedded controller driver |
 | `0408-panel-orientation` | the built-in screen the right way up on more AYANEO, AOKZOE, GPD, OneXPlayer, Tectoy Zeenix and SuiPlay0X1 handhelds |
 | `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` cleared when inactive, the CH7218 HDMI adapter), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
+| `0411-oxpec-check-usb-event` | BigLinux: keeps the OneXPlayer driver from reading a USB bus event as a device |
 
 Not taken yet: the Collective's VRR through DisplayPort-to-HDMI adapters, its
 `VRRmax=0` handling and its debugfs override, which conflict with how 7.4

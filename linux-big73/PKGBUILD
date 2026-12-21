@@ -135,6 +135,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0406-hid-msi-suspend-and-rgb-fixes.patch
         0407-oxpec-new-devices.patch
         0408-panel-orientation-handhelds.patch
+        # BigLinux: the OneXPlayer driver ignores USB bus events
+        0411-oxpec-check-usb-event.patch
         # BigLinux: lock down in Secure Boot mode, as Fedora, Ubuntu and
         # Debian do (big-secureboot)
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
@@ -194,6 +196,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
             '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
+            'cfde1fe6679be132404e2871405fd2cc451f7c87b1fc052492015c88c37f1647'
             '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
             'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad')
 
