@@ -7,10 +7,10 @@
 **linux-big** is the kernel of [BigLinux](https://www.biglinux.com.br). It is
 built from the official [kernel.org](https://www.kernel.org) sources, keeps the
 configuration and hardware patches of the Manjaro kernel BigLinux already
-ships, and adds what can only be gained at compile time: a desktop-oriented CPU
-scheduler, a faster idle CPU selector, an adaptive I/O scheduler, a Clang/LLVM
-ThinLTO build ready for profile-guided optimisation, and BigLinux's own
-fixes for Intel graphics.
+ships, and adds what can only be gained at compile time: a faster idle CPU
+selector, an adaptive I/O scheduler, working-set protection under memory
+pressure, a Clang/LLVM ThinLTO build ready for profile-guided optimization, and
+BigLinux's own fixes for Intel graphics.
 
 The goal is simple: a kernel that feels faster under load, whether you are
 gaming or not, on the hardware our users actually have.
@@ -49,7 +49,7 @@ gaming or not, on the hardware our users actually have.
 | **Kernel source** | [kernel.org](https://www.kernel.org), stable series, and the current series' release candidates until its release; verified by checksum |
 | **Base configuration** | the Manjaro kernel configuration used by BigLinux |
 | **Hardware patches** | Manjaro's set: AMD GPU and display fixes, Realtek audio, Intel Wi-Fi, handhelds |
-| **BORE CPU scheduler** | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
+| **BORE CPU scheduler**, 7.2 only | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
 | **POC idle CPU selector** | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
 | **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, as [XanMod](https://xanmod.org) carries it |
@@ -58,20 +58,17 @@ gaming or not, on the hardware our users actually have.
 | **Handheld and gaming laptop support** | [Open Gaming Collective](https://github.com/OpenGamingCollective/linux): patches posted to the kernel mailing lists, not yet merged |
 | **Compiler** | Clang/LLVM with ThinLTO and AutoFDO support |
 
-### BORE — responsiveness under load
+### CPU scheduler: sched_ext, with EEVDF behind it
 
-The **B**urst-**O**riented **R**esponse **E**nhancer builds on the kernel's
-EEVDF scheduler. It tracks how long each task runs in bursts and favours
-interactive work — the game, the desktop, audio — over tasks that hold the CPU
-for long stretches, such as a compiler or a background download.
-
-BigLinux ships it switched off (`kernel.sched_bore=0`, set by `scx-scheds-biglinux`)
-and runs the sched_ext scheduler `scx_cosmos` instead, which replaces the fair
-scheduler while it is loaded. Measured on a Ryzen laptop with `cargo build -j16`
-beside a fullscreen 1080p60 video decoded in software, the video dropped
-227-310 frames a minute with BORE, 77-93 with plain EEVDF and 7-12 with
-`scx_cosmos`; no BORE setting brought it near EEVDF. BORE stays in the kernel,
-to be switched on with `sudo sysctl kernel.sched_bore=1`.
+BigLinux runs the sched_ext scheduler `scx_cosmos` (`scx-scheds-biglinux`),
+which replaces the fair scheduler while it is loaded; the kernel's own EEVDF
+takes over if it stops. 7.3 and 7.4 leave out BORE, the
+**B**urst-**O**riented **R**esponse **E**nhancer that 7.2 still carries and
+BigLinux switches off (`kernel.sched_bore=0`, set by `scx-scheds-biglinux`).
+Measured on a Ryzen laptop with `cargo build -j16` beside a fullscreen
+1080p60 video decoded in software, the video dropped 227-310 frames a minute
+with BORE, 77-93 with plain EEVDF and 7-12 with `scx_cosmos`, and no BORE
+setting brought it near EEVDF.
 
 ### POC — finding a free CPU faster
 
@@ -116,23 +113,23 @@ killer ended the job at about 2.1 GB.
 ### Clang ThinLTO — a faster binary
 
 The whole kernel is compiled with Clang and linked with **ThinLTO** (link-time
-optimisation): the compiler sees across source files, inlines and removes code
+optimization): the compiler sees across source files, inlines and removes code
 it could not otherwise touch. The build targets generic **x86-64**, so the same
 package runs on every 64-bit PC, not only on the machine that built it.
 
 It is also built with **AutoFDO** support (`CONFIG_AUTOFDO_CLANG`). AutoFDO
 recompiles the kernel from a profile of what it actually executes — collected
 with `perf` on real gaming and desktop workloads — so the hot paths are laid out
-and optimised for how the kernel is really used. The first profile is being
+and optimized for how the kernel is really used. The first profile is being
 collected; until it ships, the kernel runs as a regular ThinLTO build.
 
-The optimisation level stays at the kernel's default `-O2`. `-O3` was measured
+The optimization level stays at the kernel's default `-O2`. `-O3` was measured
 by Phoronix across 230 tests at a 1.3% overall gain, with no measurable benefit
 for gaming or desktop workloads, and it is the level upstream has declined to
 support because of the miscompilations it has caused
 ([Phoronix](https://www.phoronix.com/review/linux-kernel-o3/9),
 [Linux 6.0](https://www.phoronix.com/news/Linux-6.0-Drops-O3-Kconfig)).
-Profile-guided optimisation is where the measurable gain is.
+Profile-guided optimization is where the measurable gain is.
 
 ### Intel Xe fixes — for Arrow Lake and Meteor Lake
 
@@ -161,10 +158,9 @@ changes only this:
 | Option | Manjaro | linux-big |
 |---|---|---|
 | Compiler | GCC | **Clang/LLVM** |
-| Link-time optimisation | none | **ThinLTO** (`CONFIG_LTO_CLANG_THIN`) |
-| CPU scheduler | EEVDF | **EEVDF + BORE** (`CONFIG_SCHED_BORE`; BigLinux turns it off) |
+| Link-time optimization | none | **ThinLTO** (`CONFIG_LTO_CLANG_THIN`) |
 | Idle CPU selection | linear scan | **POC** (`CONFIG_SCHED_POC_SELECTOR`) |
-| Profile-guided optimisation | no | **ready** (`CONFIG_AUTOFDO_CLANG`) |
+| Profile-guided optimization | no | **ready** (`CONFIG_AUTOFDO_CLANG`) |
 | Default I/O scheduler | — | **ADIOS** (`CONFIG_MQ_IOSCHED_DEFAULT_ADIOS`) |
 | Working-set protection | no | **le9uo** (`vm.workingset_protection`) |
 | Slab hardening | caches merged | **kmalloc split by type, no merging** (`CONFIG_KMALLOC_PARTITION_TYPED`, `CONFIG_SLAB_MERGE_DEFAULT` off) |
@@ -200,7 +196,6 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 
 | Patch | Version |
 |---|---|
-| `0200-sched-bore` | BORE 7.0.1 (6.8.0 on 7.2) |
 | `0201-block-adios` | ADIOS 3.3.0r2 |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
@@ -348,8 +343,6 @@ does that by itself for testing.
 
 ```bash
 uname -r                                  # 7.3.x-N-big
-sudo dmesg | grep -i "BORE CPU Scheduler" # BORE is built in
-sysctl kernel.sched_bore                  # 0 on BigLinux (scx-scheds-biglinux), 1 = enabled
 cat /sys/kernel/sched_ext/root/ops       # the sched_ext scheduler loaded, if any
 sysctl kernel.sched_poc_selector          # 1 = enabled
 sysctl vm.workingset_protection           # 1 = le9uo enabled
@@ -357,8 +350,8 @@ cat /sys/block/*/queue/scheduler          # adios is listed, the active one in [
 zgrep LTO_CLANG_THIN /proc/config.gz      # CONFIG_LTO_CLANG_THIN=y
 ```
 
-BORE and POC can be switched off at runtime, for comparison, with
-`sudo sysctl kernel.sched_bore=0` and `sudo sysctl kernel.sched_poc_selector=0`.
+POC can be switched off at runtime, for comparison, with
+`sudo sysctl kernel.sched_poc_selector=0`.
 
 ---
 
@@ -381,7 +374,7 @@ every `linux-bigNN` directory, and when a new release of a series is out
    applies in reverse is already in the kernel;
 3. runs the package's own `prepare()`, in the same container the packages are
    built in: every patch must apply and every option linux-big exists for
-   (BORE, ADIOS, POC, Clang ThinLTO, AutoFDO, …) must survive the configuration;
+   (ADIOS, POC, Clang ThinLTO, AutoFDO, …) must survive the configuration;
 4. commits the update. The module watcher, which compares the PKGBUILD with
    what is published every 30 minutes, then sends the kernel to be built for
    **testing**, and the modules once it is published. Building is decided from
@@ -665,12 +658,13 @@ BigLinux already tunes the running system — sysctl values for gaming and
 memory, I/O scheduler rules per disk type (`auto-rules-io`). linux-big does not
 override any of that: it works at the level only a kernel build can reach.
 
-That includes the I/O scheduler. ADIOS is the kernel's default, but BigLinux's
-udev rules pick a scheduler per disk at boot, and they win. To try ADIOS on a
-disk yourself:
+That includes the I/O scheduler. ADIOS is the kernel's default, and
+`auto-rules-io` picks one per disk: ADIOS for NVMe and SSDs, BFQ for disks
+that report as rotational, eMMC and SD cards. To try another on a disk until
+udev sets it again:
 
 ```bash
-echo adios | sudo tee /sys/block/nvme0n1/queue/scheduler
+echo bfq | sudo tee /sys/block/nvme0n1/queue/scheduler
 ```
 
 ---
@@ -763,7 +757,7 @@ big-kernel/
 ## Roadmap
 
 - [x] linux-big 7.2 — BORE, ADIOS, POC, Clang ThinLTO, Intel Xe fixes
-- [x] One package per kernel series, side by side; 7.3 with BORE 7.0.1 and POC 3.0.0
+- [x] One package per kernel series, side by side
 - [x] Built ready for AutoFDO
 - [ ] Validation on Intel (Arrow Lake) and AMD (Zen 2) machines, and with NVIDIA DKMS
 - [x] **linux-big-lts**: the long-term series, kept for a year (7.3), tested in a Secure Boot VM and promoted to stable automatically
