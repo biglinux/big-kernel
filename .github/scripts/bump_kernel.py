@@ -38,8 +38,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.error
 import urllib.request
+import zlib
 
 from watch_manjaro import version_key
 
@@ -47,6 +47,17 @@ RELEASES_URL = "https://www.kernel.org/releases.json"
 CDN = "https://cdn.kernel.org/pub/linux/kernel/v{major}.x"
 RC_TARBALLS = "https://git.kernel.org/torvalds/t"
 USER_AGENT = "big-kernel-watch/1 (+https://github.com/biglinux/big-kernel)"
+
+# The old release cannot be downloaded, unpacked or patched.
+OLD_RELEASE_ERRORS = (
+    OSError,
+    http.client.HTTPException,
+    tarfile.TarError,
+    lzma.LZMAError,
+    zlib.error,
+    EOFError,
+    subprocess.CalledProcessError,
+)
 
 
 def log(message):
@@ -332,12 +343,6 @@ def main():
 
     sources = release_sources(series, latest)
     downloads = download(sources, args.cache)
-    # The comparison only reports: without the old release the bump goes on.
-    try:
-        old_downloads = download(release_sources(series, current), args.cache)
-    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as error:
-        log(f"{current} not downloaded ({error}): not compared with {latest}")
-        old_downloads = None
     sums = [hashlib.sha256(open(path, "rb").read()).hexdigest() for path in downloads]
 
     original = text
@@ -349,9 +354,13 @@ def main():
         tree = prepare_tree(workdir, *downloads)
         patches = [os.path.join(kernel_dir, e) for e in source_entries(text) if e.endswith(".patch")]
         # Before upstreamed_patches(), which applies the series to the tree.
+        # The comparison only reports: without the old release the bump goes on.
         absorbed = None
-        if old_downloads:
-            old_tree = prepare_tree(old_workdir, *old_downloads)
+        try:
+            old_tree = prepare_tree(old_workdir, *download(release_sources(series, current), args.cache))
+        except OLD_RELEASE_ERRORS as error:
+            log(f"{current} not usable ({error}): not compared with {latest}")
+        else:
             absorbed = {os.path.basename(patch): absorbed_files(old_tree, tree, patch) for patch in patches}
         for patch in upstreamed_patches(tree, patches):
             log(f"{os.path.basename(patch)}: already in {latest}, dropped")

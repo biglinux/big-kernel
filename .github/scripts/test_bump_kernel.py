@@ -308,6 +308,17 @@ class Main(unittest.TestCase):
                     result = self.run_watcher(KERNEL_ORG)
                 self.assertEqual((result["status"], result["to"], result["absorbed"]), ("bumped", "7.2.9", None))
 
+    def test_a_damaged_old_release_does_not_stop_the_bump(self):
+        path = os.path.join(self.cache, "patch-7.2.6.xz")
+        whole = open(path, "rb").read()
+        unappliable = lzma.compress(diff("a.c", ["other\n"], ["text\n"]).encode())
+        for name, data in (("truncated", whole[:-20]), ("corrupt", b"not xz"), ("unappliable", unappliable)):
+            with self.subTest(name):
+                open(path, "wb").write(data)
+                self.series([("0001-ours.patch", diff("a.c", A, A_OURS))])
+                result = self.run_watcher(KERNEL_ORG)
+                self.assertEqual((result["status"], result["to"], result["absorbed"]), ("bumped", "7.2.9", None))
+
     def test_release_candidates_then_the_release(self):
         # rc5's tarball already holds 0002; the release drops _rc
         # and builds from its own tarball, with no stable patch yet.
