@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bruno=20Gon=C3=A7alves?= <bigbruno@gmail.com>
+Date: Mon, 21 Dec 2026 07:09:29 -0300
+Subject: [PATCH] platform/x86: oxpec: check the USB event before reading the
+ device
+
+The USB notifier also gets USB_BUS_ADD and USB_BUS_REMOVE, whose data is
+a struct usb_bus, but oxp_usb_notify() read a device descriptor from it
+before looking at the event. Return early for anything but a device
+being added or removed.
+---
+ drivers/platform/x86/oxpec.c | 22 +++++++++-------------
+ 1 file changed, 9 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/platform/x86/oxpec.c b/drivers/platform/x86/oxpec.c
+index 1012398..addefe0 100644
+--- a/drivers/platform/x86/oxpec.c
++++ b/drivers/platform/x86/oxpec.c
+@@ -355,10 +355,15 @@ static int oxp_usb_notify(struct notifier_block *nb,
+ 			  unsigned long action, void *data)
+ {
+ 	struct usb_device *udev = data;
+-	u16 vid = le16_to_cpu(udev->descriptor.idVendor);
+-	u16 pid = le16_to_cpu(udev->descriptor.idProduct);
+ 	bool keyboard = false;
++	u16 vid, pid;
+ 
++	/* The bus events pass a struct usb_bus, not a device */
++	if (action != USB_DEVICE_ADD && action != USB_DEVICE_REMOVE)
++		return NOTIFY_DONE;
++
++	vid = le16_to_cpu(udev->descriptor.idVendor);
++	pid = le16_to_cpu(udev->descriptor.idProduct);
+ 	switch (board) {
+ 	case oxp_x1:
+ 		keyboard = vid == OXP_KEYBOARD_VID_HAILUCK &&
+@@ -375,17 +380,8 @@ static int oxp_usb_notify(struct notifier_block *nb,
+ 	if (!keyboard)
+ 		return NOTIFY_DONE;
+ 
+-	switch (action) {
+-	case USB_DEVICE_ADD:
+-		input_report_switch(oxp_tablet_mode_input, SW_TABLET_MODE, false);
+-		break;
+-	case USB_DEVICE_REMOVE:
+-		input_report_switch(oxp_tablet_mode_input, SW_TABLET_MODE, true);
+-		break;
+-	default:
+-		return NOTIFY_DONE;
+-	}
+-
++	input_report_switch(oxp_tablet_mode_input, SW_TABLET_MODE,
++			    action == USB_DEVICE_REMOVE);
+ 	input_sync(oxp_tablet_mode_input);
+ 	return NOTIFY_OK;
+ }

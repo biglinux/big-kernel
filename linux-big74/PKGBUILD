@@ -23,7 +23,7 @@ _basekernel=7.4
 _rc=
 pkgbase=linux-big74
 pkgver=7.4.0
-pkgrel=1
+pkgrel=2
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -72,10 +72,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # Manjaro: security and hardware fixes
         0001-add-sysctl-to-disallow-unprivileged-CLONE_NEWUSER-by.patch
         0002-drivers-firmware-skip-simpledrm-if-nvidia-drm.modese.patch
-        0000-drm-amdgpu-fix-race-condition-in-amdgpu_vm_wait_idle-during-process-kill.patch
         0001-drm-amd-Sanity-check-custom-brightness-curve-data-po.patch
         0000-usb-vhci-hcd-Unconditionally-allow-system-suspend.patch
-        0999-patch_realtek.patch
         # Manjaro: handhelds (ASUS ROG Ally, Zotac Zone, Steam Deck, OrangePi NEO)
         0002-FOR-UPSTREAM-hid-asus-ally-Add-joystick-LED-ring-sup.patch
         0003-FOR-UPSTREAM-hid-asus-ally-do-MCY-FW-validation-in-h.patch
@@ -101,12 +99,13 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0003-tmp-apply-zotac-screen-quirk.patch
         0005-zone-fix-6.15-rename-del_timer-to-timer_delete.patch
         0001-steam-deck.patch
-        0000-iwlwifi-fix.patch
+        # BigLinux: the Ally driver probes only USB devices and tears down
+        # only the interface being removed
+        0022-HID-asus-ally-probe-only-USB-devices-and-tear-down-p.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
-        0010-brost-scope-lnl-flush-wa.patch
         # Schedulers
         0201-block-adios-3.3.0r2.patch
         0202-sched-poc-selector-v3.0.2.patch
@@ -121,26 +120,25 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0207-le9uo-keep-shrinking-slab.patch
         # BigLinux: le9uo computes its floors for each node
         0208-le9uo-compute-floors-per-node.patch
-        # Follow-up to 0103 by Navon John Lukose: map those buffers WC on the CPU
-        # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
+        # Follow-up to Wa_22016122933 by Navon John Lukose: map its buffers WC
+        # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
+        # on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
         # Open Gaming Collective: handheld and gaming laptop support (device IDs,
         # quirks, MSI Claw and MSI laptop drivers, card readers)
         0400-ayaneo-ec-new-devices.patch
         0401-bmi270-handheld-pnp-ids.patch
-        0402-btusb-rtl8821ce-13d3-3556.patch
         0403-realtek-genesys-card-reader-fixes.patch
         0404-msi-wmi-platform-fans-profiles-charge.patch
         0405-msi-claw-pci-usb-quirks.patch
         0406-hid-msi-suspend-and-rgb-fixes.patch
         0407-oxpec-new-devices.patch
         0408-panel-orientation-handhelds.patch
+        # BigLinux: the OneXPlayer driver ignores USB bus events
+        0411-oxpec-check-usb-event.patch
         # Open Gaming Collective: HDMI 2.1 VRR and FreeSync fixes, and BigLinux's
         # fix for HDMI Forum VRR sinks without a FreeSync VCP code
         0409-hdmi-vrr-freesync.patch
-        # Open Gaming Collective: tsc=directsync, for handhelds whose CPUs lack
-        # IA32_TSC_ADJUST and lose TSC sync across suspend
-        0410-x86-tsc-directsync.patch
         # BigLinux: lock down in Secure Boot mode, as Fedora, Ubuntu and
         # Debian do (big-secureboot)
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
@@ -156,12 +154,10 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
 )
 sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             'ab6c3ab972d7ac3d586cb51aec34b13a09e3a0deb9795e9558a2166f11ff4465'
-            '50fab29230e2901740e315a6b63a1477fca4994409c9aa084e5d007b92f438c9'
+            '0813fbcb07ad1c69b585f1dba9b910854fad35dc3b7e25343e58c05786e45352'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
-            '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
             '512032c6b93fce24254da6cace7bf101c8f7c824761a0f99deed4b7724ac6f3e'
-            '103688f3fceff664c919d94faab7a6948880710641110eaa71fe107ee06c37e9'
             'edc2c201fd4ca430da977c3efead0e1d9e115ddd353c7077c1ed2564c42de53c'
             '22839a08abd926a9dfb322325f94bc7cbcd9d6b4672068e5c51db54a07a830ba'
             'dfe559cd8bee858f98019d2ef12b9ed37fb469ee7b2dd9697294b310985bdd97'
@@ -181,16 +177,15 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
             '09a2b4c6288dd6f44619abe910511f5cecc26e18eb5417c17279db546acc36e2'
             'fc358dd3b574e4f47d25952417107ca0e743d33125ed93866697a266cde9b76e'
-            '443e49ae8d2366d09fadab9a7d11d66560352065b930cc4e101eebbbc695270f'
-            'f53e0ad0892ab4bd85f55b4cbb829481eba28865cf835a46c80bc237e0771981'
+            '51bac15b440e2cfd560ef7e5c853fc8180d9e937305da922692f280afad41524'
+            '3f1f2d2ea4de8b840fbef5c72ab7738f44a459d411be5d38bd8e33a16859ae46'
             '138684588665b8f651dffb4e75c265a2b81f6bd7a606f75f8fc6814a4a63d3fd'
             '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
-            'f8cf8ad3e17857b51c3f7dd954eb5ac7ba44bfe0302a40e70b2c496573407edf'
-            '9628a67ac23beaf2de7194d2934386944adc64cb2a4a90e4c38b867b868654b4'
+            '411ba1d694c305695e0c3feca68b6c52b6a6072193c7954709d30ea61b572085'
+            'c7877e1c2299737ebfe1ca05ca9805078ee8375ea2c2187e3a139542d7d8fb75'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
-            'bdca32fe34493b32d0b69d1ef0150f5d187f67fc9212a90fa863ce83947054bf'
             '4f186fa06bfb0e0e08320cb53a38afebe6d9eaa5c820396015c59f993bf8e1b6'
             '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
             '65fae80e26b35cd4bdf810eb899711824674f680686c9010b20d7835f451f91c'
@@ -198,17 +193,16 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '499e4f77b149238ea3db8e0f22c5e7cfeafe12f22f26a8f6f348d37b12902224'
             '8c21fa3fff1bb6b351dd97330628d6c8d2d8ffb466bd3620441a186e76d8449a'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
-            'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
+            'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
-            'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
             '5d3365c7d74614f93ac8c1c0697595a392df8e84d0f44faac52e8a70e3dd7fa7'
-            'a9bd8b007ae2d33b2540ef6df7b88c35046a116252f4ce15f500ab30963e8736'
+            '6c50e4db6664e32e18a39b9bfef462149aba887138f944281b386454c55a98e6'
             '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
             '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
-            '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
+            '345d79b5ac6d5513a28e3661ef0d859b9978def97b65028b9fd7314e3c9a9da7'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
-            'd6582c06e7b2386f41fdf8465554e5058a1d1a5ca3a90560b77b630652346fd4'
-            'bd34498df4e29df46ea9ab7ce7a82e004dd3a7551adac28a3c402fae7f842918'
+            '39d74c71a395a5b08ac9101b28c1e6851d0ddc7bd4846785094e6eb66ccd19ec'
+            '905891f71ca5be85a53d55a9440ab32ae54daa4a4a74fd14ce4c28b81cfd0582'
             '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
             'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad'
             '1ae9e98d7b1ecb3edcdcf64c697d54f8477e398dbd3d4eb92e5724cc5ebfbb18'

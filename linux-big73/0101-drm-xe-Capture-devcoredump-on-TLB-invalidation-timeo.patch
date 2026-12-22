@@ -1,8 +1,7 @@
-From e232d97f2e8e233626952c2f3353695757485061 Mon Sep 17 00:00:00 2001
+From 63360b328b1ffdcd561911c25c5e25f74ce97afe Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Tales=20A=2E=20Mendon=C3=A7a?= <talesam@gmail.com>
-Date: Wed, 23 Sep 2026 15:18:48 -0300
-Subject: [PATCH 101/103] drm/xe: Capture devcoredump on TLB invalidation
- timeout
+Date: Tue, 22 Sep 2026 11:46:32 -0300
+Subject: [PATCH] drm/xe: Capture devcoredump on TLB invalidation timeout
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -26,6 +25,8 @@ timeout has already fired.
 Link: https://gitlab.freedesktop.org/drm/xe/kernel/-/work_items/8678
 Signed-off-by: Tales A. Mendonça <talesam@gmail.com>
 Reviewed-by: Matthew Brost <matthew.brost@intel.com>
+Signed-off-by: Matthew Brost <matthew.brost@intel.com>
+Link: https://patch.msgid.link/20260922144634.55130-2-talesam@gmail.com
 ---
  drivers/gpu/drm/xe/xe_devcoredump.c | 46 ++++++++++++++++-------------
  drivers/gpu/drm/xe/xe_devcoredump.h | 15 +++++++---
@@ -33,7 +34,7 @@ Reviewed-by: Matthew Brost <matthew.brost@intel.com>
  3 files changed, 71 insertions(+), 25 deletions(-)
 
 diff --git a/drivers/gpu/drm/xe/xe_devcoredump.c b/drivers/gpu/drm/xe/xe_devcoredump.c
-index 5f2b90b18..6bee8933f 100644
+index b918f046ae1..ab681b14886 100644
 --- a/drivers/gpu/drm/xe/xe_devcoredump.c
 +++ b/drivers/gpu/drm/xe/xe_devcoredump.c
 @@ -74,11 +74,6 @@ static struct xe_device *coredump_to_xe(const struct xe_devcoredump *coredump)
@@ -48,7 +49,7 @@ index 5f2b90b18..6bee8933f 100644
  static ssize_t __xe_devcoredump_read(char *buffer, ssize_t count,
  				     ssize_t start,
  				     struct xe_devcoredump *coredump)
-@@ -323,40 +318,44 @@ static void xe_devcoredump_deferred_snap_work(struct work_struct *work)
+@@ -325,40 +320,44 @@ static void xe_devcoredump_deferred_snap_work(struct work_struct *work)
  }
  
  static void devcoredump_snapshot(struct xe_devcoredump *coredump,
@@ -102,7 +103,7 @@ index 5f2b90b18..6bee8933f 100644
  
  	queue_work(system_dfl_wq, &ss->work);
  
-@@ -364,19 +363,24 @@ static void devcoredump_snapshot(struct xe_devcoredump *coredump,
+@@ -366,19 +365,24 @@ static void devcoredump_snapshot(struct xe_devcoredump *coredump,
  }
  
  /**
@@ -133,7 +134,7 @@ index 5f2b90b18..6bee8933f 100644
  	struct xe_devcoredump *coredump = &xe->devcoredump;
  	va_list varg;
  
-@@ -394,7 +398,7 @@ void xe_devcoredump(struct xe_exec_queue *q, struct xe_sched_job *job, const cha
+@@ -396,7 +400,7 @@ void xe_devcoredump(struct xe_exec_queue *q, struct xe_sched_job *job, const cha
  	coredump->snapshot.reason = kvasprintf(GFP_ATOMIC, fmt, varg);
  	va_end(varg);
  
@@ -143,7 +144,7 @@ index 5f2b90b18..6bee8933f 100644
  	drm_info(&xe->drm, "Xe device coredump has been created\n");
  	drm_info(&xe->drm, "Check your /sys/class/drm/card%d/device/devcoredump/data\n",
 diff --git a/drivers/gpu/drm/xe/xe_devcoredump.h b/drivers/gpu/drm/xe/xe_devcoredump.h
-index 5391a80a4..bc4800b3a 100644
+index 5391a80a4d1..bc4800b3a3f 100644
 --- a/drivers/gpu/drm/xe/xe_devcoredump.h
 +++ b/drivers/gpu/drm/xe/xe_devcoredump.h
 @@ -11,15 +11,17 @@
@@ -181,7 +182,7 @@ index 5391a80a4..bc4800b3a 100644
  			   const void *blob, size_t offset, size_t size);
  
 diff --git a/drivers/gpu/drm/xe/xe_tlb_inval.c b/drivers/gpu/drm/xe/xe_tlb_inval.c
-index be12904cc..e99641599 100644
+index dd1030de9ab..f7d6640d345 100644
 --- a/drivers/gpu/drm/xe/xe_tlb_inval.c
 +++ b/drivers/gpu/drm/xe/xe_tlb_inval.c
 @@ -5,6 +5,7 @@
@@ -189,10 +190,10 @@ index be12904cc..e99641599 100644
  #include <drm/drm_managed.h>
  
 +#include "xe_devcoredump.h"
- #include "xe_device.h"
  #include "xe_device_types.h"
  #include "xe_force_wake.h"
-@@ -30,6 +31,12 @@
+ #include "xe_gt_stats.h"
+@@ -29,6 +30,12 @@
  
  #define FENCE_STACK_BIT		DMA_FENCE_FLAG_USER_BITS
  
@@ -205,15 +206,15 @@ index be12904cc..e99641599 100644
  static void xe_tlb_inval_fence_fini(struct xe_tlb_inval_fence *fence)
  {
  	if (WARN_ON_ONCE(!fence->tlb_inval))
-@@ -74,6 +81,7 @@ static void xe_tlb_inval_fence_timeout(struct work_struct *work)
+@@ -73,6 +80,7 @@ static void xe_tlb_inval_fence_timeout(struct work_struct *work)
  	struct xe_device *xe = tlb_inval->xe;
  	struct xe_tlb_inval_fence *fence, *next;
  	long timeout_delay = tlb_inval->ops->timeout_delay(tlb_inval);
 +	int timedout_seqno = 0, seqno_recv = 0;
- 	bool flush_wa = xe_device_has_flush_wa(xe);
- 	unsigned int pending_before = 0;
  
-@@ -118,13 +126,40 @@ static void xe_tlb_inval_fence_timeout(struct work_struct *work)
+ 	tlb_inval->ops->flush(tlb_inval);
+ 
+@@ -90,13 +98,40 @@ static void xe_tlb_inval_fence_timeout(struct work_struct *work)
  			"TLB invalidation fence timeout, seqno=%d recv=%d",
  			fence->seqno, tlb_inval->seqno_recv);
  
@@ -255,5 +256,5 @@ index be12904cc..e99641599 100644
  
  /**
 -- 
-2.55.0
+2.56.1
 

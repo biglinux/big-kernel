@@ -19,7 +19,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.10
-pkgrel=1
+pkgrel=2
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -67,10 +67,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # Manjaro: security and hardware fixes
         0001-add-sysctl-to-disallow-unprivileged-CLONE_NEWUSER-by.patch
         0002-drivers-firmware-skip-simpledrm-if-nvidia-drm.modese.patch
-        0000-drm-amdgpu-fix-race-condition-in-amdgpu_vm_wait_idle-during-process-kill.patch
         0001-drm-amd-Sanity-check-custom-brightness-curve-data-po.patch
         0000-usb-vhci-hcd-Unconditionally-allow-system-suspend.patch
-        0999-patch_realtek.patch
         # Manjaro: handhelds (ASUS ROG Ally, Zotac Zone, Steam Deck, OrangePi NEO)
         0002-FOR-UPSTREAM-hid-asus-ally-Add-joystick-LED-ring-sup.patch
         0003-FOR-UPSTREAM-hid-asus-ally-do-MCY-FW-validation-in-h.patch
@@ -96,12 +94,13 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0003-tmp-apply-zotac-screen-quirk.patch
         0005-zone-fix-6.15-rename-del_timer-to-timer_delete.patch
         0001-steam-deck.patch
-        0000-iwlwifi-fix.patch
+        # BigLinux: the Ally driver probes only USB devices and tears down
+        # only the interface being removed
+        0022-HID-asus-ally-probe-only-USB-devices-and-tear-down-p.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
-        0010-brost-scope-lnl-flush-wa.patch
         # Schedulers
         0201-block-adios-3.3.0r2.patch
         0202-sched-poc-selector-v3.0.2.patch
@@ -116,11 +115,12 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0207-le9uo-keep-shrinking-slab.patch
         # BigLinux: le9uo computes its floors for each node
         0208-le9uo-compute-floors-per-node.patch
-        # BigLinux: Wa_22016122933 series, reviewed upstream (v6)
+        # BigLinux: TLB invalidation timeout diagnostics, as merged in 7.4
         0101-drm-xe-Capture-devcoredump-on-TLB-invalidation-timeo.patch
         0102-drm-xe-Log-when-a-timed-out-TLB-invalidation-ack-fin.patch
-        # Follow-up to 0103 by Navon John Lukose: map those buffers WC on the CPU
-        # (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s on every resume.
+        # Follow-up to Wa_22016122933 by Navon John Lukose: map its buffers WC
+        # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
+        # on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
         # BigLinux: build the Intel CVS camera bridge, as 7.4 does
         0105-media-i2c-intel-cvs-build-it-with-the-IPU6-driver.patch
@@ -135,6 +135,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0406-hid-msi-suspend-and-rgb-fixes.patch
         0407-oxpec-new-devices.patch
         0408-panel-orientation-handhelds.patch
+        # BigLinux: the OneXPlayer driver ignores USB bus events
+        0411-oxpec-check-usb-event.patch
         # BigLinux: lock down in Secure Boot mode, as Fedora, Ubuntu and
         # Debian do (big-secureboot)
         0300-efi-lock-down-the-kernel-in-Secure-Boot-mode.patch
@@ -145,10 +147,8 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '903c363e02a8e14a591e780002a0153d30a0d2991b0af5fedebf16f49dbdb8c6'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
-            '37f3222fafbe67dec3740933be37867e0c378468f71e9a6d5d6a07c2a2a568fe'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
             '512032c6b93fce24254da6cace7bf101c8f7c824761a0f99deed4b7724ac6f3e'
-            '103688f3fceff664c919d94faab7a6948880710641110eaa71fe107ee06c37e9'
             'edc2c201fd4ca430da977c3efead0e1d9e115ddd353c7077c1ed2564c42de53c'
             '22839a08abd926a9dfb322325f94bc7cbcd9d6b4672068e5c51db54a07a830ba'
             'dfe559cd8bee858f98019d2ef12b9ed37fb469ee7b2dd9697294b310985bdd97'
@@ -168,24 +168,23 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
             '09a2b4c6288dd6f44619abe910511f5cecc26e18eb5417c17279db546acc36e2'
             'fc358dd3b574e4f47d25952417107ca0e743d33125ed93866697a266cde9b76e'
-            'b67f25c13e946b51712b0e828ebbf8bea980d339bd6effab17869f6a62e428df'
-            'f53e0ad0892ab4bd85f55b4cbb829481eba28865cf835a46c80bc237e0771981'
+            '864b75469498859f2fdb192e5353a88ca4644d26f45cce3a500a765f44c2ccd3'
+            '3f1f2d2ea4de8b840fbef5c72ab7738f44a459d411be5d38bd8e33a16859ae46'
             '138684588665b8f651dffb4e75c265a2b81f6bd7a606f75f8fc6814a4a63d3fd'
             '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
-            'f8cf8ad3e17857b51c3f7dd954eb5ac7ba44bfe0302a40e70b2c496573407edf'
-            '9628a67ac23beaf2de7194d2934386944adc64cb2a4a90e4c38b867b868654b4'
+            '6269f2ee864e657bde91ba54fae977226fd44d4b6ec535b896a32a67dc62e8f8'
+            '964dc1d1b5e2e747a92dc650d7000056edef46663b43646669ab9c096f75d2b2'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
-            'eb4be3acedd744b5c03522fc87af945fe4a3253a4b758f8e0ef715f7a48b1781'
             '4f186fa06bfb0e0e08320cb53a38afebe6d9eaa5c820396015c59f993bf8e1b6'
             'c22730f2c67d86ed8bf20a2873652140eef60a87303678b20da0091b2a5f4658'
-            'b6959fae413a4537f7dedbde18c20d767ef63c33b9d1ec0a9f21d0251672408f'
+            'aa29f4aeb9bfd617bd8cc52789151f10d3b7350af54cd564e38a8f2bd6345f8c'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             'e99d1aa9b7daccaffd4d106151217e708c714ae81826a3691db5bafbf2efdc9c'
             'ed476278a53373dead74d03d61c26f9d3618dc4abc70a4c9c95903b7d473c5e5'
-            '85689db7f888c5fba374b1fcc803e3e26ffc927fdef4d87a022ae9f275635449'
-            '91bdd01e6a8ec2de0ca198c0a1916fb588e801abfb28cbdd7e745e7a5e2c9492'
+            '2be168d368bf9b09e4c0134b1843d404cc90b4d4d6b244680c37e668b86fc520'
+            '0e1d28f5faeb8c4fc083f5c8b5c61026f6edf440618786848bdcb65687f4a711'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
             'eee2bb45f78f4cb376087a36c329469ac89ab8feab74154a8a3da3813acdcfed'
             'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
@@ -197,6 +196,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
             '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
+            'cfde1fe6679be132404e2871405fd2cc451f7c87b1fc052492015c88c37f1647'
             '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
             'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad')
 

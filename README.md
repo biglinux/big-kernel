@@ -16,9 +16,9 @@ The goal is simple: a kernel that feels faster under load, whether you are
 gaming or not, on the hardware our users actually have.
 
 > **Status:** 7.3 is the current series (`linux-big` brings it) and the
-> long-term one for this year (`linux-big-lts`). 7.4 is in testing, built
-> from its release candidates, and installs by name (`linux-big74`). Each
-> kernel series is a package of its own and they install side by side.
+> long-term one for this year (`linux-big-lts`). 7.4 is in testing and
+> installs by name (`linux-big74`). Each kernel series is a package of its
+> own and they install side by side.
 > See [Kernel series](#kernel-series) and the [roadmap](#roadmap).
 
 ---
@@ -48,7 +48,7 @@ gaming or not, on the hardware our users actually have.
 |---|---|
 | **Kernel source** | [kernel.org](https://www.kernel.org), stable series, and the current series' release candidates until its release; verified by checksum |
 | **Base configuration** | the Manjaro kernel configuration used by BigLinux |
-| **Hardware patches** | Manjaro's set: AMD GPU and display fixes, Realtek audio, Intel Wi-Fi, handhelds |
+| **Hardware patches** | Manjaro's set: AMD display fixes, USB suspend, handhelds |
 | **BORE CPU scheduler**, 7.2 only | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
 | **POC idle CPU selector** | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
@@ -141,10 +141,9 @@ hardware workaround `Wa_22016122933`, which the older i915 driver had and the
 Xe driver never inherited.
 
 The series was sent upstream and reviewed by the Xe maintainers
-([issue 8678](https://gitlab.freedesktop.org/drm/xe/kernel/-/work_items/8678)).
-linux-big carries it until it reaches a kernel release, together with a
-follow-up by Navon John Lukose that removes the boot and resume slowdown the
-first version of the workaround caused.
+([issue 8678](https://gitlab.freedesktop.org/drm/xe/kernel/-/work_items/8678));
+the workaround is in 7.3.4 and 7.4. linux-big carries a follow-up by Navon
+John Lukose that removes the boot and resume slowdown the workaround causes.
 
 ---
 
@@ -185,12 +184,10 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 |---|---|
 | `0101` `drm/xe: Capture devcoredump on TLB invalidation timeout` | records the firmware state when a TLB invalidation times out (7.3; merged in 7.4) |
 | `0102` `drm/xe: Log when a timed out TLB invalidation ack finally arrives` | tells a lost acknowledgement from a late one (7.3; merged in 7.4) |
-| `0103` `drm/xe: Implement Wa_22016122933` | **the fix**: GuC-shared memory on the media GT is mapped uncached |
-| `0104` `drm/xe: Map Wa_22016122933 buffers WC on the CPU side` | keeps the fix but maps that memory write-combined on the CPU, as i915 does: boot and resume are ~3 s and ~2.5 s faster (by Navon John Lukose) |
+| `0104` `drm/xe: Map Wa_22016122933 buffers WC on the CPU side` | maps the GuC-shared memory of the media GT write-combined on the CPU, as i915 does, instead of uncached: boot and resume are ~3 s and ~2.5 s faster (by Navon John Lukose) |
 | `drm/xe/mcr: Keep GT forcewake during MCR steering` | ports i915's MCR locking; removes a warning on resume |
 | `drm/xe/mcr: Sanitize steering semaphore on GT resume` | releases a semaphore left held across suspend |
 | `drm/i915/vrr: Check TRANS_PUSH_SEND after DSB commit` | removes the `DSB poll error` at boot on Arrow Lake |
-| `drm/xe: Scope LNL_FLUSH_* workaround to affected CPUs` | applies a CPU scheduling workaround only where it is needed (by Matthew Brost) |
 
 **Schedulers**
 
@@ -208,10 +205,12 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0207-le9uo-keep-shrinking-slab` | keeps le9uo from skipping the slab shrink while it protects the LRU (BigLinux) |
 | `0208-le9uo-compute-floors-per-node` | computes le9uo's floors from each node's own RAM on every reclaim pass, so concurrent reclaim on two NUMA nodes never uses the other node's floors (BigLinux) |
 
-**From the Manjaro kernel** — AMD GPU race fix and brightness curve check, USB
-VHCI suspend, Realtek audio, Intel Wi-Fi, unprivileged user namespaces sysctl,
-`simpledrm` with NVIDIA, and handheld support: ASUS ROG Ally and Ally X, Zotac
-Zone, Steam Deck and OrangePi NEO.
+**From the Manjaro kernel** — AMD brightness curve check, USB VHCI suspend,
+unprivileged user namespaces sysctl, `simpledrm` with NVIDIA, and handheld
+support: ASUS ROG Ally and Ally X, Zotac Zone, Steam Deck and OrangePi NEO.
+`0022-HID-asus-ally` (BigLinux) makes the Ally driver bind only to USB
+devices, so a virtual HID device with the Ally's IDs cannot crash the
+kernel, and tear down only the interface being removed.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
@@ -220,17 +219,17 @@ grouped by topic. Each file lists the original commits and their authors.
 
 | Patch | What it does |
 |---|---|
-| `0400-ayaneo-ec` | AYANEO 2S, AYANEO 3 and KONKR FIT in the AYANEO embedded controller driver: fans, charge limit |
+| `0400-ayaneo-ec` | SuiPlay0X1, AYANEO NEXT 2 and KONKR FIT in the AYANEO embedded controller driver: fans, charge limit; on 7.3 also the AYANEO 2S charge limit (merged in 7.4) |
 | `0401-bmi270` | the motion sensor of the OneXPlayer X1 Pro |
-| `0402-btusb` | Bluetooth of a Realtek RTL8821CE card (USB ID `13d3:3556`) |
-| `0403-card-reader` | Realtek and Genesys Logic SD card readers: power management, SD card power-on and hot-removal fixes |
+| `0402-btusb` | 7.3 only (merged in 7.4). Bluetooth of a Realtek RTL8821CE card (USB ID `13d3:3556`) |
+| `0403-card-reader` | Realtek PCIe SD card readers: no runtime suspend on the RTS525A, a longer wait after an SD card powers on, and hot-removal of the reader |
 | `0404-msi-wmi-platform` | MSI laptops and the MSI Claw: fan curves, platform profiles, CPU power limits, battery charge limit |
 | `0405-msi-claw-quirks` | MSI Claw: the card reader keeps its ID, and the Wi-Fi card and the controller come back from suspend |
 | `0406-hid-msi` | MSI Claw controller: suspend and resume fixes, RGB LED fixes |
-| `0407-oxpec` | more OneXPlayer models, and the SuiPlay0X1, in the OneXPlayer embedded controller driver |
+| `0407-oxpec` | more OneXPlayer models, and tablet mode on the detachable ones, in the OneXPlayer embedded controller driver |
 | `0408-panel-orientation` | the built-in screen the right way up on more AYANEO, AOKZOE, GPD, OneXPlayer, Tectoy Zeenix and SuiPlay0X1 handhelds |
-| `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` cleared when inactive, the CH7218 HDMI adapter, `passive_vrr` properties), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
-| `0410-x86-tsc-directsync` | 7.4 only. The `tsc=directsync` boot option, for CPUs without `IA32_TSC_ADJUST` whose cores' clocks come up apart: the kernel writes the TSC directly to sync them instead of marking it unstable and falling back to the slower HPET clock; it also keeps the TSC across suspend |
+| `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` kept set while VRR is inactive, the CH7218 HDMI adapter), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
+| `0411-oxpec-check-usb-event` | BigLinux: keeps the OneXPlayer driver from reading a USB bus event as a device |
 
 Not taken yet: the Collective's VRR through DisplayPort-to-HDMI adapters, its
 `VRRmax=0` handling and its debugfs override, which conflict with how 7.4
@@ -286,7 +285,7 @@ Each kernel series is a package of its own, as in Manjaro (`linux72`,
 
 | Package | What it is |
 |---|---|
-| `linux-big74`, `linux-big74-headers` | the 7.4 series, in testing: a release candidate until 7.4 is out |
+| `linux-big74`, `linux-big74-headers` | the 7.4 series, in testing |
 | `linux-big73`, `linux-big73-headers` | the 7.3 series |
 | `linux-big72`, `linux-big72-headers` | the 7.2 series, kept for the machines that boot it |
 | `linux-big74-nvidia`, `linux-big72-zfs`, … | each series' modules |
@@ -315,9 +314,9 @@ pacman's transaction ends, and again at boot until it succeeds.
 A series in the repository but in no `_series` (one in testing) reaches only
 who installs it by name. `linux-big` moves to a series only once every module
 in its `_modules` builds for it: a machine with ZFS or an older NVIDIA card
-would otherwise boot the new series without its driver. 7.4-rc6 builds 17 of
-the 21; ZFS (OpenZFS supports up to 7.3) and the 580xx, 580xx-open and 390xx
-NVIDIA drivers wait for releases that support 7.4.
+would otherwise boot the new series without its driver. 7.4 builds 18 of the
+21; ZFS (OpenZFS supports up to 7.3) and the 580xx-open and 390xx NVIDIA
+drivers wait for releases that support 7.4.
 
 `linux-big72` is 7.2.15-**2**, the same 7.2.15 as the old package: with the
 old release, `/usr/lib/modules/7.2.15-1-big` would only change owner, and
@@ -763,7 +762,7 @@ big-kernel/
 - [x] **linux-big-lts**: the long-term series, kept for a year (7.3), tested in a Secure Boot VM and promoted to stable automatically
 - [x] The 15 kernel modules Manjaro builds for its kernels, kept in step automatically
 - [x] Handheld and gaming laptop patches from the Open Gaming Collective, and seven more modules: OpenRazer, TUXEDO, xone, xpadneo, evdi, nct6687d, hid-tmff2
-- [x] HDMI 2.1 VRR and FRL (merged in 7.4, with the Open Gaming Collective's fixes) and `tsc=directsync`, in the current series only, never in the long-term one
+- [x] HDMI 2.1 VRR and FRL (merged in 7.4, with the Open Gaming Collective's fixes), in the current series only, never in the long-term one
 - [ ] The Open Gaming Collective's VRR through DisplayPort-to-HDMI adapters, once ported to 7.4
 - [x] New releases of the kernel series picked up, checked and built for testing automatically
 - [ ] Selectable in the BigLinux ISO builder
