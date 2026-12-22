@@ -218,14 +218,15 @@ blue, and keep the ROG Xbox Ally X asleep when a stick moves.
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
 taken from the [OGC kernel](https://github.com/OpenGamingCollective/linux),
-grouped by topic. Each file lists the original commits and their authors.
+grouped by topic. Each file names where its changes come from. In
+`0403`, the power handling of the card reader is from CachyOS.
 
 | Patch | What it does |
 |---|---|
 | `0400-ayaneo-ec` | SuiPlay0X1, AYANEO NEXT 2 and KONKR FIT in the AYANEO embedded controller driver: fans, charge limit; on 7.3 also the AYANEO 2S charge limit (merged in 7.4) |
 | `0401-bmi270` | the motion sensor of the OneXPlayer X1 Pro |
 | `0402-btusb` | 7.3 only (merged in 7.4). Bluetooth of a Realtek RTL8821CE card (USB ID `13d3:3556`) |
-| `0403-card-reader` | Realtek PCIe SD card readers: no runtime suspend on the RTS525A, a longer wait after an SD card powers on, and hot-removal of the reader |
+| `0403-card-reader` | Realtek PCIe SD card readers: the card stays powered on the ASUS, Lenovo and MSI gaming handhelds listed in the patch, a longer wait after an SD card powers on, and hot-removal of the reader |
 | `0404-msi-wmi-platform` | MSI laptops and the MSI Claw: fan curves, platform profiles, CPU power limits, battery charge limit |
 | `0405-msi-claw-quirks` | MSI Claw: the card reader keeps its ID, and the Wi-Fi card and the controller come back from suspend |
 | `0406-hid-msi` | MSI Claw controller: suspend and resume fixes, RGB LED fixes |

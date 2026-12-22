@@ -135,7 +135,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0400-ayaneo-ec-new-devices.patch
         0401-bmi270-handheld-pnp-ids.patch
         0402-btusb-rtl8821ce-13d3-3556.patch
-        0403-realtek-genesys-card-reader-fixes.patch
+        # hot-removal from the mailing list, power handling from CachyOS
+        0403-realtek-card-reader-fixes.patch
         0404-msi-wmi-platform-fans-profiles-charge.patch
         0405-msi-claw-pci-usb-quirks.patch
         0406-hid-msi-suspend-and-rgb-fixes.patch
@@ -199,7 +200,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
             'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
-            '02688b0e42e1fb0b995f5f864cc849d689780199cc20cdf5d555d1c580197100'
+            '2b13613ab593b6085651859cba84bcb230ea1b6908bf0d0c28bfb2324e47ef46'
             'c55880bbd4e7580c8c8b469ffa4ab1e57ee1df1809cdcc42731b44d8a91bd946'
             '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
             '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'

@@ -132,7 +132,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # quirks, MSI Claw and MSI laptop drivers, card readers)
         0400-ayaneo-ec-new-devices.patch
         0401-bmi270-handheld-pnp-ids.patch
-        0403-realtek-genesys-card-reader-fixes.patch
+        # hot-removal from the mailing list, power handling from CachyOS
+        0403-realtek-card-reader-fixes.patch
         0404-msi-wmi-platform-fans-profiles-charge.patch
         0405-msi-claw-pci-usb-quirks.patch
         0406-hid-msi-suspend-and-rgb-fixes.patch
@@ -201,7 +202,7 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
             'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
-            '5d3365c7d74614f93ac8c1c0697595a392df8e84d0f44faac52e8a70e3dd7fa7'
+            'e1ee4534cbb8b6ca4ee7251b5393c78d2943a83de9d2c56de6514f57ce09fba4'
             '6c50e4db6664e32e18a39b9bfef462149aba887138f944281b386454c55a98e6'
             '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
             '1a80944c02622c69a721eb808eefa0c024aa82cf62c6d58929c585f17b03ef6a'
