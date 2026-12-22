@@ -147,6 +147,9 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0404-msi-wmi-platform-fans-profiles-charge.patch
         0405-msi-claw-pci-usb-quirks.patch
         0406-hid-msi-suspend-and-rgb-fixes.patch
+        # BigLinux: MSI Claw settings that were lost after a failed write, a
+        # mode switch or a resume
+        0412-hid-msi-keep-settings.patch
         0407-oxpec-new-devices.patch
         0408-panel-orientation-handhelds.patch
         # BigLinux: the OneXPlayer driver ignores USB bus events
@@ -215,6 +218,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'c55880bbd4e7580c8c8b469ffa4ab1e57ee1df1809cdcc42731b44d8a91bd946'
             '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
             '1690c1a8f0ef4cdfd728f36bf8b29eefdcd16086b5c8bc3607ab0ef7bca5eed8'
+            'ff383c4545d5df7899683059a674a080bfc43b862169cae6dac0b75d7c25d80b'
             '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
             '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
             'cfde1fe6679be132404e2871405fd2cc451f7c87b1fc052492015c88c37f1647'

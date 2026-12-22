@@ -235,6 +235,7 @@ grouped by topic. Each file names where its changes come from. In
 | `0404-msi-wmi-platform` | MSI laptops and the MSI Claw: fan curves, platform profiles, CPU power limits, battery charge limit |
 | `0405-msi-claw-quirks` | MSI Claw: the card reader keeps its ID, and the Wi-Fi card and the controller come back from suspend |
 | `0406-hid-msi` | MSI Claw controller: suspend and resume fixes, RGB LED fixes |
+| `0412-hid-msi` | BigLinux: MSI Claw settings can be saved after a failed RGB write, changing the gamepad mode or the M keys keeps the other, and a color or brightness set during a resume is not lost |
 | `0407-oxpec` | more OneXPlayer models, and tablet mode on the detachable ones, in the OneXPlayer embedded controller driver |
 | `0408-panel-orientation` | the built-in screen the right way up on more AYANEO, AOKZOE, GPD, OneXPlayer, Tectoy Zeenix and SuiPlay0X1 handhelds |
 | `0409-hdmi-vrr-freesync` | 7.4 only. AMD HDMI 2.1 VRR: the fixes the Open Gaming Collective has on top of what 7.4 merged (invalid per-mode timings rejected, `VRR_EN` kept set while VRR is inactive, the CH7218 HDMI adapter), and a BigLinux fix for a 7.4 regression that turned HF-VSDB VRR off on TVs without an MCCS VCP code. HDMI 2.1 FRL is in 7.4 already |
