@@ -9,7 +9,8 @@ name: 🐧 Follow the kernel series
 #
 # When prepare() fails, or the current series reaches its end of life, it
 # opens an issue instead: fixing a patch and choosing the next series are for
-# a person. An older series that reached its end of life is kept as it is,
+# a person. A release that took only part of a patch is committed, and an
+# issue names the patch to trim. An older series that reached its end of life is kept as it is,
 # for the machines that still boot it, and is not reported again.
 # So is moving testing to stable. See .github/scripts/bump_kernel.py.
 #
@@ -99,7 +100,7 @@ jobs:
           fi
           {
             echo "bumped=$(jq -r 'map(select(.status == "bumped")) | length > 0' "$RUNNER_TEMP/bump.json")"
-            echo "report=$(jq -r 'map(select(.status == "failed" or (.current and (.status == "eol" or .eol)))) | length > 0' "$RUNNER_TEMP/bump.json")"
+            echo "report=$(jq -r 'map(select(.status == "failed" or (.absorbed // {} | length > 0) or (.current and (.status == "eol" or .eol)))) | length > 0' "$RUNNER_TEMP/bump.json")"
           } >> "$GITHUB_OUTPUT"
 
       # Commits happen only from the default branch, the one the
@@ -119,6 +120,7 @@ jobs:
               jq -r '"Updated by the kernel watcher: prepare() applied every patch\nand kept every required option on \(.to)."' <<< "$result"
               jq -r 'if .eol then "\n\(.to) is the last release of \(.series): kernel.org marks the series end of life." else empty end' <<< "$result"
               jq -r 'if (.dropped | length) > 0 then "\nAlready in \(.to), dropped:\n" + (.dropped | map("  " + .) | join("\n")) else empty end' <<< "$result"
+              jq -r 'if .absorbed == null then "\nNot compared with \(.from) for changes \(.to) took from a patch." elif (.absorbed | length) > 0 then "\nIn part already in \(.to), to trim by hand:\n" + (.absorbed | keys | map("  " + .) | join("\n")) else empty end' <<< "$result"
             } > "$RUNNER_TEMP/message"
             git commit -F "$RUNNER_TEMP/message"
           done
@@ -150,7 +152,7 @@ jobs:
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
-      # Failures of any series; end of life only of the current one: an older
+      # Failures and partly merged patches of any series; end of life only of the current one: an older
       # series at its end of life is the reserve kept for the machines that
       # still boot it, and the move from it was already made.
       - name: Report what needs a person
@@ -166,11 +168,24 @@ jobs:
             });
             for (const result of results) {
               const endOfLife = result.current && (result.status === 'eol' || result.eol);
-              if (result.status !== 'failed' && !endOfLife) continue;
-              let title, body;
+              const absorbed = Object.entries(result.absorbed ?? {}).map(([patch, files]) => `- \`${patch}\`: ${files.join(', ')}`);
+              const problems = [];
+              if (result.status === 'bumped' && absorbed.length) {
+                const title = `${result.kernel}: ${result.to} has part of our patches`;
+                const body = [
+                  `${result.to} brought lines these patches also add, so they are there twice:`,
+                  '',
+                  ...absorbed,
+                  '',
+                  'Remove from each patch what the release already has.',
+                  '',
+                  `Run: ${run}`,
+                ].join('\n');
+                problems.push({ title, body });
+              }
               if (endOfLife) {
-                title = `${result.kernel}: kernel ${result.series} reached its end of life`;
-                body = [
+                const title = `${result.kernel}: kernel ${result.series} reached its end of life`;
+                const body = [
                   `kernel.org no longer maintains ${result.series}; ${result.kernel} is on ${result.status === 'bumped' ? result.to : result.from}, its last release.`,
                   '',
                   'Moving to the next series is not automatic: create the next linux-bigNN',
@@ -180,9 +195,11 @@ jobs:
                   '',
                   `Run: ${run}`,
                 ].join('\n');
-              } else {
-                title = `${result.kernel}: ${result.to} does not prepare`;
-                body = [
+                problems.push({ title, body });
+              }
+              if (result.status === 'failed') {
+                const title = `${result.kernel}: ${result.to} does not prepare`;
+                const body = [
                   `The update from ${result.from} to ${result.to} failed in prepare(); nothing was committed or built.`,
                   '',
                   '```',
@@ -190,21 +207,25 @@ jobs:
                   '```',
                   '',
                   ...(result.dropped.length ? [`Already in ${result.to}, would be dropped: ${result.dropped.join(', ')}`, ''] : []),
+                  ...(absorbed.length ? [`In part already in ${result.to}, to trim by hand:`, '', ...absorbed, ''] : []),
                   'Refresh the patch or the option, then set pkgver yourself or let the watcher retry.',
                   '',
                   `Run: ${run}`,
                 ].join('\n');
+                problems.push({ title, body });
               }
-              if (open.some(issue => issue.title === title)) {
-                core.info(`already reported: ${title}`);
-                continue;
+              for (const { title, body } of problems) {
+                if (open.some(issue => issue.title === title)) {
+                  core.info(`already reported: ${title}`);
+                  continue;
+                }
+                if (${{ inputs.dry_run || false }}) {
+                  core.info(`dry run, would open: ${title}\n${body}`);
+                  continue;
+                }
+                await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body });
+                core.info(`opened: ${title}`);
               }
-              if (${{ inputs.dry_run || false }}) {
-                core.info(`dry run, would open: ${title}\n${body}`);
-                continue;
-              }
-              await github.rest.issues.create({ owner: context.repo.owner, repo: context.repo.repo, title, body });
-              core.info(`opened: ${title}`);
             }
 
       # A new upstream release of a module built from GitHub: a new pkgver in

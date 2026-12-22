@@ -388,7 +388,9 @@ When a patch no longer fits or an option is lost, nothing is committed or
 built: the watcher opens an issue naming the patch or the option, once. It
 does the same when kernel.org marks the current series end of life; an older
 series at its end of life is the one kept for the machines that boot it, and
-is left as it is.
+is left as it is. A release that already has part of a patch is committed,
+and an issue names the patch to trim: `patch` adds a table entry a second time
+without complaint.
 
 Last, the watcher compares each series' `config` with the one Manjaro
 unstable builds that series with (`linuxNN-headers`). It keeps one issue open
