@@ -1,0 +1,76 @@
+From: =?UTF-8?q?Bruno=20Gon=C3=A7alves?= <bigbruno@gmail.com>
+Date: Tue, 22 Dec 2026 04:30:00 -0300
+Subject: [PATCH] block: adios: queue the request when a group cannot be allocated
+
+add_to_dl_tree() returned without queueing the request when the atomic
+allocation of its deadline group failed, so the request was never
+dispatched and its submitter waited forever. Add it to the nearest group
+instead. An empty tree has none, so each tree keeps one spare group.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -231,6 +231,13 @@
+ 	};
+ };
+ 
++// List of requests with the same deadline in the deadline-sorted tree
++struct dl_group {
++	struct rb_node node;
++	struct list_head rqs;
++	u64 deadline;
++} __attribute__((aligned(64)));
++
+ // Adios scheduler data
+ struct adios_data {
+ 	spinlock_t pq_lock;
+@@ -279,17 +286,12 @@
+ 	struct kmem_cache *rq_data_cache;
+ 	mempool_t *rq_data_pool;
+ 	struct kmem_cache *dl_group_pool;
++	// One per tree, for when dl_group_pool cannot allocate
++	struct dl_group dl_spare[ADIOS_DL_TYPES];
+ 
+ 	struct request_queue *queue;
+ };
+ 
+-// List of requests with the same deadline in the deadline-sorted tree
+-struct dl_group {
+-	struct rb_node node;
+-	struct list_head rqs;
+-	u64 deadline;
+-} __attribute__((aligned(64)));
+-
+ // Structure to hold scheduler-specific data for each request
+ struct adios_rq_data {
+ 	struct list_head *dl_group;
+@@ -759,8 +761,18 @@
+ 	dlg = rb_entry_safe(parent, struct dl_group, node);
+ 	if (!dlg || dlg->deadline != deadline) {
+ 		dlg = kmem_cache_zalloc(ad->dl_group_pool, GFP_ATOMIC);
+-		if (!dlg)
+-			return;
++		if (unlikely(!dlg)) {
++			/*
++			 * A request left out of the tree is never dispatched and
++			 * hangs its submitter. Join the nearest group instead or,
++			 * in an empty tree, use its spare, free while it is empty.
++			 */
++			if (parent) {
++				dlg = rb_entry(parent, struct dl_group, node);
++				goto found;
++			}
++			dlg = &ad->dl_spare[dl_idx];
++		}
+ 		dlg->deadline = deadline;
+ 		INIT_LIST_HEAD(&dlg->rqs);
+ 		rb_link_node(&dlg->node, parent, link);
+@@ -784,7 +796,8 @@
+ 	list_del_init(&rd->dl_node);
+ 	if (list_empty(&dlg->rqs)) {
+ 		rb_erase_cached(&dlg->node, root);
+-		kmem_cache_free(ad->dl_group_pool, dlg);
++		if (likely(dlg != &ad->dl_spare[dl_idx]))
++			kmem_cache_free(ad->dl_group_pool, dlg);
+ 	}
+ 	rd->dl_group = NULL;
+ 

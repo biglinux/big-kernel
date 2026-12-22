@@ -1,0 +1,439 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lukas Wunner <lukas@wunner.de>
+Date: Sat, 15 Aug 2026 10:10:29 +0200
+Subject: [PATCH] [FROM-ML] mmc: rtsx_pci: Cope with hot-removal of MMC host
+
+Derek reports a lockup on hot-removal of a PCI-attached Realtek RTS525A
+MMC host if a card is inserted.  He has root-caused it to the block
+layer being unaware of the hot-removal and waiting indefinitely in
+sync_filesystem().
+
+For comparison, the NVMe subsystem copes with hot-removal by setting the
+controller state to NVME_CTRL_DEAD in nvme_remove(), which in turn leads
+to blk_mark_disk_dead() being called from nvme_mark_namespaces_dead().
+That avoids the indefinite wait in sync_filesystem().
+
+Adopt this approach:  Detect hot-removal in rtsx_pci_sdmmc_drv_remove()
+and invoke a new mmc_host_set_removed() helper which in turn invokes
+mmc_card_set_removed().  Before flushing outstanding requests to the
+card in mmc_blk_remove_req(), check for its removal and call
+blk_mark_disk_dead().
+
+Note that mmc_card_set_removed() cannot be called from the MMC host
+driver because it is private to the MMC core, hence the indirection
+through the newly introduced mmc_host_set_removed() helper.
+
+Other removable MMC hosts, in particular if attached via PCI or USB,
+may need to be amended with a similar check for hot-removal.  The
+present commit seeks to get that process going.
+
+Reported-by: Derek J. Clark <derekjohn.clark@gmail.com>
+Tested-by: Derek J. Clark <derekjohn.clark@gmail.com>
+Closes: https://lore.kernel.org/r/20260806214808.1202819-1-derekjohn.clark@gmail.com/
+Link: https://github.com/ValveSoftware/SteamOS/issues/2473
+Signed-off-by: Lukas Wunner <lukas@wunner.de>
+Cc: Matthew Schwartz <matthew.schwartz@linux.dev>
+---
+ drivers/mmc/core/block.c          | 11 +++++++----
+ drivers/mmc/core/host.c           | 15 +++++++++++++++
+ drivers/mmc/host/rtsx_pci_sdmmc.c |  3 +++
+ include/linux/mmc/host.h          |  1 +
+ 4 files changed, 26 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+index c03eb77f03..d544e900b9 100644
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -2978,8 +2978,11 @@ static int mmc_blk_alloc_parts(struct mmc_card *card, struct mmc_blk_data *md)
+ 	return 0;
+ }
+ 
+-static void mmc_blk_remove_req(struct mmc_blk_data *md)
++static void mmc_blk_remove_req(struct mmc_card *card, struct mmc_blk_data *md)
+ {
++	if (mmc_card_removed(card))
++		blk_mark_disk_dead(md->disk);
++
+ 	/*
+ 	 * Flush remaining requests and free queues. It is freeing the queue
+ 	 * that stops new requests from being accepted.
+@@ -3006,7 +3009,7 @@ static void mmc_blk_remove_parts(struct mmc_card *card,
+ 	list_for_each_safe(pos, q, &md->part) {
+ 		part_md = list_entry(pos, struct mmc_blk_data, part);
+ 		list_del(pos);
+-		mmc_blk_remove_req(part_md);
++		mmc_blk_remove_req(card, part_md);
+ 	}
+ }
+ 
+@@ -3252,7 +3255,7 @@ static int mmc_blk_probe(struct mmc_card *card)
+ 
+ out:
+ 	mmc_blk_remove_parts(card, md);
+-	mmc_blk_remove_req(md);
++	mmc_blk_remove_req(card, md);
+ out_free:
+ 	destroy_workqueue(card->complete_wq);
+ 	return ret;
+@@ -3273,7 +3276,7 @@ static void mmc_blk_remove(struct mmc_card *card)
+ 	if (!mmc_card_sd_combo(card))
+ 		pm_runtime_disable(&card->dev);
+ 	pm_runtime_put_noidle(&card->dev);
+-	mmc_blk_remove_req(md);
++	mmc_blk_remove_req(card, md);
+ 	destroy_workqueue(card->complete_wq);
+ }
+ 
+diff --git a/drivers/mmc/core/host.c b/drivers/mmc/core/host.c
+index 177eed813a..c082a49897 100644
+--- a/drivers/mmc/core/host.c
++++ b/drivers/mmc/core/host.c
+@@ -22,6 +22,7 @@
+ #include <linux/mmc/card.h>
+ #include <linux/mmc/slot-gpio.h>
+ 
++#include "card.h"
+ #include "core.h"
+ #include "crypto.h"
+ #include "host.h"
+@@ -691,3 +692,17 @@ void mmc_remove_host(struct mmc_host *host)
+ }
+ 
+ EXPORT_SYMBOL(mmc_remove_host);
++
++/**
++ *	mmc_host_set_removed - declare host removed
++ *	@host: mmc host
++ *
++ *	Declare the host (and any inserted card) removed and inaccessible.
++ */
++void mmc_host_set_removed(struct mmc_host *host)
++{
++	if (host->card)
++		mmc_card_set_removed(host->card);
++}
++
++EXPORT_SYMBOL(mmc_host_set_removed);
+diff --git a/drivers/mmc/host/rtsx_pci_sdmmc.c b/drivers/mmc/host/rtsx_pci_sdmmc.c
+index 7ad022d206..3537c6ba4c 100644
+--- a/drivers/mmc/host/rtsx_pci_sdmmc.c
++++ b/drivers/mmc/host/rtsx_pci_sdmmc.c
+@@ -1516,6 +1516,9 @@ static void rtsx_pci_sdmmc_drv_remove(struct platform_device *pdev)
+ 	pcr->slots[RTSX_SD_CARD].card_event = NULL;
+ 	mmc = host->mmc;
+ 
++	if (pci_dev_is_disconnected(pcr->pci))
++		mmc_host_set_removed(mmc);
++
+ 	cancel_work_sync(&host->work);
+ 
+ 	mutex_lock(&host->host_mutex);
+diff --git a/include/linux/mmc/host.h b/include/linux/mmc/host.h
+index 032c018650..37758cfd34 100644
+--- a/include/linux/mmc/host.h
++++ b/include/linux/mmc/host.h
+@@ -588,6 +588,7 @@ struct device_node;
+ struct mmc_host *devm_mmc_alloc_host(struct device *dev, int extra);
+ int mmc_add_host(struct mmc_host *);
+ void mmc_remove_host(struct mmc_host *);
++void mmc_host_set_removed(struct mmc_host *host);
+ void mmc_of_parse_clk_phase(struct device *dev,
+ 			    struct mmc_clk_phase_map *map);
+ int mmc_of_parse(struct mmc_host *host);
+Origin: https://github.com/CachyOS/kernel-patches, 7.4/misc/0001-handheld.patch
+Subject: mmc: rtsx_pci: keep the SD card powered on gaming handhelds
+
+Aggressive power management of the Realtek card readers causes 1-2 second
+hangs in games run from an SD card, and cards that fail to come back. On the
+handhelds listed by DMI, do not use it and keep the reader in D0 while a card
+is inserted. Every other machine keeps the runtime suspend of kernel.org.
+
+Wait 5 ms instead of 1 after powering a card on: some cards are still busy.
+
+The card reader part of the CachyOS handheld patch, which Peter Jung publishes
+as one commit; it builds on Matthew Schwartz's patches. The MSI Claw 8 EX AI+
+is left out of the list: its reader has no ASPM L1 without the PCI quirks of
+that patch, so keeping it in D0 would cost idle power.
+
+---
+--- a/drivers/misc/cardreader/rtsx_pcr.c
++++ b/drivers/misc/cardreader/rtsx_pcr.c
+@@ -843,6 +843,28 @@
+ }
+ EXPORT_SYMBOL_GPL(rtsx_pci_switch_output_voltage);
+ 
++/* Open the gate for an SD-Express handoff so runtime suspend can delink. */
++void rtsx_pci_sd_express_handoff(struct rtsx_pcr *pcr)
++{
++	mutex_lock(&pcr->pcr_mutex);
++	pcr->sd_express = true;
++	mutex_unlock(&pcr->pcr_mutex);
++}
++EXPORT_SYMBOL_GPL(rtsx_pci_sd_express_handoff);
++
++/* Set whether runtime suspend must keep a present card powered.  The SD/MMC
++ * host knows the policy but may probe asynchronously after the parent, so it
++ * (un)sets the gate here; the gate is read live in rtsx_pci_runtime_suspend(),
++ * so there is no establishment race with a card already present at boot.
++ */
++void rtsx_pci_set_sd_pm_keepalive(struct rtsx_pcr *pcr, bool keepalive)
++{
++	mutex_lock(&pcr->pcr_mutex);
++	pcr->sd_pm_keepalive = keepalive;
++	mutex_unlock(&pcr->pcr_mutex);
++}
++EXPORT_SYMBOL_GPL(rtsx_pci_set_sd_pm_keepalive);
++
+ unsigned int rtsx_pci_card_exist(struct rtsx_pcr *pcr)
+ {
+ 	unsigned int val;
+@@ -914,6 +936,12 @@
+ 		pcr->card_exist &= ~card_removed;
+ 	}
+ 
++	/* A removed SD card cancels any pending SD-Express handoff, so the gate
++	 * protects the next card inserted into the slot.
++	 */
++	if (!(pcr->card_exist & SD_EXIST))
++		pcr->sd_express = false;
++
+ 	mutex_unlock(&pcr->pcr_mutex);
+ 
+ 	if ((card_detect & SD_EXIST) && pcr->slots[RTSX_SD_CARD].card_event)
+@@ -1776,11 +1804,23 @@
+ 
+ 	dev_dbg(device, "--> %s\n", __func__);
+ 
++	/* On devices that keep the card initialised across runtime suspend
++	 * (aggressive PM disabled), never power-cycle a card the mmc core
++	 * still owns: stay in D0 instead.  ASPM L1 was already re-enabled by
++	 * rtsx_pci_runtime_idle(), so idle link power is still saved.
++	 */
++	mutex_lock(&pcr->pcr_mutex);
++	if (pcr->sd_pm_keepalive && (pcr->card_exist & SD_EXIST) &&
++	    !pcr->sd_express) {
++		mutex_unlock(&pcr->pcr_mutex);
++		return -EBUSY;
++	}
++	mutex_unlock(&pcr->pcr_mutex);
++
+ 	cancel_delayed_work_sync(&pcr->carddet_work);
+ 
+ 	mutex_lock(&pcr->pcr_mutex);
+ 	rtsx_pci_power_off(pcr, HOST_ENTER_S3, true);
+-
+ 	mutex_unlock(&pcr->pcr_mutex);
+ 
+ 	return 0;
+--- a/drivers/mmc/host/rtsx_pci_sdmmc.c
++++ b/drivers/mmc/host/rtsx_pci_sdmmc.c
+@@ -7,6 +7,7 @@
+  *   Wei WANG <wei_wang@realsil.com.cn>
+  */
+ 
++#include <linux/dmi.h>
+ #include <linux/pci.h>
+ #include <linux/module.h>
+ #include <linux/slab.h>
+@@ -23,6 +24,113 @@
+ #include <linux/unaligned.h>
+ #include <linux/pm_runtime.h>
+ 
++#define QUIRK_NO_AGGRESSIVE_PM	BIT(0)
++
++/* DMI quirk table for systems with known SD card reader issues. */
++static const struct dmi_system_id rtsx_pci_sdmmc_dmi_quirks[] = {
++	{
++		/* ASUS ROG Xbox Ally */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "ASUSTeK COMPUTER INC."),
++			DMI_MATCH(DMI_BOARD_NAME, "RC73YA"),
++		},
++	},
++	{
++		/* ASUS ROG Xbox Ally X */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "ASUSTeK COMPUTER INC."),
++			DMI_MATCH(DMI_BOARD_NAME, "RC73XA"),
++		},
++	},
++	{
++		/* Lenovo Legion Go */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "LENOVO"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "83E1"),
++		},
++	},
++	{
++		/* Lenovo Legion Go 2 */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "LENOVO"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "83N0"),
++		},
++	},
++	{
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "LENOVO"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "83N1"),
++		},
++	},
++	{
++		/* Lenovo Legion Go S */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "LENOVO"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "83L3"),
++		},
++	},
++	{
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "LENOVO"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "83N6"),
++		},
++	},
++	{
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "LENOVO"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "83Q2"),
++		},
++	},
++	{
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "LENOVO"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "83Q3"),
++		},
++	},
++	{
++		/* MSI Claw */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "Micro-Star International Co., Ltd."),
++			DMI_MATCH(DMI_BOARD_NAME, "MS-1T41"),
++		},
++	},
++	{
++		/* MSI Claw 7 AI+ A2VM */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "Micro-Star International Co., Ltd."),
++			DMI_MATCH(DMI_BOARD_NAME, "MS-1T42"),
++		},
++	},
++	{
++		/* MSI Claw 8 AI+ A2VM */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "Micro-Star International Co., Ltd."),
++			DMI_MATCH(DMI_BOARD_NAME, "MS-1T52"),
++		},
++	},
++	{
++		/* MSI Claw A8 BZ2EM */
++		.driver_data = (void *)QUIRK_NO_AGGRESSIVE_PM,
++		.matches = {
++			DMI_MATCH(DMI_BOARD_VENDOR, "Micro-Star International Co., Ltd."),
++			DMI_MATCH(DMI_BOARD_NAME, "MS-1T8K"),
++		},
++	},
++	{},
++};
++
+ struct realtek_pci_sdmmc {
+ 	struct platform_device	*pdev;
+ 	struct rtsx_pcr		*pcr;
+@@ -937,7 +1045,7 @@
+ 	if (err < 0)
+ 		return err;
+ 
+-	mdelay(1);
++	mdelay(5);
+ 
+ 	err = rtsx_pci_write_register(pcr, CARD_OE, SD_OUTPUT_EN, SD_OUTPUT_EN);
+ 	if (err < 0)
+@@ -1370,6 +1478,10 @@
+ 		RTS5261_MCU_BUS_SEL_MASK | RTS5261_MCU_CLOCK_SEL_MASK
+ 		| RTS5261_DRIVER_ENABLE_FW,
+ 		RTS5261_MCU_CLOCK_SEL_16M | RTS5261_DRIVER_ENABLE_FW);
++
++	/* Release the D0 hold so the function can delink for the NVMe handoff. */
++	rtsx_pci_sd_express_handoff(pcr);
++
+ 	host->eject = true;
+ 	return 0;
+ }
+@@ -1414,6 +1526,12 @@
+ {
+ 	struct mmc_host *mmc = host->mmc;
+ 	struct rtsx_pcr *pcr = host->pcr;
++	const struct dmi_system_id *dmi_id;
++	unsigned long quirks = 0;
++
++	dmi_id = dmi_first_match(rtsx_pci_sdmmc_dmi_quirks);
++	if (dmi_id)
++		quirks = (unsigned long)dmi_id->driver_data;
+ 
+ 	mmc->f_min = 250000;
+ 	mmc->f_max = 208000000;
+@@ -1421,8 +1539,16 @@
+ 	mmc->caps = MMC_CAP_4_BIT_DATA | MMC_CAP_SD_HIGHSPEED |
+ 		MMC_CAP_MMC_HIGHSPEED | MMC_CAP_BUS_WIDTH_TEST |
+ 		MMC_CAP_UHS_SDR12 | MMC_CAP_UHS_SDR25;
+-	if (pcr->rtd3_en)
++	if (pcr->rtd3_en && !(quirks & QUIRK_NO_AGGRESSIVE_PM))
+ 		mmc->caps = mmc->caps | MMC_CAP_AGGRESSIVE_PM;
++
++	/* These devices skip aggressive PM, so the function must stay in D0
++	 * rather than power-cycle a present card on runtime suspend.  Arm the
++	 * gate here; it is cleared in rtsx_pci_sdmmc_drv_remove() so it never
++	 * outlives this host.
++	 */
++	rtsx_pci_set_sd_pm_keepalive(pcr, !!(quirks & QUIRK_NO_AGGRESSIVE_PM));
++
+ 	mmc->caps2 = MMC_CAP2_NO_PRESCAN_POWERUP | MMC_CAP2_FULL_PWR_CYCLE |
+ 		MMC_CAP2_NO_SDIO;
+ 
+@@ -1497,6 +1623,7 @@
+ 
+ 	ret = mmc_add_host(mmc);
+ 	if (ret) {
++		rtsx_pci_set_sd_pm_keepalive(pcr, false);
+ 		pm_runtime_dont_use_autosuspend(&pdev->dev);
+ 		pm_runtime_disable(&pdev->dev);
+ 		return ret;
+@@ -1512,6 +1639,8 @@
+ 	struct mmc_host *mmc;
+ 
+ 	pcr = host->pcr;
++	/* Drop the runtime-suspend gate so it never outlives this host. */
++	rtsx_pci_set_sd_pm_keepalive(pcr, false);
+ 	pcr->slots[RTSX_SD_CARD].p_dev = NULL;
+ 	pcr->slots[RTSX_SD_CARD].card_event = NULL;
+ 	mmc = host->mmc;
+--- a/include/linux/rtsx_pci.h
++++ b/include/linux/rtsx_pci.h
+@@ -1271,6 +1271,8 @@
+ 	u8			ocp_stat2;
+ 	u8			ovp_stat;
+ 	u8			rtd3_en;
++	bool			sd_pm_keepalive;
++	bool			sd_express;
+ };
+ 
+ #define PID_524A	0x524A
+@@ -1305,6 +1307,8 @@
+ 				(((ddr50) << 16) | ((sdr50) << 8) | (sdr104))
+ 
+ void rtsx_pci_start_run(struct rtsx_pcr *pcr);
++void rtsx_pci_sd_express_handoff(struct rtsx_pcr *pcr);
++void rtsx_pci_set_sd_pm_keepalive(struct rtsx_pcr *pcr, bool keepalive);
+ int rtsx_pci_write_register(struct rtsx_pcr *pcr, u16 addr, u8 mask, u8 data);
+ int rtsx_pci_read_register(struct rtsx_pcr *pcr, u16 addr, u8 *data);
+ int rtsx_pci_write_phy_register(struct rtsx_pcr *pcr, u8 addr, u16 val);

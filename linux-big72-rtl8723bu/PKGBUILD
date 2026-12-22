@@ -81,11 +81,13 @@ _commit=447ea628fce35aebc5cb857a788be042479284ff  # master
 source=("git+https://github.com/dini/rtl8723bu.git#commit=${_commit}"
         'blacklist-rtl8xxxu.conf'
         'cf783b1.patch'
-        0001-build-on-linux-7.4.patch)
+        0001-build-on-linux-7.4.patch
+        0002-match-the-cfg80211-callbacks.patch)
 sha256sums=('73149a69f2f5c3136b530f325834efc2d6c2bd3d73ad3c8a199d8e8a1753bdcc'
             '7c726ad04083c8e620bc11c837e5f51d3e9e2a5c3e19c333b2968eb39f1ef07e'
             'b39cb5764297eff090f300eb2fb6471bfc2fe274bd99eba3b3bfb7bd35cad45b'
-            '9181d1fe9f69036068926b569b04d8b0b41ec60b242ab0e2fbdaf958cff8221a')
+            '9181d1fe9f69036068926b569b04d8b0b41ec60b242ab0e2fbdaf958cff8221a'
+            '393627029c24e1e2f3610940493675db62e5b444a7b4f434de81e8d73d636fee')
 
 prepare() {
   cd rtl8723bu
@@ -94,17 +96,18 @@ prepare() {
   sed -i 's/strncpy/strscpy/g' os_dep/ioctl_linux.c
   sed -i 's/strncpy/strscpy/g' os_dep/ioctl_cfg80211.c
   sed -i 's/strncpy/strscpy/g' os_dep/linux/ioctl_cfg80211.c
-  sed -i 's/strncpy/strscpy/g' hal/hal_com.c
-  sed -i 's/strncpy/strscpy/g' hal/hal_com_phycfg.c
+  # These copy an exact length into zeroed buffers: strscpy would drop the
+  # last character.
+  sed -i 's/strncpy/memcpy/g' hal/hal_com.c hal/hal_com_phycfg.c
   sed -i 's/ccflags-y += -DCONFIG_CONCURRENT_MODE/#ccflags-y += -DCONFIG_CONCURRENT_MODE/g' Makefile
   # 7.4 removed ndo_do_ioctl.
   patch -p1 -i ../0001-build-on-linux-7.4.patch
+  patch -p1 -i ../0002-match-the-cfg80211-callbacks.patch
 }
 
 build() {
   _check_kernel
   cd rtl8723bu
-  export USER_EXTRA_CFLAGS=" -Wno-incompatible-pointer-types"
   make clean
   make -C "/usr/lib/modules/$_kernver/build" M="$srcdir/rtl8723bu" modules
 }
