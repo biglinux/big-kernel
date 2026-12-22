@@ -102,12 +102,16 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # BigLinux: the Ally driver probes only USB devices and tears down
         # only the interface being removed
         0022-HID-asus-ally-probe-only-USB-devices-and-tear-down-p.patch
+        # Open Gaming Collective: every color on the Ally joystick rings, and no
+        # wakeup from a stick on the ROG Xbox Ally X
+        0023-FOR-UPSTREAM-hid-asus-ally-allow-24-bit-intensity.patch
+        0024-FOR-UPSTREAM-USB-quirks-ignore-remote-wakeup-on-the-ROG.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
         # Schedulers
-        0201-block-adios-3.3.0r2.patch
+        0201-block-adios-3.3.0r3.patch
         0202-sched-poc-selector-v3.0.2.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
         # each is under its floor (le9uo, as XanMod carries it;
@@ -183,10 +187,12 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
             '411ba1d694c305695e0c3feca68b6c52b6a6072193c7954709d30ea61b572085'
             'c7877e1c2299737ebfe1ca05ca9805078ee8375ea2c2187e3a139542d7d8fb75'
+            '8e93a671ebbd4d75663b141b3f1a62e7380eb810111e0f5fa813a80ea7d9d957'
+            '7e5c50e2c37e16728da0ff7cabf78cdd9dd6e1d57afc7c1a6ab1629b90bcf6c9'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
-            '4f186fa06bfb0e0e08320cb53a38afebe6d9eaa5c820396015c59f993bf8e1b6'
+            '5cfab7f86fe855a6b0ed5b10cb64437ab8541e80eb430945d48f94531f82cb6a'
             '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
             '65fae80e26b35cd4bdf810eb899711824674f680686c9010b20d7835f451f91c'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'

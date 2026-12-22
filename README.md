@@ -188,12 +188,13 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `drm/xe/mcr: Keep GT forcewake during MCR steering` | ports i915's MCR locking; removes a warning on resume |
 | `drm/xe/mcr: Sanitize steering semaphore on GT resume` | releases a semaphore left held across suspend |
 | `drm/i915/vrr: Check TRANS_PUSH_SEND after DSB commit` | removes the `DSB poll error` at boot on Arrow Lake |
+| `0106` `drm/i915/dp: On DPCD init wake the DPRx for eDP` | wakes an Intel laptop's built-in screen that is asleep when the driver starts, which left it dark (by Arun R Murthy; 7.3 only, merged in 7.4) |
 
 **Schedulers**
 
 | Patch | Version |
 |---|---|
-| `0201-block-adios` | ADIOS 3.3.0r2 |
+| `0201-block-adios` | ADIOS 3.3.0r3 (3.3.0r2 on 7.2) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory and input**
@@ -210,7 +211,9 @@ unprivileged user namespaces sysctl, `simpledrm` with NVIDIA, and handheld
 support: ASUS ROG Ally and Ally X, Zotac Zone, Steam Deck and OrangePi NEO.
 `0022-HID-asus-ally` (BigLinux) makes the Ally driver bind only to USB
 devices, so a virtual HID device with the Ally's IDs cannot crash the
-kernel, and tear down only the interface being removed.
+kernel, and tear down only the interface being removed. `0023` and `0024`
+(Open Gaming Collective) give the Ally's joystick rings every color, not only
+blue, and keep the ROG Xbox Ally X asleep when a stick moves.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
