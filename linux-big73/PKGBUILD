@@ -107,6 +107,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
         # Schedulers
         0201-block-adios-3.3.0r3.patch
+        # BigLinux: ADIOS queues a request even without memory for its group
+        0210-adios-keep-requests-without-memory.patch
         0202-sched-poc-selector-v3.0.2.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
         # each is under its floor (le9uo, as XanMod carries it;
@@ -189,6 +191,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
             '5cfab7f86fe855a6b0ed5b10cb64437ab8541e80eb430945d48f94531f82cb6a'
+            'ff6e6f2ad655cf9993f85833c0d6409af37024f5488b6a9757fa860c206f0ec2'
             'c22730f2c67d86ed8bf20a2873652140eef60a87303678b20da0091b2a5f4658'
             'aa29f4aeb9bfd617bd8cc52789151f10d3b7350af54cd564e38a8f2bd6345f8c'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'

@@ -195,6 +195,7 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | Patch | Version |
 |---|---|
 | `0201-block-adios` | ADIOS 3.3.0r3 (3.3.0r2 on 7.2) |
+| `0210-adios-keep-requests-without-memory` | a fix on top of it: a request is queued even when memory for its deadline group runs out, instead of being lost and hanging its program (BigLinux) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory and input**
