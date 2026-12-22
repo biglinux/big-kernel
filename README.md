@@ -318,9 +318,8 @@ pacman's transaction ends, and again at boot until it succeeds.
 A series in the repository but in no `_series` (one in testing) reaches only
 who installs it by name. `linux-big` moves to a series only once every module
 in its `_modules` builds for it: a machine with ZFS or an older NVIDIA card
-would otherwise boot the new series without its driver. 7.4 builds 18 of the
-21; ZFS (OpenZFS supports up to 7.3) and the 580xx-open and 390xx NVIDIA
-drivers wait for releases that support 7.4.
+would otherwise boot the new series without its driver. 7.4 builds 20 of the
+21; ZFS waits for a release that supports 7.4 (OpenZFS supports up to 7.3).
 
 `linux-big72` is 7.2.15-**2**, the same 7.2.15 as the old package: with the
 old release, `/usr/lib/modules/7.2.15-1-big` would only change owner, and
