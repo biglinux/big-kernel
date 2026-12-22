@@ -124,6 +124,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0207-le9uo-keep-shrinking-slab.patch
         # BigLinux: le9uo computes its floors for each node
         0208-le9uo-compute-floors-per-node.patch
+        # BigLinux: le9uo leaves the reclaim of a cgroup over its limit alone
+        0209-le9uo-only-for-the-whole-machine.patch
         # Follow-up to Wa_22016122933 by Navon John Lukose: map its buffers WC
         # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
         # on every resume.
@@ -199,6 +201,7 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             '499e4f77b149238ea3db8e0f22c5e7cfeafe12f22f26a8f6f348d37b12902224'
             '8c21fa3fff1bb6b351dd97330628d6c8d2d8ffb466bd3620441a186e76d8449a'
+            '4ba6d4e3a2008bd9e45a7945f407aa6b4f0ae4b891c67001353ba0c8e084b052'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
             'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
