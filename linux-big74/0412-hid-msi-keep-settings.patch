@@ -65,14 +65,35 @@ a resume was replaced by the one just read. Keep the new one.
  	flush_delayed_work(&drvdata->rgb_queue);
  
  	guard(mutex)(&drvdata->rom_mutex);
-@@ -1982,7 +1998,9 @@
- 	if (was_resync && rgb_ready && rgb_registered) {
- 		/* led_access before frame_lock, matching claw_rgb_snapshot_color() */
- 		guard(mutex)(&drvdata->led_mc.led_cdev.led_access);
--		claw_rgb_seed_led_state(drvdata);
-+		/* A color set since the read above is newer than the MCU's */
+@@ -1879,6 +1895,18 @@
+ 	}
+ 	rgb_ready = true;
+ 
++	/* Before resync is cleared: until then only a color or a brightness can
++	 * make the state dirty, and one set since the read is newer than the MCU's.
++	 */
++	scoped_guard(spinlock_irqsave, &drvdata->registration_lock)
++		rgb_registered = smp_load_acquire(&drvdata->rgb_registered);
++	if (was_resync && rgb_registered) {
++		/* led_access before frame_lock, matching claw_rgb_snapshot_color() */
++		guard(mutex)(&drvdata->led_mc.led_cdev.led_access);
 +		if (!smp_load_acquire(&drvdata->rgb_dirty))
 +			claw_rgb_seed_led_state(drvdata);
- 	}
++	}
++
+ 	/* Add sysfs attributes after we get the device state */
+ try_gamepad:
+ 	if (gamepad_ready && (rgb_ready || !drvdata->rgb_addr)) {
+@@ -1978,12 +2006,6 @@
+ 	if (rgb_ready && smp_load_acquire(&drvdata->rgb_dirty))
+ 		mod_delayed_work(system_dfl_wq, &drvdata->rgb_queue,
+ 				 msecs_to_jiffies(50));
+-
+-	if (was_resync && rgb_ready && rgb_registered) {
+-		/* led_access before frame_lock, matching claw_rgb_snapshot_color() */
+-		guard(mutex)(&drvdata->led_mc.led_cdev.led_access);
+-		claw_rgb_seed_led_state(drvdata);
+-	}
  }
  
+ static void cfg_resume_fn(struct work_struct *work)
