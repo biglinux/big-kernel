@@ -106,6 +106,9 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # wakeup from a stick on the ROG Xbox Ally X
         0023-FOR-UPSTREAM-hid-asus-ally-allow-24-bit-intensity.patch
         0024-FOR-UPSTREAM-USB-quirks-ignore-remote-wakeup-on-the-ROG.patch
+        # BigLinux: Ally gamepad attributes and Zotac Zone fixes
+        0025-HID-asus-ally-fix-the-gamepad-attributes.patch
+        0026-zotac-zone-fix-LEDs-fan-curve-and-removal.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
@@ -194,6 +197,8 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             'c7877e1c2299737ebfe1ca05ca9805078ee8375ea2c2187e3a139542d7d8fb75'
             '8e93a671ebbd4d75663b141b3f1a62e7380eb810111e0f5fa813a80ea7d9d957'
             '7e5c50e2c37e16728da0ff7cabf78cdd9dd6e1d57afc7c1a6ab1629b90bcf6c9'
+            'b388057d6bc67cbebcd07e6f492a0578cbf000eba871574377f80ced4a0f205b'
+            '6e67be0bdc59466329778794d6b21d92e2d0124c2a74af5c93948c8e1ef7a621'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'

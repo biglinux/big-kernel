@@ -1,0 +1,257 @@
+From: =?UTF-8?q?Bruno=20Gon=C3=A7alves?= <bigbruno@gmail.com>
+Date: Tue, 22 Dec 2026 04:30:00 -0300
+Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
+
+- A button name matched the first entry it was a prefix of, so KB_E set
+  Escape, and an unknown name was stored as a key code. Match whole names
+  and refuse the others. Add the missing PAD_LT and PAD_RT.
+- The right stick's response curve attributes read and wrote the left
+  stick's curve.
+- Dead zones and vibration refused their own default, 100.
+- mcu_version always read 0.
+- The D-pad byte of the Ally X report indexed a table of nine entries
+  unchecked.
+- Suspending before any color was set, or unbinding the driver, saved
+  black over the MCU's color, and hibernation did not save the color.
+---
+--- a/drivers/hid/hid-asus-ally.c
++++ b/drivers/hid/hid-asus-ally.c
+@@ -65,6 +65,8 @@
+ 	{ BTN_PAD_Y, "PAD_Y" },
+ 	{ BTN_PAD_LB, "PAD_LB" },
+ 	{ BTN_PAD_RB, "PAD_RB" },
++	{ BTN_PAD_LT, "PAD_LT" },
++	{ BTN_PAD_RT, "PAD_RT" },
+ 	{ BTN_PAD_LS, "PAD_LS" },
+ 	{ BTN_PAD_RS, "PAD_RS" },
+ 	{ BTN_PAD_DPAD_UP, "PAD_DPAD_UP" },
+@@ -211,12 +213,12 @@
+ 	}
+ }
+ 
+-static u64 name_to_btn(const char *name)
++static int name_to_btn(const char *name, u64 *code)
+ {
+-	int len = strcspn(name, "\n");
+ 	for (size_t i = 0; i < keymap_len; ++i) {
+-		if (strncmp(ally_btn_codes[i].name, name, len) == 0) {
+-			return ally_btn_codes[i].code;
++		if (sysfs_streq(ally_btn_codes[i].name, name)) {
++			*code = ally_btn_codes[i].code;
++			return 0;
+ 		}
+ 	}
+ 	return -EINVAL;
+@@ -309,7 +311,7 @@
+ 	struct btn_mapping key_mapping[xpad_mode_mouse];
+ 	/*
+ 	 * index: left, right
+-	 * max: 64
++	 * max: 100
+ 	 */
+ 	u8 vibration_intensity[2];
+ 
+@@ -591,7 +593,7 @@
+ 	if (sscanf(buf, "%d %d", &left, &right) != 2)
+ 		return -EINVAL;
+ 
+-	if (left > 64 || right > 64)
++	if (left > 100 || right > 100)
+ 		return -EINVAL;
+ 
+ 	ally_cfg->vibration_intensity[0] = left;
+@@ -824,23 +826,23 @@
+ 	return ret;
+ }
+ 
+-ALLY_JS_RC_POINT(axis_xy_left, move, 1);
+-ALLY_JS_RC_POINT(axis_xy_left, move, 2);
+-ALLY_JS_RC_POINT(axis_xy_left, move, 3);
+-ALLY_JS_RC_POINT(axis_xy_left, move, 4);
+-ALLY_JS_RC_POINT(axis_xy_left, response, 1);
+-ALLY_JS_RC_POINT(axis_xy_left, response, 2);
+-ALLY_JS_RC_POINT(axis_xy_left, response, 3);
+-ALLY_JS_RC_POINT(axis_xy_left, response, 4);
+-
+-ALLY_JS_RC_POINT(axis_xy_right, move, 1);
+-ALLY_JS_RC_POINT(axis_xy_right, move, 2);
+-ALLY_JS_RC_POINT(axis_xy_right, move, 3);
+-ALLY_JS_RC_POINT(axis_xy_right, move, 4);
+-ALLY_JS_RC_POINT(axis_xy_right, response, 1);
+-ALLY_JS_RC_POINT(axis_xy_right, response, 2);
+-ALLY_JS_RC_POINT(axis_xy_right, response, 3);
+-ALLY_JS_RC_POINT(axis_xy_right, response, 4);
++ALLY_JS_RC_POINT(axis_xy_left, ls_rc, move, 1);
++ALLY_JS_RC_POINT(axis_xy_left, ls_rc, move, 2);
++ALLY_JS_RC_POINT(axis_xy_left, ls_rc, move, 3);
++ALLY_JS_RC_POINT(axis_xy_left, ls_rc, move, 4);
++ALLY_JS_RC_POINT(axis_xy_left, ls_rc, response, 1);
++ALLY_JS_RC_POINT(axis_xy_left, ls_rc, response, 2);
++ALLY_JS_RC_POINT(axis_xy_left, ls_rc, response, 3);
++ALLY_JS_RC_POINT(axis_xy_left, ls_rc, response, 4);
++
++ALLY_JS_RC_POINT(axis_xy_right, rs_rc, move, 1);
++ALLY_JS_RC_POINT(axis_xy_right, rs_rc, move, 2);
++ALLY_JS_RC_POINT(axis_xy_right, rs_rc, move, 3);
++ALLY_JS_RC_POINT(axis_xy_right, rs_rc, move, 4);
++ALLY_JS_RC_POINT(axis_xy_right, rs_rc, response, 1);
++ALLY_JS_RC_POINT(axis_xy_right, rs_rc, response, 2);
++ALLY_JS_RC_POINT(axis_xy_right, rs_rc, response, 3);
++ALLY_JS_RC_POINT(axis_xy_right, rs_rc, response, 4);
+ 
+ /* CALIBRATIONS ***********************************************************************************/
+ static int gamepad_get_calibration(struct hid_device *hdev)
+@@ -1446,6 +1448,8 @@
+ 		input_report_key(ally_x->input, BTN_MODE, byte & BIT(2));
+ 
+ 		byte = in_report->buttons[2];
++		if (byte >= ARRAY_SIZE(hat_values))
++			byte = 0;
+ 		input_report_abs(ally_x->input, ABS_HAT0X, hat_values[byte][0]);
+ 		input_report_abs(ally_x->input, ABS_HAT0Y, hat_values[byte][1]);
+ 	}
+@@ -1851,8 +1855,10 @@
+ 		led->green[i] = (((intensity >> 8) & 0xFF) * bright) / 255;
+ 		led->blue[i] = ((intensity & 0xFF) * bright) / 255;
+ 	}
++	/* Unregistering the LED sets it to off, which is not a color to restore */
++	if (!led->removed)
++		drvdata.led_rgb_data.initialized = true;
+ 	spin_unlock_irqrestore(&led->lock, flags);
+-	drvdata.led_rgb_data.initialized = true;
+ 
+ 	ally_rgb_schedule_work(led);
+ }
+@@ -2160,7 +2166,9 @@
+ 
+ 	/* This should almost always exist */
+ 	if (ep == ROG_ALLY_CFG_INTF_IN) {
+-		validate_mcu_fw_version(hdev, idProduct);
++		ret = validate_mcu_fw_version(hdev, idProduct);
++		if (ret >= 0)
++			drvdata.mcu_version = ret;
+ 		ally_disable_nkey_wakeup(hdev);
+ 
+ 		led_rgb = ally_rgb_create(hdev);
+@@ -2275,14 +2283,15 @@
+ 
+ static int ally_pm_suspend(struct device *dev)
+ {
+-	if (drvdata.led_rgb_dev) {
++	/* Until a color is set the driver's copy is black, not the MCU's color */
++	if (drvdata.led_rgb_dev && drvdata.led_rgb_data.initialized)
+ 		ally_rgb_store_settings();
+-	}
+ 
+ 	return 0;
+ }
+ 
+ static const struct dev_pm_ops ally_pm_ops = {
++	.freeze = ally_pm_suspend,
+ 	.thaw = ally_pm_thaw,
+ 	.suspend = ally_pm_suspend,
+ 	.poweroff = ally_pm_suspend,
+--- a/drivers/hid/hid-asus-ally.h
++++ b/drivers/hid/hid-asus-ally.h
+@@ -234,10 +234,13 @@
+ 		struct ally_gamepad_cfg *ally_cfg = drvdata.gamepad_cfg;       \
+ 		struct btn_data *btn;                                          \
+ 		u64 code;                                                      \
++		int ret;                                                       \
+ 		if (!drvdata.gamepad_cfg)                                      \
+ 			return -ENODEV;                                        \
+ 		btn = &ally_cfg->key_mapping[ally_cfg->mode - 1]._btn_name;   \
+-		code = name_to_btn(buf);                                       \
++		ret = name_to_btn(buf, &code);                                 \
++		if (ret)                                                       \
++			return ret;                                            \
+ 		if (_secondary)                                                \
+ 			btn->macro = code;                                     \
+ 		else                                                           \
+@@ -300,7 +303,7 @@
+ 			return -ENODEV;                                        \
+ 		if (sscanf(buf, "%d %d", &inner, &outer) != 2)                 \
+ 			return -EINVAL;                                        \
+-		if (inner > 64 || outer > 64 || inner > outer)                 \
++		if (inner > 100 || outer > 100 || inner > outer)               \
+ 			return -EINVAL;                                        \
+ 		ally_cfg->_axis_name.inner = inner;                            \
+ 		ally_cfg->_axis_name.outer = outer;                            \
+@@ -314,7 +317,7 @@
+ 	ALLY_DEVICE_ATTR_RW(_fname##_deadzone, deadzone)
+ 
+ /* response curve macros */
+-#define ALLY_RESP_CURVE_SHOW(_fname, _mname)                             \
++#define ALLY_RESP_CURVE_SHOW(_fname, _rc, _mname)                        \
+ static ssize_t _fname##_show(struct device *dev,                         \
+ 			struct device_attribute *attr,                   \
+ 			char *buf)                                       \
+@@ -322,10 +325,10 @@
+ 		struct ally_gamepad_cfg *ally_cfg = drvdata.gamepad_cfg; \
+ 		if (!drvdata.gamepad_cfg)                                \
+ 			return -ENODEV;                                  \
+-		return sysfs_emit(buf, "%d\n", ally_cfg->ls_rc._mname);  \
++		return sysfs_emit(buf, "%d\n", ally_cfg->_rc._mname);    \
+ 	}
+ 
+-#define ALLY_RESP_CURVE_STORE(_fname, _mname)                            \
++#define ALLY_RESP_CURVE_STORE(_fname, _rc, _mname)                       \
+ static ssize_t _fname##_store(struct device *dev,                        \
+ 			struct device_attribute *attr,                   \
+ 			const char *buf, size_t count)                   \
+@@ -339,14 +342,14 @@
+ 			return ret;                                      \
+ 		if (val < 0 || val > 100)                                \
+ 			return -EINVAL;                                  \
+-		ally_cfg->ls_rc._mname = val;                            \
++		ally_cfg->_rc._mname = val;                              \
+ 		return count;                                            \
+ 	}
+ 
+ /* _point_n must start at 1 */
+-#define ALLY_JS_RC_POINT(_fname, _mname, _num)                                 \
+-	ALLY_RESP_CURVE_SHOW(_fname##_##_mname##_##_num, _mname##_pct_##_num); \
+-	ALLY_RESP_CURVE_STORE(_fname##_##_mname##_##_num, _mname##_pct_##_num); \
++#define ALLY_JS_RC_POINT(_fname, _rc, _mname, _num)                            \
++	ALLY_RESP_CURVE_SHOW(_fname##_##_mname##_##_num, _rc, _mname##_pct_##_num); \
++	ALLY_RESP_CURVE_STORE(_fname##_##_mname##_##_num, _rc, _mname##_pct_##_num); \
+ 	ALLY_DEVICE_ATTR_RW(_fname##_##_mname##_##_num, curve_##_mname##_pct_##_num)
+ 
+ #define ALLY_BTN_ATTRS_GROUP(_name, _fname)                               \
+--- a/drivers/hid/hid-asus.c
++++ b/drivers/hid/hid-asus.c
+@@ -937,13 +937,13 @@
+ 	return ret;
+ }
+ 
+-void validate_mcu_fw_version(struct hid_device *hdev, int idProduct)
++int validate_mcu_fw_version(struct hid_device *hdev, int idProduct)
+ {
+ 	int min_version, version;
+ 
+ 	version = mcu_request_version(hdev);
+ 	if (version < 0)
+-		return;
++		return version;
+ 
+ 	switch (idProduct) {
+ 	case USB_DEVICE_ID_ASUSTEK_ROG_NKEY_ALLY:
+@@ -964,6 +964,8 @@
+ 		set_ally_mcu_hack(ASUS_WMI_ALLY_MCU_HACK_DISABLED);
+ 		set_ally_mcu_powersave(true);
+ 	}
++
++	return version;
+ }
+ EXPORT_SYMBOL_NS(validate_mcu_fw_version, "HID_ASUS");
+ 
+--- a/drivers/hid/hid-asus.h
++++ b/drivers/hid/hid-asus.h
+@@ -8,6 +8,6 @@
+ #define ROG_ALLY_CFG_INTF_OUT 0x04
+ #define ROG_ALLY_X_INTF_IN 0x87
+ 
+-void validate_mcu_fw_version(struct hid_device *hdev, int idProduct);
++int validate_mcu_fw_version(struct hid_device *hdev, int idProduct);
+ 
+ #endif	/* __HID_ASUS_H */

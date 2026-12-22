@@ -215,7 +215,10 @@ support: ASUS ROG Ally and Ally X, Zotac Zone, Steam Deck and OrangePi NEO.
 devices, so a virtual HID device with the Ally's IDs cannot crash the
 kernel, and tear down only the interface being removed. `0023` and `0024`
 (Open Gaming Collective) give the Ally's joystick rings every color, not only
-blue, and keep the ROG Xbox Ally X asleep when a stick moves.
+blue, and keep the ROG Xbox Ally X asleep when a stick moves. `0025`
+(BigLinux) fixes the Ally's button names, limits, right stick curve and
+saved LED color; `0026` (BigLinux) fixes the Zotac Zone's LEDs, fan curve and
+driver removal. Neither was tried on the device.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
