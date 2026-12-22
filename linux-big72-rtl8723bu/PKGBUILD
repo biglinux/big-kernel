@@ -94,8 +94,9 @@ prepare() {
   sed -i 's/strncpy/strscpy/g' os_dep/ioctl_linux.c
   sed -i 's/strncpy/strscpy/g' os_dep/ioctl_cfg80211.c
   sed -i 's/strncpy/strscpy/g' os_dep/linux/ioctl_cfg80211.c
-  sed -i 's/strncpy/strscpy/g' hal/hal_com.c
-  sed -i 's/strncpy/strscpy/g' hal/hal_com_phycfg.c
+  # These copy an exact length into zeroed buffers: strscpy would drop the
+  # last character.
+  sed -i 's/strncpy/memcpy/g' hal/hal_com.c hal/hal_com_phycfg.c
   sed -i 's/ccflags-y += -DCONFIG_CONCURRENT_MODE/#ccflags-y += -DCONFIG_CONCURRENT_MODE/g' Makefile
   # 7.4 removed ndo_do_ioctl.
   patch -p1 -i ../0001-build-on-linux-7.4.patch
