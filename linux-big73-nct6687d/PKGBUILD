@@ -69,12 +69,12 @@ _check_kernel() {
 
 _upstream=Fred78290/nct6687d
 _follow=commit
-_ref=834ff3a184ee29c505976fd783ce4cd01ec85a51
+_ref=de1cd51a66d31cf1030208aa62de6837121fe498
 # The directory GitHub's archive of _ref unpacks to.
 _srcname="${_upstream#*/}-${_ref#v}"
 
 pkgname=$_kernel_pkg-nct6687d
-pkgver=20261211.105728
+pkgver=20261222
 pkgrel=$(_pkgrel)
 pkgdesc="Nuvoton NCT6687D sensor and fan control kernel module for $_kernel_pkg"
 arch=('x86_64')
@@ -85,7 +85,7 @@ depends=("$_kernel_pkg=$_kernel")
 makedepends=("$_kernel_pkg-headers=$_kernel")
 options=('!strip' '!debug')
 source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz")
-sha256sums=('8a5bd025a0ffbbe80baef39c61f48559c9d65f099cf713994f89e1fadf3008b3')
+sha256sums=('0e6485a21c6408ad5f55843dc7c49545fdce6c54e9eddbc30b2e99de2c86ee95')
 provides=('nct6687d')
 
 build() {
