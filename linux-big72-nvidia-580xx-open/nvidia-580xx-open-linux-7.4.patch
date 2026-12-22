@@ -1,0 +1,18 @@
+Build with Linux 7.4, which renamed is_vm_hugetlb_page() to vma_is_hugetlb()
+(f4e6fe618ad6) and removed VM_SPECIAL. The flags are the ones VM_SPECIAL stood
+for, as NVIDIA's 620.85.02 writes them.
+
+--- a/kernel-open/nvidia-uvm/uvm_hmm.c
++++ b/kernel-open/nvidia-uvm/uvm_hmm.c
+@@ -3971,9 +3971,9 @@
+     // TODO: Bug 3660968: add support for file-backed migrations.
+     // TODO: Bug 3368756: add support for transparent huge page migrations.
+     return !vma_is_anonymous(vma) ||
+-           (vma->vm_flags & VM_SPECIAL) ||
++           (vma->vm_flags & (VM_IO | VM_DONTEXPAND | VM_PFNMAP | VM_MIXEDMAP)) ||
+            vma_is_dax(vma) ||
+-           is_vm_hugetlb_page(vma);
++           vma_is_hugetlb(vma);
+ }
+ 
+ #endif // UVM_IS_CONFIG_HMM()
