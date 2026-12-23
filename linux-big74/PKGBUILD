@@ -23,7 +23,7 @@ _basekernel=7.4
 _rc=
 pkgbase=linux-big74
 pkgver=7.4.0
-pkgrel=4
+pkgrel=5
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -168,7 +168,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         pahole-0003-dwarf_loader-excluded-CU-types.diff
 )
 sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
-            'ab6c3ab972d7ac3d586cb51aec34b13a09e3a0deb9795e9558a2166f11ff4465'
+            '4571f2693f264c04710cc171c7f77c195b5df5bfe49385b1ebb6d534725db184'
             '0813fbcb07ad1c69b585f1dba9b910854fad35dc3b7e25343e58c05786e45352'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
@@ -258,8 +258,8 @@ _required_options=(
   CONFIG_MQ_IOSCHED_ADIOS=y
   CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
   CONFIG_ANON_MIN_RATIO=15
-  CONFIG_CLEAN_LOW_RATIO=0
-  CONFIG_CLEAN_MIN_RATIO=15
+  CONFIG_CLEAN_LOW_RATIO=15
+  CONFIG_CLEAN_MIN_RATIO=0
   CONFIG_HZ_1000=y
   CONFIG_PREEMPT_DYNAMIC=y
   CONFIG_SCHED_CLASS_EXT=y

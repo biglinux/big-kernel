@@ -92,14 +92,17 @@ linux-big (see [System tuning stays in BigLinux](#system-tuning-stays-in-biglinu
 Under memory pressure the kernel reclaims whatever looks oldest, and on a
 desktop that is often what the person is looking at: the video player's
 libraries, the compositor's pages, the file cache of the app in front. le9uo
-keeps clean page cache out of reclaim while it is under 15% of the node's RAM
-(`vm.clean_min_ratio`), and anonymous memory under its own 15% floor
-(`vm.anon_min_ratio`) while the page cache is above its floor, so a build or a
-large download pays for its own memory instead of the desktop's. Measured on a
-4-core laptop with 4 GB, a video beside six compilers stalled on memory 5-10
-times less and the compositor stopped faulting; the build did about 20% less
-work in the same minute. On a 34 GB machine file refaults fell to zero at no
-cost to the build.
+spares clean page cache while it is under 15% of the node's RAM and other memory
+can still be freed (`vm.clean_low_ratio`), and keeps anonymous memory under its
+own 15% floor (`vm.anon_min_ratio`), so a build or a large download pays for its
+own memory instead of the desktop's. Upstream's default is a hard floor instead
+(`vm.clean_min_ratio`): once swap is full it leaves nothing to reclaim, kswapd
+gives up, and it can stay stopped long after the memory is free again, with every
+program reclaiming for itself. Measured on a
+4-core laptop with 4 GB, a video beside six compilers waited for the disk about
+half as long as without le9uo and the desktop's own programs about a third; the
+build did about 16% less work in the same minute. On a 34 GB machine a similar
+setting took file refaults nearly to zero at no cost to the build.
 
 linux-big also keeps shrinking the slab caches while le9uo protects the rest,
 which XanMod's version stops doing once swap is off or full. Without swap, the

@@ -24,8 +24,8 @@ CONFIG_ANDROID_BINDER_IPC_RUST	y	n	upstream allows no Rust with BTF and ThinLTO;
 CONFIG_RUST	y	n	upstream allows no Rust with BTF and ThinLTO; 7.3 builds the C binder instead
 
 CONFIG_ANON_MIN_RATIO	n	15	le9uo working-set protection (README: How it differs)
-CONFIG_CLEAN_LOW_RATIO	n	0	le9uo working-set protection (README: How it differs)
-CONFIG_CLEAN_MIN_RATIO	n	15	le9uo working-set protection (README: How it differs)
+CONFIG_CLEAN_LOW_RATIO	n	15	le9uo working-set protection (README: How it differs)
+CONFIG_CLEAN_MIN_RATIO	n	0	le9uo working-set protection (README: How it differs)
 
 CONFIG_BLK_ERROR_INJECTION	y	n	debug option, kept off
 CONFIG_NTFS_DEBUG	y	n	debug option, kept off
