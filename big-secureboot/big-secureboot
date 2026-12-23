@@ -344,7 +344,7 @@ create_boot_entry() {
 # fallback path starts the same chain without one, but only an enrolled key lets
 # it through: the request to enroll one needs that store too.
 ensure_boot_entry() {
-  local esp grub left entries keep order rest unusable=()
+  local esp grub left entries keep n list order rest unusable=()
   mapfile -t entries < <(boot_entries)
   if (( ${#entries[@]} == 0 )); then
     esp=$(find_esp)
@@ -370,12 +370,24 @@ ensure_boot_entry() {
     fi
     mapfile -t entries < <(boot_entries)
   fi
+  # Of duplicates, the one the firmware starts first: it may refuse to activate
+  # another or to put it first.
   keep=${entries[0]}
+  list=$(efibootmgr)
+  order=$(sed -n 's/^BootOrder: //p' <<<"$list")
+  for n in ${order//,/ } "${entries[@]}"; do
+    if [[ " ${entries[*]} " == *" $n "* && $list == *"Boot$n* "* ]]; then
+      keep=$n
+      break
+    fi
+  done
   # The firmware skips an inactive entry; the duplicates stay while the kept
   # one cannot be activated, since one of them may be the active one. Asked
   # only when needed: efibootmgr 18 finds no entry but the last one with -a.
-  if [[ $(efibootmgr) == *"Boot$keep* "* ]] || efibootmgr -q -b "$keep" -a; then
-    delete_entries "${entries[@]:1}"
+  if [[ $list == *"Boot$keep* "* ]] || efibootmgr -q -b "$keep" -a; then
+    for n in "${entries[@]}"; do
+      [[ $n == "$keep" ]] || delete_entries "$n"
+    done
   else
     say "Warning: could not activate the boot entry \"$LABEL\"."
   fi
@@ -696,7 +708,7 @@ cmd_record() {
 
 cmd_disable() {
   need_root disable
-  local remove_key=0 esp src id loader was_enabled=no
+  local remove_key=0 esp src disk part id loader was_enabled=no
   while (( $# )); do
     case $1 in
       --remove-key) remove_key=1 ;;
@@ -761,9 +773,14 @@ cmd_disable() {
     if [[ $was_enabled == yes && -n $id && -f $esp/EFI/$id/grubx64.efi && -z $(boot_entries "$loader") ]] &&
       ! create_boot_entry "$esp" "$loader" "$id"; then
       say "Warning: the firmware did not keep a boot entry for $id. Without one, this system starts only from $esp/$FALLBACK_DIR/BOOTX64.EFI, if that file is its own and no other boot entry comes first."
-      src=$(findmnt -fno SOURCE -t vfat "$esp")
-      say "Once the firmware has room, this adds the entry:"
-      say "  sudo efibootmgr --create --disk /dev/$(lsblk -no PKNAME "$src") --part $(<"/sys/class/block/${src##*/}/partition") --loader '$loader' --label '$id'"
+      # An ESP on a RAID array has neither.
+      src=$(findmnt -fno SOURCE -t vfat "$esp") || src=
+      disk=$(lsblk -no PKNAME "$src" 2>/dev/null) || disk=
+      part=$(cat "/sys/class/block/${src##*/}/partition" 2>/dev/null) || part=
+      if [[ -n $disk && -n $part ]]; then
+        say "Once the firmware has room, this adds the entry:"
+        say "  sudo efibootmgr --create --disk /dev/$disk --part $part --loader '$loader' --label '$id'"
+      fi
     fi
   fi
   say "BigLinux Secure Boot taken out of the boot."

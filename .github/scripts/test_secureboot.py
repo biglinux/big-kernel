@@ -431,7 +431,7 @@ elif "-o" in args:
     entries.sort(key=lambda e: args[args.index("-o") + 1].split(",").index(e[0]))
 else:
     print("BootOrder: " + ",".join(e[0] for e in entries))
-    for number, loader in entries:
+    for number, loader in sorted(entries):
         print(f"Boot{number}* label\\tHD(1,GPT,0a-1b,0x800,0x1000)/{loader}")
 with open(path, "w") as f:
     f.writelines(" ".join(e) + "\\n" for e in entries)
@@ -492,6 +492,13 @@ with open(path, "w") as f:
             (0, [self.SHIM, self.WINDOWS, self.GRUB]),
         )
 
+    def test_duplicate_first_in_order_stays(self):
+        """Guards: recovery: the entry that started the system was removed, and
+        the firmware could refuse to put the kept one in its place."""
+        first = self.SHIM.upper()
+        self.assertEqual(
+            self.run_function("efibootmgr -o 0001,0000; ensure_boot_entry", [self.SHIM, first], room=9), (0, [first]))
+
     def test_unsigned_grub_gives_its_place(self):
         """Guards: regression: under Secure Boot the firmware stopped at the
         entry of a GRUB it refuses, ahead of the fallback path."""
@@ -521,6 +528,13 @@ with open(path, "w") as f:
             self.run_function("cmd_disable", [self.SHIM, self.WINDOWS, self.GRUB], room=9), (0, [self.WINDOWS, self.GRUB]))
         # Ours was refused after GRUB's gave its place.
         self.assertEqual(self.run_function("cmd_disable", [self.WINDOWS], room=2), (0, [self.GRUB, self.WINDOWS]))
+
+    def test_disable_finishes_when_grub_is_refused(self):
+        """Guards: recovery: the advice for a refused entry never stops disable,
+        also where the ESP is on no partition of a disk."""
+        for case in ("", "lsblk() { [[ $2 == PARTUUID ]] && echo 0A-1B; }; ", "findmnt() { return 1; }; "):
+            with self.subTest(case):
+                self.assertEqual(self.run_function(case + "cmd_disable", [self.WINDOWS], room=1), (0, [self.WINDOWS]))
 
     def test_disable_never_enabled_adds_nothing(self):
         """Guards: regression: removing the package changed what a computer
