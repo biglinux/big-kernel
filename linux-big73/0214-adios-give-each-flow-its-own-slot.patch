@@ -1,0 +1,184 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Wed, 23 Dec 2026 20:30:00 -0300
+Subject: [PATCH] block: adios: give each flow its own slot
+
+Flows were found by hash alone, so two processes could share one. A program
+that shared the slot of a busy writer paid for its writes, which are charged
+36 times what reads are, and started only when the writer stopped. A process
+that got the slot of one that had left also inherited its charges.
+
+Store the owner of each slot, look for a free one in a group of eight, and
+start its account over when it changes hands. There are 256 slots per class.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -120,8 +120,10 @@
+ 	ADIOS_CLASSES,
+ };
+ 
+-#define ADIOS_FLOW_BITS	6
++#define ADIOS_FLOW_BITS	8
+ #define ADIOS_FLOWS	(1U << ADIOS_FLOW_BITS)
++/* A flow may take any slot of the group its hash falls in. */
++#define ADIOS_WAYS	8
+ 
+ /* The latency window: how much predicted device time may be in flight. */
+ static const u64 adios_window_default[2] = {
+@@ -200,7 +202,8 @@
+ 	u32 own : 29;		/* predicted device time of its own, ns */
+ 	u32 seek : 3;		/* seek bucket it was predicted for */
+ 	u16 induced;		/* predicted time it costs others */
+-	u8  hash;		/* its flow, as an index into a class's flows */
++	u32 id;			/* the owner of its flow */
++	u8  slot;		/* its flow, as an index into a class's flows */
+ 	u8  cls : 2;
+ 	u8  flags : 6;
+ };
+@@ -293,6 +296,7 @@
+ 	struct timer_list fit_timer;
+ 
+ 	struct adios_stats stats;
++	u32 owner[ADIOS_CLASSES][ADIOS_FLOWS];	/* ids of the flows below */
+ 	struct adios_flow flows[ADIOS_CLASSES][ADIOS_FLOWS];
+ };
+ 
+@@ -327,16 +331,67 @@
+ static inline struct adios_flow *adios_flow(struct adios_data *ad,
+ 					    struct request *rq)
+ {
+-	return &ad->flows[adios_rq(rq)->cls][adios_rq(rq)->hash];
++	return &ad->flows[adios_rq(rq)->cls][adios_rq(rq)->slot];
+ }
+ 
+ /*
+  * A flow is the I/O of one process in one cgroup: @cgid is the cgroup's id,
+  * 0 for the root one, whose flows are therefore those of plain processes.
+  */
+-static inline u8 adios_index(pid_t tgid, int cgid)
+-{
+-	return hash_32((u32)tgid ^ hash_32(cgid, 32), ADIOS_FLOW_BITS);
++static inline u32 adios_flow_id(int cgid)
++{
++	return (u32)task_tgid_nr(current) ^ hash_32(cgid, 32);
++}
++
++/* The @way-th slot to try for @id; the first one is shared when none is free. */
++static inline u8 adios_way(u32 id, unsigned int way)
++{
++	u8 home = hash_32(id, ADIOS_FLOW_BITS);
++
++	return (home & ~(ADIOS_WAYS - 1)) | ((home + way) & (ADIOS_WAYS - 1));
++}
++
++/* The slot @id owns or, if it owns none, the one it would share. */
++static u8 adios_find_slot(const struct adios_data *ad, int cls, u32 id)
++{
++	for (unsigned int way = 0; way < ADIOS_WAYS; way++) {
++		u8 slot = adios_way(id, way);
++
++		if (READ_ONCE(ad->owner[cls][slot]) == id)
++			return slot;
++	}
++	return adios_way(id, 0);
++}
++
++/*
++ * The slot of @id, taking over the one idle the longest if it owns none. The
++ * charges of the owner before are not @id's to pay: a reader that inherited a
++ * writer's would wait until every other flow had caught up with them.
++ */
++static u8 adios_claim_slot(struct adios_data *ad, int cls, u32 id)
++{
++	u8 slot = adios_find_slot(ad, cls, id);
++	struct adios_flow *f = NULL;
++
++	if (ad->owner[cls][slot] == id)
++		return slot;
++	for (unsigned int way = 0; way < ADIOS_WAYS; way++) {
++		struct adios_flow *o = &ad->flows[cls][adios_way(id, way)];
++
++		if (o->queued || o->flight || o == ad->wait_for || o == ad->prev)
++			continue;
++		if (!f || o->idle_since < f->idle_since)
++			f = o;
++	}
++	if (!f)
++		return slot;
++	f->vtime = 0;
++	f->last_sync = 0;
++	f->idle_since = 0;
++	f->think = 0;
++	slot = f - ad->flows[cls];
++	WRITE_ONCE(ad->owner[cls][slot], id);
++	return slot;
+ }
+ 
+ /*
+@@ -389,14 +444,14 @@
+  * charged to another cgroup than its submitter's (writeback); then this
+  * only guesses, which is all limiting the depth needs.
+  */
+-static u8 adios_submitter(void)
++static u32 adios_submitter(void)
+ {
+ 	int cgid;
+ 
+ 	rcu_read_lock();
+ 	cgid = adios_cgroup(task_css(current, io_cgrp_id), NULL);
+ 	rcu_read_unlock();
+-	return adios_index(task_tgid_nr(current), cgid);
++	return adios_flow_id(cgid);
+ }
+ 
+ static inline struct cgroup_subsys_state *adios_bio_css(struct bio *bio)
+@@ -472,9 +527,9 @@
+ 	return 0;
+ }
+ 
+-static inline u8 adios_submitter(void)
+-{
+-	return adios_index(task_tgid_nr(current), 0);
++static inline u32 adios_submitter(void)
++{
++	return adios_flow_id(0);
+ }
+ 
+ static inline struct cgroup_subsys_state *adios_bio_css(struct bio *bio)
+@@ -1119,7 +1174,7 @@
+ {
+ 	struct adios_data *ad = data->q->elevator->elevator_data;
+ 	enum adios_class cls = adios_class(get_current_ioprio());
+-	const struct adios_flow *f = &ad->flows[cls][adios_submitter()];
++	const struct adios_flow *f = &ad->flows[cls][adios_find_slot(ad, cls, adios_submitter())];
+ 	unsigned int others = READ_ONCE(ad->busy[ADIOS_RT]) +
+ 			      READ_ONCE(ad->busy[ADIOS_BE]);
+ 	unsigned int part = data->q->nr_requests /
+@@ -1177,7 +1232,8 @@
+ 	BUILD_BUG_ON(sizeof(*ar) > sizeof(rq->elv.priv));
+ 	ar->own = 0;
+ 	ar->induced = 0;
+-	ar->hash = adios_index(task_tgid_nr(current), 0);
++	ar->id = adios_flow_id(0);
++	ar->slot = 0;
+ 	ar->cls = ADIOS_BE;
+ 	ar->flags = 0;
+ }
+@@ -1199,7 +1255,8 @@
+ 	if (cgid)
+ 		weight = max(1U, weight * cg_weight / ADIOS_CG_WEIGHT_DFL);
+ 	/* Requests are inserted by the task that issued them. */
+-	ar->hash = adios_index(task_tgid_nr(current), cgid);
++	ar->id = adios_flow_id(cgid);
++	ar->slot = adios_claim_slot(ad, ar->cls, ar->id);
+ 	f = adios_flow(ad, rq);
+ 	f->cls = ar->cls;
+ 	f->weight = weight;
+@@ -1252,7 +1309,7 @@
+ {
+ 	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
+ 
+-	return adios_rq(rq)->hash == adios_index(task_tgid_nr(current), cgid);
++	return adios_rq(rq)->id == adios_flow_id(cgid);
+ }
+ 
+ static bool adios_bio_merge(struct request_queue *q, struct bio *bio,

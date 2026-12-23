@@ -84,7 +84,10 @@ machines with many cores and workloads with many threads.
 The **A**daptive **D**eadline **I/O** **S**cheduler learns the latency of each
 disk and adjusts its scheduling to it. It matters when the disk is contended — a
 game loading while Steam downloads an update or the system indexes files — which
-is when loading hitches appear. It is the kernel's default I/O scheduler in
+is when loading hitches appear. It shares the disk between programs and keeps
+only about 2 ms of work inside an SSD or NVMe drive, so a program that opens
+beside a heavy copy or download does not wait behind it; a large write gets less
+of the disk while others read. It is the kernel's default I/O scheduler in
 linux-big (see [System tuning stays in BigLinux](#system-tuning-stays-in-biglinux)).
 
 ### le9uo — the desktop stays in memory
@@ -197,8 +200,13 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 
 | Patch | Version |
 |---|---|
-| `0201-block-adios` | ADIOS 3.3.0r3 (3.3.0r2 on 7.2) |
-| `0210-adios-keep-requests-without-memory` | a fix on top of it: a request is queued even when memory for its deadline group runs out, instead of being lost and hanging its program (BigLinux) |
+| `0201-block-adios` | ADIOS 4.0.0-rc1 (3.3.0r2 on 7.2) |
+| `0210-adios-credit-readers-at-the-read-rate` | a program that starts reading does not hold back all the others (BigLinux) |
+| `0211-adios-do-not-charge-device-pauses` | a pause of the drive is not charged to the program whose request completes next (BigLinux) |
+| `0212-adios-keep-flows-in-order` | light readers are not queued behind heavy ones, and a busy program's threads do not line up for a single request slot (BigLinux) |
+| `0213-adios-two-millisecond-window` | 2 ms of work in flight on SSD and NVMe instead of 16 (BigLinux) |
+| `0214-adios-give-each-flow-its-own-slot` | a program never pays for the writes of another one that landed in the same slot (BigLinux) |
+| `0215-adios-keep-a-paused-drive-supplied` | an SSD that pauses still gets several requests at once, which it serves together (BigLinux) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory and input**
