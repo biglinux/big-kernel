@@ -533,6 +533,15 @@ A few of the modules need something more:
   (`displaylink` from the AUR) brings the rest.
 - **nct6687d** and **hid-tmff2** blacklist the in-kernel driver they replace
   (`nct6683`, `hid_thrustmaster`).
+- **nvidia-390xx** does not load on a processor with Indirect Branch Tracking
+  (IBT: Intel 11th generation and newer) unless the kernel starts with
+  `ibt=off`. NVIDIA's closed code predates IBT, so the kernel stops it and logs
+  `Missing ENDBR`. `grep -w ibt /proc/cpuinfo` prints something when the
+  processor has it. In that case add `ibt=off` to `GRUB_CMDLINE_LINUX_DEFAULT`
+  in `/etc/default/grub`, run `sudo update-grub` and restart. This turns that
+  protection off for the whole kernel, so leave it on everywhere else.
+  **broadcom-wl** also carries closed code from before IBT and may need the
+  same; that has not been tested on a Broadcom card.
 
 They are built with dkms from the driver packages in Manjaro's repositories —
 no driver code lives here — and each one depends on one exact kernel and
