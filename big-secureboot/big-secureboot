@@ -345,8 +345,8 @@ create_boot_entry() {
 # it through: the request to enroll one needs that store too.
 ensure_boot_entry() {
   local esp grub left entries keep n list order rest unusable=()
-  mapfile -t entries < <(boot_entries)
-  if (( ${#entries[@]} == 0 )); then
+  entries=$(boot_entries) || die "the boot entries could not be read"
+  if [[ -z $entries ]]; then
     esp=$(find_esp)
     if ! create_boot_entry "$esp" "$LOADER" "$LABEL"; then
       if ! key_enrolled || ! fallback_starts_our_chain "$esp"; then
@@ -368,15 +368,15 @@ ensure_boot_entry() {
         return 0
       fi
     fi
-    mapfile -t entries < <(boot_entries)
+    entries=$(boot_entries) || die "the boot entries could not be read"
   fi
   # Of duplicates, the one the firmware starts first: it may refuse to activate
   # another or to put it first.
-  keep=${entries[0]}
+  keep=${entries%%$'\n'*}
   list=$(efibootmgr)
   order=$(sed -n 's/^BootOrder: //p' <<<"$list")
-  for n in ${order//,/ } "${entries[@]}"; do
-    if [[ " ${entries[*]} " == *" $n "* && $list == *"Boot$n* "* ]]; then
+  for n in ${order//,/ } $entries; do
+    if [[ $entries == *"$n"* && $list == *"Boot$n* "* ]]; then
       keep=$n
       break
     fi
@@ -385,7 +385,7 @@ ensure_boot_entry() {
   # one cannot be activated, since one of them may be the active one. Asked
   # only when needed: efibootmgr 18 finds no entry but the last one with -a.
   if [[ $list == *"Boot$keep* "* ]] || efibootmgr -q -b "$keep" -a; then
-    for n in "${entries[@]}"; do
+    for n in $entries; do
       [[ $n == "$keep" ]] || delete_entries "$n"
     done
   else
@@ -708,7 +708,7 @@ cmd_record() {
 
 cmd_disable() {
   need_root disable
-  local remove_key=0 esp src disk part id loader was_enabled=no
+  local remove_key=0 esp entries src disk part id loader was_enabled=no
   while (( $# )); do
     case $1 in
       --remove-key) remove_key=1 ;;
@@ -753,8 +753,9 @@ cmd_disable() {
   fi
   if [[ -d /sys/firmware/efi ]] && esp=$(find_esp); then
     if enabled; then was_enabled=yes; fi
-    # shellcheck disable=SC2046
-    delete_entries $(boot_entries)
+    entries=$(boot_entries) || say "Warning: the boot entries could not be read; \"$LABEL\" may stay in the firmware's list."
+    # shellcheck disable=SC2086
+    delete_entries $entries
     # The fallback goes back to the distribution's GRUB, which starts with
     # Secure Boot off.
     id=$(distributor)
@@ -767,21 +768,25 @@ cmd_disable() {
       rm -f "$esp/$FALLBACK_DIR"/{grubx64.efi,mmx64.efi,grub.cfg}
       rm -rf -- "${esp:?}/$FALLBACK_DIR/crypt"
     fi
-    rm -rf -- "${esp:?}/$ESP_DIR"
     # ensure_boot_entry may have taken the entry of the distribution's GRUB.
     loader="\\EFI\\$id\\grubx64.efi"
-    if [[ $was_enabled == yes && -n $id && -f $esp/EFI/$id/grubx64.efi && -z $(boot_entries "$loader") ]] &&
-      ! create_boot_entry "$esp" "$loader" "$id"; then
-      say "Warning: the firmware did not keep a boot entry for $id. Without one, this system starts only from $esp/$FALLBACK_DIR/BOOTX64.EFI, if that file is its own and no other boot entry comes first."
-      # An ESP on a RAID array has neither.
-      src=$(findmnt -fno SOURCE -t vfat "$esp") || src=
-      disk=$(lsblk -no PKNAME "$src" 2>/dev/null) || disk=
-      part=$(cat "/sys/class/block/${src##*/}/partition" 2>/dev/null) || part=
-      if [[ -n $disk && -n $part ]]; then
-        say "Once the firmware has room, this adds the entry:"
-        say "  sudo efibootmgr --create --disk /dev/$disk --part $part --loader '$loader' --label '$id'"
+    if [[ $was_enabled == yes && -n $id && -f $esp/EFI/$id/grubx64.efi ]]; then
+      if ! entries=$(boot_entries "$loader"); then
+        say "Warning: the boot entries could not be read; check with \"efibootmgr\" that $id has one."
+      elif [[ -z $entries ]] && ! create_boot_entry "$esp" "$loader" "$id"; then
+        say "Warning: the firmware did not keep a boot entry for $id. Without one, this system starts only from $esp/$FALLBACK_DIR/BOOTX64.EFI, if that file is its own and no other boot entry comes first."
+        # An ESP on a RAID array has neither.
+        src=$(findmnt -fno SOURCE -t vfat "$esp") || src=
+        disk=$(lsblk -no PKNAME "$src" 2>/dev/null) || disk=
+        part=$(cat "/sys/class/block/${src##*/}/partition" 2>/dev/null) || part=
+        if [[ -n $disk && -n $part ]]; then
+          say "Once the firmware has room, this adds the entry:"
+          say "  sudo efibootmgr --create --disk /dev/$disk --part $part --loader '$loader' --label '$id'"
+        fi
       fi
     fi
+    # Last: enabled() is what makes an interrupted disable start over.
+    rm -rf -- "${esp:?}/$ESP_DIR"
   fi
   say "BigLinux Secure Boot taken out of the boot."
   rm -f "$RECORD"

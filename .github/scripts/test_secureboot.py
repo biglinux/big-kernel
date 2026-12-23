@@ -536,6 +536,21 @@ with open(path, "w") as f:
             with self.subTest(case):
                 self.assertEqual(self.run_function(case + "cmd_disable", [self.WINDOWS], room=1), (0, [self.WINDOWS]))
 
+    def test_unreadable_entries_stay(self):
+        """Guards: recovery: a list that could not be read counted as an empty one."""
+        unreadable = "efibootmgr() { [[ $1 != -v ]] && command efibootmgr \"$@\"; }; "
+        for secure_boot in (True, False):
+            with self.subTest(secure_boot=secure_boot):
+                self.assertEqual(
+                    self.run_function(unreadable + "ensure_boot_entry", [self.GRUB], room=9, secure_boot=secure_boot),
+                    (1, [self.GRUB]))
+        self.assertEqual(self.run_function(unreadable + "cmd_disable", [self.SHIM], room=9), (0, [self.SHIM]))
+
+    def test_interrupted_disable_starts_over(self):
+        """Guards: recovery: a second disable left GRUB without an entry."""
+        interrupted = "(create_boot_entry() { exit 9; }; cmd_disable) || cmd_disable"
+        self.assertEqual(self.run_function(interrupted, [self.SHIM, self.WINDOWS], room=2), (0, [self.GRUB, self.WINDOWS]))
+
     def test_disable_never_enabled_adds_nothing(self):
         """Guards: regression: removing the package changed what a computer
         that never used it started."""
