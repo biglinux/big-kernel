@@ -282,7 +282,7 @@ boot_entries() {
   # -t vfat: an automounted ESP also lists its autofs mount.
   src=$(findmnt -fno SOURCE -t vfat "$(find_esp)")
   partuuid=$(lsblk -no PARTUUID "$src" | tr 'A-F' 'a-f')
-  [[ -n $partuuid ]] || return 0
+  [[ -n $partuuid ]] || return 1
   # GPT names the partition by its GUID. MBR names it by the disk signature
   # and the partition number, which lsblk joins (0086448a-01) and efibootmgr
   # prints apart, without leading zeros: HD(1,MBR,0x86448a,...).
@@ -317,7 +317,11 @@ delete_entries() {
 # create_boot_entry ESP LOADER LABEL: puts it first in BootOrder; fails when the
 # firmware does not keep it.
 create_boot_entry() {
-  local src disk part
+  local src disk part before n
+  if ! before=$(boot_entries "$2"); then
+    say "big-secureboot: the boot entries could not be read."
+    return 1
+  fi
   src=$(findmnt -fno SOURCE -t vfat "$1")
   disk=$(lsblk -no PKNAME "$src")
   part=$(<"/sys/class/block/${src##*/}/partition")
@@ -330,8 +334,9 @@ create_boot_entry() {
     return
   fi
   # The firmware never starts an entry it stored but left out of BootOrder.
-  # shellcheck disable=SC2046
-  delete_entries $(boot_entries "$2")
+  for n in $(boot_entries "$2"); do
+    [[ $before == *"$n"* ]] || delete_entries "$n"
+  done
   return 1
 }
 
@@ -339,7 +344,7 @@ create_boot_entry() {
 # fallback path starts the same chain without one, but only an enrolled key lets
 # it through: the request to enroll one needs that store too.
 ensure_boot_entry() {
-  local esp grub entries keep order rest unusable=()
+  local esp grub left entries keep order rest unusable=()
   mapfile -t entries < <(boot_entries)
   if (( ${#entries[@]} == 0 )); then
     esp=$(find_esp)
@@ -354,6 +359,9 @@ ensure_boot_entry() {
         $(sbverify --list "$esp/$grub" 2>&1) == *'No signature table present'* ]]; then
         mapfile -t unusable < <(boot_entries "\\${grub//\//\\}")
         delete_entries "${unusable[@]}"
+        if ! left=$(boot_entries "\\${grub//\//\\}") || [[ -n $left ]]; then
+          die "the firmware did not keep the boot entry \"$LABEL\", and the one of $grub, which Secure Boot refuses, could not be removed"
+        fi
       fi
       if (( ${#unusable[@]} == 0 )) || ! create_boot_entry "$esp" "$LOADER" "$LABEL"; then
         say "Warning: the firmware did not keep the boot entry \"$LABEL\". This system starts from $esp/$FALLBACK_DIR/BOOTX64.EFI, only when no other boot entry comes first."
@@ -688,7 +696,7 @@ cmd_record() {
 
 cmd_disable() {
   need_root disable
-  local remove_key=0 esp id loader was_enabled=no
+  local remove_key=0 esp src id loader was_enabled=no
   while (( $# )); do
     case $1 in
       --remove-key) remove_key=1 ;;
@@ -753,6 +761,9 @@ cmd_disable() {
     if [[ $was_enabled == yes && -n $id && -f $esp/EFI/$id/grubx64.efi && -z $(boot_entries "$loader") ]] &&
       ! create_boot_entry "$esp" "$loader" "$id"; then
       say "Warning: the firmware did not keep a boot entry for $id. Without one, this system starts only from $esp/$FALLBACK_DIR/BOOTX64.EFI, if that file is its own and no other boot entry comes first."
+      src=$(findmnt -fno SOURCE -t vfat "$esp")
+      say "Once the firmware has room, this adds the entry:"
+      say "  sudo efibootmgr --create --disk /dev/$(lsblk -no PKNAME "$src") --part $(<"/sys/class/block/${src##*/}/partition") --loader '$loader' --label '$id'"
     fi
   fi
   say "BigLinux Secure Boot taken out of the boot."
