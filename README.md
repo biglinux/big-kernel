@@ -545,13 +545,14 @@ A few of the modules need something more:
 
 They are built with dkms from the driver packages in Manjaro's repositories —
 no driver code lives here — and each one depends on one exact kernel and
-one exact driver version. Five come from no package in Manjaro, but from their
-GitHub repositories:
+one exact driver version. Six follow their GitHub repositories instead of a
+Manjaro package:
 
 | Module | Source | Follows |
 |---|---|---|
 | xone | [OpenGamingCollective/xonedo](https://github.com/OpenGamingCollective/xonedo), the Open Gaming Collective's fork of xone | its highest version tag |
 | xpadneo | [atar-axis/xpadneo](https://github.com/atar-axis/xpadneo) | its latest release |
+| r8168 | [mtorromeo/r8168](https://github.com/mtorromeo/r8168), a copy of Realtek's driver | its latest release |
 | evdi | [DisplayLink/evdi](https://github.com/DisplayLink/evdi) | its latest release |
 | nct6687d | [Fred78290/nct6687d](https://github.com/Fred78290/nct6687d) | its newest commit, which has no releases |
 | hid-tmff2 | [Kimplul/hid-tmff2](https://github.com/Kimplul/hid-tmff2), with hid-tminit | its latest release |

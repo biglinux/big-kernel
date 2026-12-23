@@ -2,8 +2,10 @@
 #
 # Realtek RTL8168 network card kernel module for linux-big.
 #
-# Nothing here is edited by hand when a driver or the kernel is updated:
-#   - the module source is r8168 8.056.02, pinned below;
+# Nothing here is edited by hand:
+#   - the module source is the newest release of _upstream on GitHub;
+#     .github/scripts/bump_modules.py, run by the kernel watcher, moves _ref,
+#     pkgver and the checksums to a newer one, in every series at once;
 #   - the kernel is the linux-big described by ../<_kernel_pkg>/PKGBUILD, which
 #     sets the exact dependency and the pkgrel.
 # The dependency on the exact kernel is deliberate: when a new linux-big is
@@ -64,8 +66,14 @@ _check_kernel() {
   fi
 }
 
+_upstream=mtorromeo/r8168
+_follow=release
+_ref=8.057.00
+# The directory GitHub's archive of _ref unpacks to.
+_srcname="${_upstream#*/}-${_ref#v}"
+
 pkgname=$_kernel_pkg-r8168
-pkgver=8.056.02
+pkgver=8.057.00
 pkgrel=$(_pkgrel)
 pkgdesc="A kernel module for Realtek 8168 network cards, for $_kernel_pkg"
 arch=('x86_64')
@@ -78,13 +86,13 @@ provides=('r8168')
 options=('!strip' '!debug')
 # The tarball is pinned by its checksum; its PGP signature is not checked, so
 # the CI needs no keyring for it.
-source=("r8168-$pkgver.tar.gz::https://github.com/mtorromeo/r8168/archive/$pkgver/r8168-$pkgver.tar.gz")
-sha256sums=('f8354f4018ae11c651d7df737323c317f14ed6af68066372badeba57c99b7a12')
+source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz")
+sha256sums=('dbe713d07a245c6c49210577b7bbf21c9bcfee86e2fdfbcabff9df708313b070')
 
 build() {
   _check_kernel
-  cd "r8168-$pkgver"
-  make -C "/usr/lib/modules/$_kernver/build" M="$srcdir/r8168-$pkgver/src" \
+  cd "$_srcname"
+  make -C "/usr/lib/modules/$_kernver/build" M="$PWD/src" \
     ENABLE_USE_FIRMWARE_FILE=y \
     CONFIG_R8168_NAPI=y \
     CONFIG_R8168_VLAN=y \
@@ -95,7 +103,7 @@ build() {
 }
 
 package() {
-  cd "r8168-$pkgver"
+  cd "$_srcname"
   install -Dm644 src/*.ko -t "$pkgdir/usr/lib/modules/$_kernver/extramodules/"
   find "$pkgdir" -name '*.ko' -exec strip --strip-debug {} +
   find "$pkgdir" -name '*.ko' -exec zstd --rm -19 {} +
