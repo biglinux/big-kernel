@@ -56,7 +56,7 @@ jobs:
       image: talesam/community-build:latest # zizmor: ignore[unpinned-images]
     steps:
       # The credentials stay: the watcher pushes the commits it makes.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 # zizmor: ignore[artipacked]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
 
       - name: Prepare the container
         run: |
@@ -70,7 +70,7 @@ jobs:
 
       # A kernel tarball is the same for a whole series.
       - name: Restore downloads
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: kernel-cache
           key: kernel-cache-${{ hashFiles('linux-big*/PKGBUILD') }}
@@ -157,7 +157,7 @@ jobs:
       # still boot it, and the move from it was already made.
       - name: Report what needs a person
         if: steps.bump.outputs.report == 'true'
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const results = JSON.parse(require('fs').readFileSync(`${process.env.RUNNER_TEMP}/bump.json`, 'utf8'));
@@ -262,7 +262,7 @@ jobs:
       # files, since a new package can keep the bytes of the previous config.
       - name: Restore Manjaro's configs
         id: manjaro-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: manjaro-config-cache
           key: manjaro-config-${{ github.run_id }}-${{ github.run_attempt }}
@@ -290,14 +290,14 @@ jobs:
         if: >-
           always() && steps.manjaro-names.outputs.key != '' &&
           steps.manjaro-names.outputs.key != steps.manjaro-cache.outputs.cache-matched-key
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: manjaro-config-cache
           key: ${{ steps.manjaro-names.outputs.key }}
 
       # A run on another branch only logs what it would do.
       - name: Report config differences from Manjaro
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DRY_RUN: ${{ inputs.dry_run || github.ref_name != github.event.repository.default_branch }}
         with:
