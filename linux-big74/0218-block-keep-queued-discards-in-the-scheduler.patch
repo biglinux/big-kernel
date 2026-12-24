@@ -1,0 +1,29 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Thu, 24 Dec 2026 08:30:00 -0300
+Subject: [PATCH] block: do not merge a queued discard into another one
+
+elv_attempt_insert_merge() merges the new request into a queued one and then
+tries to merge that one into its other neighbor. attempt_merge() does not call
+elv_merge_requests() when the device takes several ranges per discard, so the
+queued request was freed while the scheduler still held it. mq-deadline and
+ADIOS then crashed in __blk_mq_alloc_driver_tag(), and BFQ hung.
+
+Stop after the first merge for such discards.
+---
+--- a/block/elevator.c
++++ b/block/elevator.c
+@@ -354,6 +354,14 @@
+ 		/* The merged request could be merged with others, try again */
+ 		ret = true;
+ 		rq = __rq;
++
++		/*
++		 * attempt_merge() does not tell the scheduler about discards
++		 * with several ranges, so a request that is already queued
++		 * must not be merged into another one.
++		 */
++		if (blk_discard_mergable(rq))
++			break;
+ 	}
+ 
+ 	return ret;
