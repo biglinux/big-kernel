@@ -398,6 +398,165 @@ class TestRetiredKeys(unittest.TestCase):
         self.assertEqual(self.retire(["7.2.15-5-big"], signed_by_old=True, pending=["old", "ca"]), [])
 
 
+class TestBootEntry(unittest.TestCase):
+    """big-secureboot goes on without its boot entry only where the fallback
+    path starts the system, and leaves no entry the firmware would stop at."""
+
+    SCRIPT = os.path.join(ROOT, "big-secureboot", "big-secureboot")
+    FUNCTIONS = ("boot_entries", "delete_entries", "create_boot_entry", "ensure_boot_entry",
+                 "fallback_starts_our_chain", "cmd_disable")
+    SHIM = "\\EFI\\big-secureboot\\shimx64.efi"
+    GRUB = "\\EFI\\BigLinux\\grubx64.efi"
+    WINDOWS = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi"
+    # The firmware's list, first in BootOrder first, one "number loader" a line:
+    # it keeps at most $ROOM entries, and removes none with $KEEPS. As
+    # efibootmgr 18, -a finds the last alone.
+    EFIBOOTMGR = """#!/usr/bin/env python3
+import os, sys
+path, args = os.environ["ENTRIES"], sys.argv[1:]
+with open(path) as f:
+    entries = [line.split() for line in f]
+if "--create" in args:
+    if len(entries) >= int(os.environ["ROOM"]):
+        sys.exit(5)
+    number = next(n for n in (f"{i:04X}" for i in range(99)) if n not in [e[0] for e in entries])
+    entries.insert(0, [number, args[args.index("--loader") + 1]])
+elif "-B" in args:
+    if os.environ["KEEPS"]:
+        sys.exit(5)
+    entries = [e for e in entries if e[0] != args[args.index("-b") + 1]]
+elif "-a" in args:
+    sys.exit(16 if args[args.index("-b") + 1] != max(e[0] for e in entries) else 0)
+elif "-o" in args:
+    entries.sort(key=lambda e: args[args.index("-o") + 1].split(",").index(e[0]))
+else:
+    print("BootOrder: " + ",".join(e[0] for e in entries))
+    for number, loader in sorted(entries):
+        print(f"Boot{number}* label\\tHD(1,GPT,0a-1b,0x800,0x1000)/{loader}")
+with open(path, "w") as f:
+    f.writelines(" ".join(e) + "\\n" for e in entries)
+"""
+
+    def run_function(self, function, entries, room, secure_boot=True, enrolled=True, ours=True, fbx64=False, signed=False,
+                     loaders=True, keeps=False):
+        """Runs FUNCTION with stand-ins for the firmware; returns its exit
+        status and the loaders left in BootOrder."""
+        with tempfile.TemporaryDirectory() as work:
+            for path in ("esp/EFI/BOOT", "esp/EFI/BigLinux", "sys/class/block/disk1", "sys/firmware/efi"):
+                os.makedirs(os.path.join(work, path))
+            files = {"esp/EFI/BigLinux/grubx64.efi": "", "sys/class/block/disk1/partition": "1\n",
+                     "entries": "".join(f"{i:04X} {loader}\n" for i, loader in enumerate(entries))}
+            if fbx64:
+                files["esp/EFI/BOOT/fbx64.efi"] = ""
+            if loaders:
+                os.mkdir(os.path.join(work, "esp/EFI/big-secureboot"))
+                files["esp/EFI/big-secureboot/shimx64.efi"] = ""
+            stand_ins = {
+                "efibootmgr": self.EFIBOOTMGR,
+                "findmnt": "#!/bin/sh\necho /dev/disk1\n",
+                "lsblk": '#!/bin/sh\ncase "$2" in PKNAME) echo disk ;; PARTUUID) echo 0A-1B ;; esac\n',
+                "mokutil": f"#!/bin/sh\necho SecureBoot {'enabled' if secure_boot else 'disabled'}\n",
+                "sbverify": f"#!/bin/sh\necho {'signature 1' if signed else 'No signature table present'}\n",
+            }
+            for name, body in {**files, **stand_ins}.items():
+                with open(os.path.join(work, name), "w", encoding="utf-8") as f:
+                    f.write(body)
+                if name in stand_ins:
+                    os.chmod(os.path.join(work, name), 0o755)
+            ranges = "/^enabled()/p; " + "; ".join(f"/^{name}() {{/,/^}}/p" for name in self.FUNCTIONS)
+            text = subprocess.run(
+                ["sed", "-n", ranges, self.SCRIPT], capture_output=True, text=True, check=True, timeout=30,
+            ).stdout.replace("/sys/", f"{work}/sys/")
+            program = (
+                "set -euo pipefail\n"
+                'die() { echo "$*" >&2; exit 1; }\nsay() { :; }\nneed_root() { :; }\ntake_lock() { :; }\n'
+                f"find_esp() {{ echo {work}/esp; }}\ndistributor() {{ echo BigLinux; }}\n"
+                "retired_enrolled() { :; }\nplace() { :; }\n"
+                f"key_enrolled() {{ {'true' if enrolled else 'false'}; }}\n"
+                f"fallback_holds_our_chain() {{ {'true' if ours else 'false'}; }}\n"
+                f"LOADER='{self.SHIM}' LABEL=ours ESP_DIR=EFI/big-secureboot FALLBACK_DIR=EFI/BOOT\n"
+                f"RECORD={work}/record TPM_RECORD={work}/tpm CERT=ca\n{text}\n{function}\n"
+            )
+            result = subprocess.run(
+                ["bash", "-c", program], capture_output=True, text=True, check=False, timeout=60,
+                env={**os.environ, "PATH": f"{work}:{os.environ['PATH']}", "ENTRIES": f"{work}/entries", "ROOM": str(room),
+                     "KEEPS": "1" if keeps else ""},
+            )
+            with open(os.path.join(work, "entries"), encoding="utf-8") as f:
+                return result.returncode, [line.split()[1] for line in f]
+
+    def test_entry_created_first(self):
+        self.assertEqual(self.run_function("ensure_boot_entry", [self.GRUB], room=9), (0, [self.SHIM, self.GRUB]))
+        self.assertEqual(
+            self.run_function("ensure_boot_entry", [self.WINDOWS, self.SHIM, self.GRUB], room=9),
+            (0, [self.SHIM, self.WINDOWS, self.GRUB]),
+        )
+
+    def test_duplicate_first_in_order_stays(self):
+        """Guards: recovery: the entry that started the system was removed, and
+        the firmware could refuse to put the kept one in its place."""
+        first = self.SHIM.upper()
+        self.assertEqual(
+            self.run_function("efibootmgr -o 0001,0000; ensure_boot_entry", [self.SHIM, first], room=9), (0, [first]))
+
+    def test_unsigned_grub_gives_its_place(self):
+        """Guards: regression: under Secure Boot the firmware stopped at the
+        entry of a GRUB it refuses, ahead of the fallback path."""
+        self.assertEqual(self.run_function("ensure_boot_entry", [self.GRUB], room=1), (0, [self.SHIM]))
+        self.assertEqual(self.run_function("ensure_boot_entry", [self.GRUB, self.WINDOWS], room=0), (0, [self.WINDOWS]))
+
+    def test_startable_grub_keeps_its_entry(self):
+        for case in ({"secure_boot": False}, {"signed": True}):
+            with self.subTest(case):
+                self.assertEqual(self.run_function("ensure_boot_entry", [self.GRUB], room=1, **case), (0, [self.GRUB]))
+
+    def test_stops_where_the_fallback_would_not_start(self):
+        """Guards: security refusal: a setup that may not start is not reported as done."""
+        for case in ({"enrolled": False}, {"ours": False}, {"fbx64": True}, {"keeps": True}):
+            with self.subTest(case):
+                self.assertEqual(self.run_function("ensure_boot_entry", [self.GRUB], room=1, **case), (1, [self.GRUB]))
+
+    def test_refused_entry_leaves_the_existing_one(self):
+        """Guards: recovery: undoing a refused entry took the one that starts the system."""
+        self.assertEqual(self.run_function('create_boot_entry esp "$LOADER" ours', [self.SHIM], room=1), (1, [self.SHIM]))
+
+    def test_disable_leaves_grub_an_entry(self):
+        """Guards: regression: beside Windows, disabling left no entry for BigLinux."""
+        self.assertEqual(
+            self.run_function("cmd_disable", [self.SHIM, self.WINDOWS], room=2), (0, [self.GRUB, self.WINDOWS]))
+        self.assertEqual(
+            self.run_function("cmd_disable", [self.SHIM, self.WINDOWS, self.GRUB], room=9), (0, [self.WINDOWS, self.GRUB]))
+        # Ours was refused after GRUB's gave its place.
+        self.assertEqual(self.run_function("cmd_disable", [self.WINDOWS], room=2), (0, [self.GRUB, self.WINDOWS]))
+
+    def test_disable_finishes_when_grub_is_refused(self):
+        """Guards: recovery: the advice for a refused entry never stops disable,
+        also where the ESP is on no partition of a disk."""
+        for case in ("", "lsblk() { [[ $2 == PARTUUID ]] && echo 0A-1B; }; ", "findmnt() { return 1; }; "):
+            with self.subTest(case):
+                self.assertEqual(self.run_function(case + "cmd_disable", [self.WINDOWS], room=1), (0, [self.WINDOWS]))
+
+    def test_unreadable_entries_stay(self):
+        """Guards: recovery: a list that could not be read counted as an empty one."""
+        unreadable = "efibootmgr() { [[ $1 != -v ]] && command efibootmgr \"$@\"; }; "
+        for secure_boot in (True, False):
+            with self.subTest(secure_boot=secure_boot):
+                self.assertEqual(
+                    self.run_function(unreadable + "ensure_boot_entry", [self.GRUB], room=9, secure_boot=secure_boot),
+                    (1, [self.GRUB]))
+        self.assertEqual(self.run_function(unreadable + "cmd_disable", [self.SHIM], room=9), (0, [self.SHIM]))
+
+    def test_interrupted_disable_starts_over(self):
+        """Guards: recovery: a second disable left GRUB without an entry."""
+        interrupted = "(create_boot_entry() { exit 9; }; cmd_disable) || cmd_disable"
+        self.assertEqual(self.run_function(interrupted, [self.SHIM, self.WINDOWS], room=2), (0, [self.GRUB, self.WINDOWS]))
+
+    def test_disable_never_enabled_adds_nothing(self):
+        """Guards: regression: removing the package changed what a computer
+        that never used it started."""
+        self.assertEqual(self.run_function("cmd_disable", [self.WINDOWS], room=2, loaders=False), (0, [self.WINDOWS]))
+
+
 class TestBootCfg(unittest.TestCase):
     """The boot.cfg built into big-secureboot's GRUB."""
 

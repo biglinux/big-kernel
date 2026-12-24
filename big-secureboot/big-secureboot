@@ -206,6 +206,12 @@ fallback_holds_our_chain() {
   return 1
 }
 
+# A shim at the fallback path starts fbx64.efi, which Fedora leaves there,
+# instead of the GRUB beside it.
+fallback_starts_our_chain() {
+  [[ ! -e $1/$FALLBACK_DIR/fbx64.efi ]] && fallback_holds_our_chain "$1"
+}
+
 # The fallback path is ours to fill when it is empty, holds our chain, or
 # holds the copy of the distribution's GRUB install-grub puts there. Anything
 # else belongs to another system on a shared ESP and is left alone.
@@ -268,15 +274,15 @@ install_loaders() {
   place "$CERT" "$esp/$ESP_DIR/big-secureboot.der"
 }
 
-# The boot entries that start our loader from this ESP, found by the
-# partition and the path rather than by name: another install, on another
-# disk or another ESP, keeps its own.
+# The boot entries that start a loader, ours by default, from this ESP, found
+# by the partition and the path rather than by name: another install, on
+# another disk or another ESP, keeps its own.
 boot_entries() {
-  local src partuuid id
+  local loader=${1:-$LOADER} src partuuid id
   # -t vfat: an automounted ESP also lists its autofs mount.
   src=$(findmnt -fno SOURCE -t vfat "$(find_esp)")
   partuuid=$(lsblk -no PARTUUID "$src" | tr 'A-F' 'a-f')
-  [[ -n $partuuid ]] || return 0
+  [[ -n $partuuid ]] || return 1
   # GPT names the partition by its GUID. MBR names it by the disk signature
   # and the partition number, which lsblk joins (0086448a-01) and efibootmgr
   # prints apart, without leading zeros: HD(1,MBR,0x86448a,...).
@@ -286,7 +292,7 @@ boot_entries() {
   fi
   # Through the environment: awk -v would read the backslashes of the path
   # as escapes.
-  efibootmgr -v 2>/dev/null | ID=$id PATH_LOWER=${LOADER,,} awk '
+  efibootmgr -v 2>/dev/null | ID=$id PATH_LOWER=${loader,,} awk '
     { line = tolower($0) }
     index(line, ENVIRON["ID"]) && index(line, ENVIRON["PATH_LOWER"]) &&
       /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ { print substr($0, 5, 4) }'
@@ -303,25 +309,85 @@ foreign_entries() {
   done
 }
 
-ensure_boot_entry() {
-  local esp src disk part entries keep n order rest
-  mapfile -t entries < <(boot_entries)
-  if (( ${#entries[@]} == 0 )); then
-    esp=$(find_esp)
-    src=$(findmnt -fno SOURCE -t vfat "$esp")
-    disk=/dev/$(lsblk -no PKNAME "$src")
-    part=$(<"/sys/class/block/${src##*/}/partition")
-    # --create puts the new entry first in BootOrder.
-    efibootmgr -q --create --disk "$disk" --part "$part" --loader "$LOADER" --label "$LABEL" ||
-      die "efibootmgr could not create the boot entry"
-    mapfile -t entries < <(boot_entries)
-    (( ${#entries[@]} )) || die "the new boot entry is not in the firmware's list"
+delete_entries() {
+  local n
+  for n in "$@"; do efibootmgr -q -b "$n" -B || true; done
+}
+
+# create_boot_entry ESP LOADER LABEL: puts it first in BootOrder; fails when the
+# firmware does not keep it.
+create_boot_entry() {
+  local src disk part before n
+  if ! before=$(boot_entries "$2"); then
+    say "big-secureboot: the boot entries could not be read."
+    return 1
   fi
-  keep=${entries[0]}
+  src=$(findmnt -fno SOURCE -t vfat "$1")
+  disk=$(lsblk -no PKNAME "$src")
+  part=$(<"/sys/class/block/${src##*/}/partition")
+  if [[ -z $disk || -z $part ]]; then
+    say "big-secureboot: the disk that holds $1 could not be found."
+    return 1
+  fi
+  if efibootmgr -q --create --disk "/dev/$disk" --part "$part" --loader "$2" --label "$3"; then
+    [[ -n $(boot_entries "$2") ]]
+    return
+  fi
+  # The firmware never starts an entry it stored but left out of BootOrder.
+  for n in $(boot_entries "$2"); do
+    [[ $before == *"$n"* ]] || delete_entries "$n"
+  done
+  return 1
+}
+
+# Firmware whose variable store is full or defective refuses the entry. The
+# fallback path starts the same chain without one, but only an enrolled key lets
+# it through: the request to enroll one needs that store too.
+ensure_boot_entry() {
+  local esp grub left entries keep n list order rest unusable=()
+  entries=$(boot_entries) || die "the boot entries could not be read"
+  if [[ -z $entries ]]; then
+    esp=$(find_esp)
+    if ! create_boot_entry "$esp" "$LOADER" "$LABEL"; then
+      if ! key_enrolled || ! fallback_starts_our_chain "$esp"; then
+        die "the firmware did not keep the boot entry \"$LABEL\""
+      fi
+      # Secure Boot refuses an unsigned GRUB, so its entry only takes the room
+      # ours needs and the firmware's first try, ahead of the fallback.
+      grub=EFI/$(distributor)/grubx64.efi
+      if [[ $(mokutil --sb-state 2>/dev/null) == *'SecureBoot enabled'* &&
+        $(sbverify --list "$esp/$grub" 2>&1) == *'No signature table present'* ]]; then
+        mapfile -t unusable < <(boot_entries "\\${grub//\//\\}")
+        delete_entries "${unusable[@]}"
+        if ! left=$(boot_entries "\\${grub//\//\\}") || [[ -n $left ]]; then
+          die "the firmware did not keep the boot entry \"$LABEL\", and the one of $grub, which Secure Boot refuses, could not be removed"
+        fi
+      fi
+      if (( ${#unusable[@]} == 0 )) || ! create_boot_entry "$esp" "$LOADER" "$LABEL"; then
+        say "Warning: the firmware did not keep the boot entry \"$LABEL\". This system starts from $esp/$FALLBACK_DIR/BOOTX64.EFI, only when no other boot entry comes first."
+        return 0
+      fi
+    fi
+    entries=$(boot_entries) || die "the boot entries could not be read"
+  fi
+  # Of duplicates, the one the firmware starts first: it may refuse to activate
+  # another or to put it first.
+  keep=${entries%%$'\n'*}
+  list=$(efibootmgr)
+  order=$(sed -n 's/^BootOrder: //p' <<<"$list")
+  for n in ${order//,/ } $entries; do
+    if [[ $entries == *"$n"* && $list == *"Boot$n* "* ]]; then
+      keep=$n
+      break
+    fi
+  done
   # The firmware skips an inactive entry; the duplicates stay while the kept
-  # one cannot be activated, since one of them may be the active one.
-  if efibootmgr -q -b "$keep" -a; then
-    for n in "${entries[@]:1}"; do efibootmgr -q -b "$n" -B || true; done
+  # one cannot be activated, since one of them may be the active one. Asked
+  # only when needed: efibootmgr 18 finds no entry but the last one with -a.
+  if [[ $list == *"Boot$keep* "* ]] || efibootmgr -q -b "$keep" -a; then
+    for n in $entries; do
+      [[ $n == "$keep" ]] || delete_entries "$n"
+    done
   else
     say "Warning: could not activate the boot entry \"$LABEL\"."
   fi
@@ -542,7 +608,7 @@ Old crash dumps kept by the firmware usually fill it: ls /sys/firmware/efi/efiva
   ensure_boot_entry
   update-grub >/dev/null 2>&1 || grub-mkconfig -o /boot/grub/grub.cfg >/dev/null 2>&1 ||
     say "Warning: the GRUB menu could not be updated; run update-grub."
-  say "Boot loaders installed in $(find_esp)/$ESP_DIR, boot entry \"$LABEL\" in place."
+  say "Boot loaders installed in $(find_esp)/$ESP_DIR."
   if [[ $kernels == *' unsigned'* ]]; then
     say "These kernels are not signed and do not start with Secure Boot on; pick linux-big in the menu:"
     sed -n 's/ unsigned$//p' <<<"$kernels"
@@ -642,7 +708,7 @@ cmd_record() {
 
 cmd_disable() {
   need_root disable
-  local remove_key=0 esp n id
+  local remove_key=0 esp entries src disk part id loader was_enabled=no
   while (( $# )); do
     case $1 in
       --remove-key) remove_key=1 ;;
@@ -686,11 +752,14 @@ cmd_disable() {
     return 0
   fi
   if [[ -d /sys/firmware/efi ]] && esp=$(find_esp); then
-    for n in $(boot_entries); do efibootmgr -q -b "$n" -B || true; done
+    if enabled; then was_enabled=yes; fi
+    entries=$(boot_entries) || say "Warning: the boot entries could not be read; \"$LABEL\" may stay in the firmware's list."
+    # shellcheck disable=SC2086
+    delete_entries $entries
     # The fallback goes back to the distribution's GRUB, which starts with
     # Secure Boot off.
+    id=$(distributor)
     if fallback_holds_our_chain "$esp"; then
-      id=$(distributor)
       if [[ -n $id && -f $esp/EFI/$id/grubx64.efi ]]; then
         place "$esp/EFI/$id/grubx64.efi" "$esp/$FALLBACK_DIR/BOOTX64.EFI"
       else
@@ -699,6 +768,24 @@ cmd_disable() {
       rm -f "$esp/$FALLBACK_DIR"/{grubx64.efi,mmx64.efi,grub.cfg}
       rm -rf -- "${esp:?}/$FALLBACK_DIR/crypt"
     fi
+    # ensure_boot_entry may have taken the entry of the distribution's GRUB.
+    loader="\\EFI\\$id\\grubx64.efi"
+    if [[ $was_enabled == yes && -n $id && -f $esp/EFI/$id/grubx64.efi ]]; then
+      if ! entries=$(boot_entries "$loader"); then
+        say "Warning: the boot entries could not be read; check with \"efibootmgr\" that $id has one."
+      elif [[ -z $entries ]] && ! create_boot_entry "$esp" "$loader" "$id"; then
+        say "Warning: the firmware did not keep a boot entry for $id. Without one, this system starts only from $esp/$FALLBACK_DIR/BOOTX64.EFI, if that file is its own and no other boot entry comes first."
+        # An ESP on a RAID array has neither.
+        src=$(findmnt -fno SOURCE -t vfat "$esp") || src=
+        disk=$(lsblk -no PKNAME "$src" 2>/dev/null) || disk=
+        part=$(cat "/sys/class/block/${src##*/}/partition" 2>/dev/null) || part=
+        if [[ -n $disk && -n $part ]]; then
+          say "Once the firmware has room, this adds the entry:"
+          say "  sudo efibootmgr --create --disk /dev/$disk --part $part --loader '$loader' --label '$id'"
+        fi
+      fi
+    fi
+    # Last: enabled() is what makes an interrupted disable start over.
     rm -rf -- "${esp:?}/$ESP_DIR"
   fi
   say "BigLinux Secure Boot taken out of the boot."
@@ -722,7 +809,8 @@ cmd_status() {
     loaders=no entry=no fallback=no
     [[ -f $esp/$ESP_DIR/shimx64.efi && -f $esp/$ESP_DIR/grubx64.efi ]] && loaders=yes
     [[ -n $(boot_entries) ]] && entry=yes
-    cmp -s "$esp/$FALLBACK_DIR/BOOTX64.EFI" "$SHARE/shimx64.efi" && fallback=yes
+    cmp -s "$esp/$FALLBACK_DIR/BOOTX64.EFI" "$SHARE/shimx64.efi" &&
+      (fallback_starts_our_chain "$esp") && fallback=yes
   fi
   if key_enrolled; then key=enrolled; elif key_pending; then key=pending; fi
   others=$(other_moks)
@@ -779,7 +867,7 @@ cmd_status() {
   else
     check "boot loaders in the ESP" "$loaders"
     check "boot entry \"$LABEL\"" "$entry"
-    check "fallback loader (\\EFI\\BOOT) is shim" "$fallback"
+    check "fallback loader (\\EFI\\BOOT) starts the same chain" "$fallback"
   fi
   check "BigLinux key enrolled" "$key" enrolled
   # shim drops a request nobody confirmed on the blue screen; it publishes
