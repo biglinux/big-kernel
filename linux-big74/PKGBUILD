@@ -23,7 +23,7 @@ _basekernel=7.4
 _rc=
 pkgbase=linux-big74
 pkgver=7.4.0
-pkgrel=5
+pkgrel=6
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -122,6 +122,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0213-adios-two-millisecond-window.patch
         0214-adios-give-each-flow-its-own-slot.patch
         0215-adios-keep-a-paused-drive-supplied.patch
+        0216-adios-small-corrections.patch
+        0217-adios-window-follows-latency.patch
         0202-sched-poc-selector-v3.0.2.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
         # each is under its floor (le9uo, as XanMod carries it;
@@ -217,6 +219,8 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '911037b7f870fb8596ed9e53b9bdab875caddd34a2c415fe7b42be703e233bfd'
             'f0adc708b2b877b3d6fe29490f39ef952a44bf9f14b07a235cd3c958fcb68098'
             'b0bdbb6c66acd6aa237d76ab0a33bc0512bbde422060320bfa34418ba7f4792a'
+            'ca3fe47f33bfd872c1d99d676867b8a9edca4915a17ab78e6be287af8d07914a'
+            '406d065aa895af3a14c50ab91175b8001966f7d4b4b222a1b9a3094a942d49e2'
             '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
             '65fae80e26b35cd4bdf810eb899711824674f680686c9010b20d7835f451f91c'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
