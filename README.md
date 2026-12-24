@@ -210,6 +210,8 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0216-adios-small-corrections` | a requeued request no longer ends a pause, and costs and queue limits are judged from the right samples and process (BigLinux) |
 | `0217-adios-window-follows-latency` | a virtual or network disk that takes 2 ms or more per request keeps its throughput (BigLinux) |
 | `0218-block-keep-queued-discards-in-the-scheduler` | adjacent TRIM requests no longer crash or hang the kernel under `mq-deadline`, BFQ or ADIOS (BigLinux) |
+| `0219-adios-order-without-statistics` | ADIOS keeps its order when I/O statistics are off (BigLinux) |
+| `0220-adios-keep-small-saves-going` | a small save beside a big writer and readers no longer hangs for seconds on SSD and NVMe (BigLinux) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory and input**
