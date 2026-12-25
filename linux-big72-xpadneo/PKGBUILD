@@ -69,12 +69,12 @@ _check_kernel() {
 
 _upstream=atar-axis/xpadneo
 _follow=release
-_ref=v0.10.5
+_ref=v0.10.6
 # The directory GitHub's archive of _ref unpacks to.
 _srcname="${_upstream#*/}-${_ref#v}"
 
 pkgname=$_kernel_pkg-xpadneo
-pkgver=0.10.5
+pkgver=0.10.6
 pkgrel=$(_pkgrel)
 pkgdesc="Xbox One and Series X|S Bluetooth controller kernel module for $_kernel_pkg"
 arch=('x86_64')
@@ -85,7 +85,7 @@ depends=("$_kernel_pkg=$_kernel")
 makedepends=("$_kernel_pkg-headers=$_kernel")
 options=('!strip' '!debug')
 source=("$_srcname.tar.gz::https://github.com/$_upstream/archive/$_ref.tar.gz")
-sha256sums=('084c1ef57b4567c54cb4e4c01c9ae47b180c59a001457ad1e0ed574fdd09b59b')
+sha256sums=('3c100a5ec30297682f58dc8c9e347249d1fb8aa2a3b8f228eaead8b122e5188e')
 provides=('xpadneo')
 
 build() {
