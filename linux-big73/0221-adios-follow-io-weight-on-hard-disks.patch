@@ -1,0 +1,177 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Fri, 25 Dec 2026 01:15:00 -0300
+Subject: [PATCH] block: adios: follow io.weight on rotational disks
+
+Nobody writes io.adios.weight: systemd and uresourced set io.weight, which only
+iocost could read. So on a hard disk the program in use weighed the same as a
+copy in the background.
+
+Use io.weight there when io.adios.weight is not set. SSDs keep equal weights: a
+heavy reader made the saves of others several times slower.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -421,13 +421,17 @@
+  * cgroups
+  *
+  * The weight of a cgroup other than the root one, io.adios.weight,
+- * scales the weight of each of its flows. Processes stay apart inside a
+- * cgroup: a reader and a writer started next to each other land in the
+- * same cgroup, and keeping them in one flow would put the reader in line
+- * behind the writer. So a cgroup's share grows with the number of its
+- * processes doing I/O, as it would outside a cgroup. The hierarchy is
+- * flat: only the weight of the cgroup the I/O belongs to counts. Buffered
+- * writes are written back by flusher threads but carry the cgroup that
++ * scales the weight of each of its flows. Where it is not set, a rotational
++ * device goes by io.weight. Others do not: they have time for everybody, and
++ * a heavy reader would only hold up the saves of the rest, whose requests
++ * come one after the other.
++ *
++ * Processes stay apart inside a cgroup: a reader and a writer started next to
++ * each other land in the same cgroup, and keeping them in one flow would put
++ * the reader in line behind the writer. So a cgroup's share grows with the
++ * number of its processes doing I/O, as it would outside a cgroup. The
++ * hierarchy is flat: only the weight of the cgroup the I/O belongs to counts.
++ * Buffered writes are written back by flusher threads but carry the cgroup that
+  * dirtied the pages, so they are charged to a flow of that cgroup.
+  */
+ #define ADIOS_CG_WEIGHT_DFL	100
+@@ -436,7 +440,7 @@
+ #ifdef CONFIG_BLK_CGROUP
+ struct adios_cgd {
+ 	struct blkcg_policy_data cpd;
+-	unsigned int weight;
++	unsigned int weight;		/* 0: not set */
+ };
+ 
+ static struct blkcg_policy adios_policy;
+@@ -449,16 +453,26 @@
+ 			    cpd);
+ }
+ 
++static unsigned int adios_cg_weight(struct blkcg *blkcg, bool rotational)
++{
++	unsigned int weight = READ_ONCE(adios_cgd(blkcg)->weight);
++
++	if (weight)
++		return weight;
++	return rotational ? blkcg_io_weight(blkcg) : ADIOS_CG_WEIGHT_DFL;
++}
++
+ /*
+- * The id of the cgroup of @css and its weight; 0 for the root cgroup, and
+- * when there was no policy slot, whose I/O goes by process alone.
++ * The id of the cgroup of @css and, if @weight is given, its weight; 0 for the
++ * root cgroup, and when there was no policy slot, whose I/O goes by process alone.
+  */
+-static int adios_cgroup(struct cgroup_subsys_state *css, unsigned int *weight)
++static int adios_cgroup(struct cgroup_subsys_state *css, unsigned int *weight,
++			bool rotational)
+ {
+ 	if (!adios_policy_on || !css || !css->parent)
+ 		return 0;
+ 	if (weight)
+-		*weight = READ_ONCE(adios_cgd(css_to_blkcg(css))->weight);
++		*weight = adios_cg_weight(css_to_blkcg(css), rotational);
+ 	return css->id;
+ }
+ 
+@@ -472,7 +486,7 @@
+ 	int cgid;
+ 
+ 	rcu_read_lock();
+-	cgid = adios_cgroup(task_css(current, io_cgrp_id), NULL);
++	cgid = adios_cgroup(task_css(current, io_cgrp_id), NULL, false);
+ 	rcu_read_unlock();
+ 	return adios_flow_id(cgid);
+ }
+@@ -488,7 +502,6 @@
+ 
+ 	if (!cgd)
+ 		return NULL;
+-	cgd->weight = ADIOS_CG_WEIGHT_DFL;
+ 	return &cgd->cpd;
+ }
+ 
+@@ -503,11 +516,11 @@
+ 	return READ_ONCE(adios_cgd(css_to_blkcg(css))->weight);
+ }
+ 
+-/* Takes effect for each flow with its next request. */
++/* Takes effect for each flow with its next request. 0 unsets it. */
+ static int adios_weight_write(struct cgroup_subsys_state *css,
+ 			      struct cftype *cft, u64 val)
+ {
+-	if (val < 1 || val > ADIOS_CG_WEIGHT_MAX)
++	if (val > ADIOS_CG_WEIGHT_MAX)
+ 		return -ERANGE;
+ 	WRITE_ONCE(adios_cgd(css_to_blkcg(css))->weight, val);
+ 	return 0;
+@@ -545,7 +558,7 @@
+ }
+ #else
+ static inline int adios_cgroup(struct cgroup_subsys_state *css,
+-			       unsigned int *weight)
++			       unsigned int *weight, bool rotational)
+ {
+ 	return 0;
+ }
+@@ -1340,7 +1353,8 @@
+ 		level = IOPRIO_BE_NORM;
+ 	weight = IOPRIO_NR_LEVELS - level;
+ 	if (rq->bio)
+-		cgid = adios_cgroup(adios_bio_css(rq->bio), &cg_weight);
++		cgid = adios_cgroup(adios_bio_css(rq->bio), &cg_weight,
++				    ad->rotational);
+ 	if (cgid)
+ 		weight = max(1U, weight * cg_weight / ADIOS_CG_WEIGHT_DFL);
+ 	/* Requests are inserted by the task that issued them. */
+@@ -1399,7 +1413,7 @@
+ static bool adios_allow_merge(struct request_queue *q, struct request *rq,
+ 			      struct bio *bio)
+ {
+-	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
++	int cgid = adios_cgroup(adios_bio_css(bio), NULL, false);
+ 
+ 	return adios_rq(rq)->id == adios_flow_id(cgid);
+ }
+--- a/block/blk-cgroup.h
++++ b/block/blk-cgroup.h
+@@ -520,4 +520,13 @@
+ 
+ #endif	/* CONFIG_BLK_CGROUP */
+ 
++#ifdef CONFIG_BLK_CGROUP_IOCOST
++unsigned int blkcg_io_weight(struct blkcg *blkcg);
++#else
++static inline unsigned int blkcg_io_weight(struct blkcg *blkcg)
++{
++	return CGROUP_WEIGHT_DFL;
++}
++#endif
++
+ #endif /* _BLK_CGROUP_PRIVATE_H */
+--- a/block/blk-iocost.c
++++ b/block/blk-iocost.c
+@@ -700,6 +700,12 @@
+ 			    struct ioc_cgrp, cpd);
+ }
+ 
++/* The default io.weight of @blkcg, for schedulers that weigh by cgroup. */
++unsigned int blkcg_io_weight(struct blkcg *blkcg)
++{
++	return READ_ONCE(blkcg_to_iocc(blkcg)->dfl_weight) / WEIGHT_ONE;
++}
++
+ /*
+  * Scale @abs_cost to the inverse of @hw_inuse.  The lower the hierarchical
+  * weight, the more expensive each IO.  Must round up.
+@@ -3243,7 +3249,7 @@
+ 			return -EINVAL;
+ 
+ 		spin_lock_irq(&blkcg->lock);
+-		iocc->dfl_weight = v * WEIGHT_ONE;
++		WRITE_ONCE(iocc->dfl_weight, v * WEIGHT_ONE);
+ 		hlist_for_each_entry(blkg, &blkcg->blkg_list, blkcg_node) {
+ 			struct ioc_gq *iocg = blkg_to_iocg(blkg);
+ 

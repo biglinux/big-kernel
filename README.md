@@ -212,6 +212,9 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0218-block-keep-queued-discards-in-the-scheduler` | adjacent TRIM requests no longer crash or hang the kernel under `mq-deadline`, BFQ or ADIOS (BigLinux) |
 | `0219-adios-order-without-statistics` | ADIOS keeps its order when I/O statistics are off (BigLinux) |
 | `0220-adios-keep-small-saves-going` | a small save beside a big writer and readers no longer hangs for seconds on SSD and NVMe (BigLinux) |
+| `0221-adios-follow-io-weight-on-hard-disks` | on a hard disk the program in use gets the larger share its `io.weight` asks for (BigLinux) |
+| `0222-adios-trace-insertion` | `blktrace` and `bpftrace` see how long a request waits in ADIOS (BigLinux) |
+| `0223-adios-do-not-hold-back-idle-metadata` | a program with idle I/O priority no longer stops the saves of all others for up to 10 seconds on Btrfs (BigLinux) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory and input**

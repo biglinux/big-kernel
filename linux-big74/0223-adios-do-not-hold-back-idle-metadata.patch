@@ -1,0 +1,53 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Fri, 25 Dec 2026 07:00:00 -0300
+Subject: [PATCH] block: adios: do not hold back metadata of the idle class
+
+A request of the idle class waits up to ten seconds while others keep the
+disk busy. On btrfs every fsync waits for the same log commit, so a save of
+one idle-class program, such as a file indexer, stopped the saves of all
+programs for that long.
+
+Serve metadata as the ordinary class whoever issues it. Data of the idle
+class still waits.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -1243,13 +1243,14 @@
+ /*
+  * Arrival
+  */
+-static inline enum adios_class adios_class(unsigned int ioprio)
++static inline enum adios_class adios_class(blk_opf_t opf, unsigned int ioprio)
+ {
+ 	switch (IOPRIO_PRIO_CLASS(ioprio)) {
+ 	case IOPRIO_CLASS_RT:
+ 		return ADIOS_RT;
+ 	case IOPRIO_CLASS_IDLE:
+-		return ADIOS_IDLE;
++		/* Its issuer may hold a filesystem lock that others wait for. */
++		return opf & (REQ_META | REQ_PRIO) ? ADIOS_BE : ADIOS_IDLE;
+ 	default:
+ 		return ADIOS_BE;
+ 	}
+@@ -1274,7 +1275,7 @@
+ static void adios_limit_depth(blk_opf_t opf, struct blk_mq_alloc_data *data)
+ {
+ 	struct adios_data *ad = data->q->elevator->elevator_data;
+-	enum adios_class cls = adios_class(get_current_ioprio());
++	enum adios_class cls = adios_class(opf, get_current_ioprio());
+ 	u32 id = adios_submitter();
+ 	u8 slot = adios_find_slot(ad, cls, id);
+ 	unsigned int queued = READ_ONCE(ad->owner[cls][slot]) == id ?
+@@ -1350,8 +1351,10 @@
+ 	int cgid = 0;
+ 	struct adios_flow *f;
+ 
+-	ar->cls = adios_class(prio);
+-	if (IOPRIO_PRIO_CLASS(prio) == IOPRIO_CLASS_NONE)
++	ar->cls = adios_class(rq->cmd_flags, prio);
++	/* Only the other two classes have levels. */
++	if (IOPRIO_PRIO_CLASS(prio) == IOPRIO_CLASS_NONE ||
++	    IOPRIO_PRIO_CLASS(prio) == IOPRIO_CLASS_IDLE)
+ 		level = IOPRIO_BE_NORM;
+ 	weight = IOPRIO_NR_LEVELS - level;
+ 	if (rq->bio)

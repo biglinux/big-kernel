@@ -1,0 +1,33 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Fri, 25 Dec 2026 01:16:00 -0300
+Subject: [PATCH] block: adios: trace the insertion of requests
+
+The other schedulers emit block_rq_insert. Without it, blktrace and bpftrace
+tools do not see how long a request waits in ADIOS.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -55,6 +55,8 @@
+ #include <linux/timer.h>
+ #include <linux/version.h>
+ 
++#include <trace/events/block.h>
++
+ #include "elevator.h"
+ #include "blk.h"
+ #include "blk-cgroup.h"
+@@ -1385,12 +1387,14 @@
+ 			rq->start_time_ns = now;
+ 
+ 		if (insert_flags & BLK_MQ_INSERT_AT_HEAD) {
++			trace_block_rq_insert(rq);
+ 			list_add_tail(&rq->queuelist, &ad->head);
+ 			continue;
+ 		}
+ 		if (blk_mq_sched_try_insert_merge(q, rq, &free))
+ 			continue;
+ 
++		trace_block_rq_insert(rq);
+ 		adios_predict(ad, rq, false);
+ 		adios_classify(ad, rq);
+ 		adios_add(ad, rq, now);
