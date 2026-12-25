@@ -409,7 +409,8 @@ class TestBootEntry(unittest.TestCase):
     GRUB = "\\EFI\\BigLinux\\grubx64.efi"
     WINDOWS = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi"
     # The firmware's list, first in BootOrder first, one "number loader" a line:
-    # it keeps at most $ROOM entries. As efibootmgr 18, -a finds the last alone.
+    # it keeps at most $ROOM entries, and removes none with $KEEPS. As
+    # efibootmgr 18, -a finds the last alone.
     EFIBOOTMGR = """#!/usr/bin/env python3
 import os, sys
 path, args = os.environ["ENTRIES"], sys.argv[1:]
@@ -421,6 +422,8 @@ if "--create" in args:
     number = next(n for n in (f"{i:04X}" for i in range(99)) if n not in [e[0] for e in entries])
     entries.insert(0, [number, args[args.index("--loader") + 1]])
 elif "-B" in args:
+    if os.environ["KEEPS"]:
+        sys.exit(5)
     entries = [e for e in entries if e[0] != args[args.index("-b") + 1]]
 elif "-a" in args:
     sys.exit(16 if args[args.index("-b") + 1] != max(e[0] for e in entries) else 0)
@@ -428,14 +431,14 @@ elif "-o" in args:
     entries.sort(key=lambda e: args[args.index("-o") + 1].split(",").index(e[0]))
 else:
     print("BootOrder: " + ",".join(e[0] for e in entries))
-    for number, loader in entries:
+    for number, loader in sorted(entries):
         print(f"Boot{number}* label\\tHD(1,GPT,0a-1b,0x800,0x1000)/{loader}")
 with open(path, "w") as f:
     f.writelines(" ".join(e) + "\\n" for e in entries)
 """
 
     def run_function(self, function, entries, room, secure_boot=True, enrolled=True, ours=True, fbx64=False, signed=False,
-                     loaders=True):
+                     loaders=True, keeps=False):
         """Runs FUNCTION with stand-ins for the firmware; returns its exit
         status and the loaders left in BootOrder."""
         with tempfile.TemporaryDirectory() as work:
@@ -476,7 +479,8 @@ with open(path, "w") as f:
             )
             result = subprocess.run(
                 ["bash", "-c", program], capture_output=True, text=True, check=False, timeout=60,
-                env={**os.environ, "PATH": f"{work}:{os.environ['PATH']}", "ENTRIES": f"{work}/entries", "ROOM": str(room)},
+                env={**os.environ, "PATH": f"{work}:{os.environ['PATH']}", "ENTRIES": f"{work}/entries", "ROOM": str(room),
+                     "KEEPS": "1" if keeps else ""},
             )
             with open(os.path.join(work, "entries"), encoding="utf-8") as f:
                 return result.returncode, [line.split()[1] for line in f]
@@ -487,6 +491,13 @@ with open(path, "w") as f:
             self.run_function("ensure_boot_entry", [self.WINDOWS, self.SHIM, self.GRUB], room=9),
             (0, [self.SHIM, self.WINDOWS, self.GRUB]),
         )
+
+    def test_duplicate_first_in_order_stays(self):
+        """Guards: recovery: the entry that started the system was removed, and
+        the firmware could refuse to put the kept one in its place."""
+        first = self.SHIM.upper()
+        self.assertEqual(
+            self.run_function("efibootmgr -o 0001,0000; ensure_boot_entry", [self.SHIM, first], room=9), (0, [first]))
 
     def test_unsigned_grub_gives_its_place(self):
         """Guards: regression: under Secure Boot the firmware stopped at the
@@ -500,10 +511,14 @@ with open(path, "w") as f:
                 self.assertEqual(self.run_function("ensure_boot_entry", [self.GRUB], room=1, **case), (0, [self.GRUB]))
 
     def test_stops_where_the_fallback_would_not_start(self):
-        """Guards: security refusal: a set up that may not start is not reported as done."""
-        for case in ({"enrolled": False}, {"ours": False}, {"fbx64": True}):
+        """Guards: security refusal: a setup that may not start is not reported as done."""
+        for case in ({"enrolled": False}, {"ours": False}, {"fbx64": True}, {"keeps": True}):
             with self.subTest(case):
                 self.assertEqual(self.run_function("ensure_boot_entry", [self.GRUB], room=1, **case), (1, [self.GRUB]))
+
+    def test_refused_entry_leaves_the_existing_one(self):
+        """Guards: recovery: undoing a refused entry took the one that starts the system."""
+        self.assertEqual(self.run_function('create_boot_entry esp "$LOADER" ours', [self.SHIM], room=1), (1, [self.SHIM]))
 
     def test_disable_leaves_grub_an_entry(self):
         """Guards: regression: beside Windows, disabling left no entry for BigLinux."""
@@ -513,6 +528,28 @@ with open(path, "w") as f:
             self.run_function("cmd_disable", [self.SHIM, self.WINDOWS, self.GRUB], room=9), (0, [self.WINDOWS, self.GRUB]))
         # Ours was refused after GRUB's gave its place.
         self.assertEqual(self.run_function("cmd_disable", [self.WINDOWS], room=2), (0, [self.GRUB, self.WINDOWS]))
+
+    def test_disable_finishes_when_grub_is_refused(self):
+        """Guards: recovery: the advice for a refused entry never stops disable,
+        also where the ESP is on no partition of a disk."""
+        for case in ("", "lsblk() { [[ $2 == PARTUUID ]] && echo 0A-1B; }; ", "findmnt() { return 1; }; "):
+            with self.subTest(case):
+                self.assertEqual(self.run_function(case + "cmd_disable", [self.WINDOWS], room=1), (0, [self.WINDOWS]))
+
+    def test_unreadable_entries_stay(self):
+        """Guards: recovery: a list that could not be read counted as an empty one."""
+        unreadable = "efibootmgr() { [[ $1 != -v ]] && command efibootmgr \"$@\"; }; "
+        for secure_boot in (True, False):
+            with self.subTest(secure_boot=secure_boot):
+                self.assertEqual(
+                    self.run_function(unreadable + "ensure_boot_entry", [self.GRUB], room=9, secure_boot=secure_boot),
+                    (1, [self.GRUB]))
+        self.assertEqual(self.run_function(unreadable + "cmd_disable", [self.SHIM], room=9), (0, [self.SHIM]))
+
+    def test_interrupted_disable_starts_over(self):
+        """Guards: recovery: a second disable left GRUB without an entry."""
+        interrupted = "(create_boot_entry() { exit 9; }; cmd_disable) || cmd_disable"
+        self.assertEqual(self.run_function(interrupted, [self.SHIM, self.WINDOWS], room=2), (0, [self.GRUB, self.WINDOWS]))
 
     def test_disable_never_enabled_adds_nothing(self):
         """Guards: regression: removing the package changed what a computer
