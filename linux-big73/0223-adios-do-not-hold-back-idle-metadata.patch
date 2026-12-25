@@ -7,11 +7,12 @@ disk busy. On btrfs every fsync waits for the same log commit, so a save of
 one idle-class program, such as a file indexer, stopped the saves of all
 programs for that long.
 
-Serve metadata of the idle class as the ordinary class. Its data still waits.
+Serve metadata of the idle class as the ordinary class. Its data still waits,
+and the two do not merge once queued.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
-@@ -1243,13 +1243,14 @@
+@@ -1246,13 +1246,14 @@
  /*
   * Arrival
   */
@@ -28,7 +29,7 @@ Serve metadata of the idle class as the ordinary class. Its data still waits.
  	default:
  		return ADIOS_BE;
  	}
-@@ -1274,7 +1275,7 @@
+@@ -1277,7 +1278,7 @@
  static void adios_limit_depth(blk_opf_t opf, struct blk_mq_alloc_data *data)
  {
  	struct adios_data *ad = data->q->elevator->elevator_data;
@@ -37,7 +38,7 @@ Serve metadata of the idle class as the ordinary class. Its data still waits.
  	u32 id = adios_submitter();
  	u8 slot = adios_find_slot(ad, cls, id);
  	unsigned int queued = READ_ONCE(ad->owner[cls][slot]) == id ?
-@@ -1350,8 +1351,10 @@
+@@ -1353,8 +1354,10 @@
  	int cgid = 0;
  	struct adios_flow *f;
  
@@ -50,3 +51,26 @@ Serve metadata of the idle class as the ordinary class. Its data still waits.
  		level = IOPRIO_BE_NORM;
  	weight = IOPRIO_NR_LEVELS - level;
  	if (rq->bio)
+@@ -1414,9 +1417,9 @@
+ }
+ 
+ /*
+- * Merging. A bio joins a request only of its own flow, so that the charge
+- * goes to whoever caused the work, and never one that is waited for joins one
+- * that is not, which may be put off for seconds.
++ * Merging. A bio joins a request only of its own flow and class, so that the
++ * charge goes to whoever caused the work, and never one that is waited for
++ * joins one that is not, which may be put off for seconds.
+  */
+ static bool adios_allow_merge(struct request_queue *q, struct request *rq,
+ 			      struct bio *bio)
+@@ -1425,7 +1428,8 @@
+ 
+ 	if (op_is_sync(bio->bi_opf) && !op_is_sync(rq->cmd_flags))
+ 		return false;
+-	return adios_rq(rq)->id == adios_flow_id(cgid);
++	return adios_rq(rq)->id == adios_flow_id(cgid) &&
++	       adios_rq(rq)->cls == adios_class(bio->bi_opf, bio->bi_ioprio);
+ }
+ 
+ static bool adios_bio_merge(struct request_queue *q, struct bio *bio,

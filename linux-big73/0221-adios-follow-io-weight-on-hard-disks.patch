@@ -116,7 +116,7 @@ heavy reader made the saves of others several times slower.
  {
  	return 0;
  }
-@@ -1340,7 +1353,8 @@
+@@ -1343,7 +1356,8 @@
  		level = IOPRIO_BE_NORM;
  	weight = IOPRIO_NR_LEVELS - level;
  	if (rq->bio)
@@ -126,15 +126,15 @@ heavy reader made the saves of others several times slower.
  	if (cgid)
  		weight = max(1U, weight * cg_weight / ADIOS_CG_WEIGHT_DFL);
  	/* Requests are inserted by the task that issued them. */
-@@ -1399,7 +1413,7 @@
+@@ -1403,7 +1417,7 @@
  static bool adios_allow_merge(struct request_queue *q, struct request *rq,
  			      struct bio *bio)
  {
 -	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
 +	int cgid = adios_cgroup(adios_bio_css(bio), NULL, false);
  
- 	return adios_rq(rq)->id == adios_flow_id(cgid);
- }
+ 	if (op_is_sync(bio->bi_opf) && !op_is_sync(rq->cmd_flags))
+ 		return false;
 --- a/block/blk-cgroup.h
 +++ b/block/blk-cgroup.h
 @@ -520,4 +520,13 @@
@@ -153,7 +153,7 @@ heavy reader made the saves of others several times slower.
  #endif /* _BLK_CGROUP_PRIVATE_H */
 --- a/block/blk-iocost.c
 +++ b/block/blk-iocost.c
-@@ -700,6 +700,12 @@
+@@ -700,6 +700,13 @@
  			    struct ioc_cgrp, cpd);
  }
  
@@ -162,11 +162,12 @@ heavy reader made the saves of others several times slower.
 +{
 +	return READ_ONCE(blkcg_to_iocc(blkcg)->dfl_weight) / WEIGHT_ONE;
 +}
++EXPORT_SYMBOL_GPL(blkcg_io_weight);
 +
  /*
   * Scale @abs_cost to the inverse of @hw_inuse.  The lower the hierarchical
   * weight, the more expensive each IO.  Must round up.
-@@ -3243,7 +3249,7 @@
+@@ -3243,7 +3250,7 @@
  			return -EINVAL;
  
  		spin_lock_irq(&blkcg->lock);

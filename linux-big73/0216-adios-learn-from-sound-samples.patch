@@ -4,7 +4,8 @@ Subject: [PATCH] block: adios: learn costs from sound samples only
 
 A slope once learned stayed after the samples stopped supporting it: drop it.
 Trim the first sample of a line as all others are, or one odd request sets
-what the next ones are expected to take.
+what the next ones are expected to take. Fit under the lock, so that no
+prediction pairs a new slope with an old base.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
@@ -22,7 +23,22 @@ what the next ones are expected to take.
  	if (((slope * mx) >> 16) > my)
  		slope = div64_u64(my << 16, max_t(u64, mx, 1));
  
-@@ -1442,7 +1443,7 @@
+@@ -747,11 +748,14 @@
+ static void adios_fit_timer(struct timer_list *t)
+ {
+ 	struct adios_data *ad = timer_container_of(ad, t, fit_timer);
++	unsigned long flags;
+ 
++	spin_lock_irqsave(&ad->lock, flags);
+ 	for (int op = 0; op < ADIOS_OPS; op++) {
+ 		adios_fit(&ad->model[op][0]);
+ 		adios_fit(&ad->model[op][1]);
+ 	}
++	spin_unlock_irqrestore(&ad->lock, flags);
+ }
+ 
+ /*
+@@ -1442,7 +1446,7 @@
  	ad->prev_op = op;
  	ad->prev_induced = (u32)ar->induced << ADIOS_INDUCED_UNIT;
  

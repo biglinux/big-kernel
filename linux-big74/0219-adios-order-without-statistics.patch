@@ -8,7 +8,7 @@ idle requests looked ten seconds old and went ahead of all others.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
-@@ -1354,6 +1354,9 @@
+@@ -1357,6 +1357,9 @@
  			list_first_entry(list, struct request, queuelist);
  
  		list_del_init(&rq->queuelist);

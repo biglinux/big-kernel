@@ -7,7 +7,8 @@ writer behind the reads, they kept every place, and a 4 KiB save with fdatasync
 waited about 9 s without ever reaching the scheduler.
 
 Let ADIOS take synchronous writes past the throttling and charge them four times
-what a read costs, instead of 28. Other writes are throttled as before.
+what a read costs, instead of 28. Other writes are throttled as before. A
+save does not merge into a write nobody waits for, which may be put off.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
@@ -39,7 +40,7 @@ what a read costs, instead of 28. Other writes are throttled as before.
  	struct timer_list fit_timer;
  
  	struct adios_stats stats;
-@@ -811,17 +814,29 @@
+@@ -814,17 +817,29 @@
  	return n ? rb_entry(n, struct request, rb_node) : NULL;
  }
  
@@ -74,7 +75,7 @@ what a read costs, instead of 28. Other writes are throttled as before.
  }
  
  /* Put an active flow where its charges say it belongs. */
-@@ -836,14 +851,12 @@
+@@ -839,14 +854,12 @@
  
  /*
   * How far behind the class's clock a returning flow may start: one window of
@@ -92,7 +93,7 @@ what a read costs, instead of 28. Other writes are throttled as before.
  }
  
  static void adios_add(struct adios_data *ad, struct request *rq, u64 now)
-@@ -894,7 +907,7 @@
+@@ -897,7 +910,7 @@
  	}
  
  	if (!f->active) {
@@ -101,7 +102,7 @@ what a read costs, instead of 28. Other writes are throttled as before.
  
  		if ((s64)(f->vtime - floor) < 0)
  			f->vtime = floor;
-@@ -1090,7 +1103,6 @@
+@@ -1093,7 +1106,6 @@
  	struct request *rq;
  	unsigned long flags;
  	u64 now, left, window;
@@ -109,7 +110,7 @@ what a read costs, instead of 28. Other writes are throttled as before.
  
  	spin_lock_irqsave(&ad->lock, flags);
  	now = ktime_get_ns();
-@@ -1128,7 +1140,7 @@
+@@ -1131,7 +1143,7 @@
  			 * @w's, whether or not it came back, and @w pays for
  			 * it as for the work it was kept free for.
  			 */
@@ -118,7 +119,7 @@ what a read costs, instead of 28. Other writes are throttled as before.
  			adios_flow_settle(ad, w);
  			ad->waiting = false;
  			if (w == f)
-@@ -1172,15 +1184,15 @@
+@@ -1175,15 +1187,15 @@
  		goto out;
  	}
  
@@ -137,7 +138,25 @@ what a read costs, instead of 28. Other writes are throttled as before.
  	/*
  	 * A flow keeps its turn for a small part of the window before it is
  	 * moved back in line: on a fast device that is hundreds of requests
-@@ -1464,12 +1476,12 @@
+@@ -1385,13 +1397,16 @@
+ 
+ /*
+  * Merging. A bio joins a request only of its own flow, so that the charge
+- * goes to whoever caused the work.
++ * goes to whoever caused the work, and never one that is waited for joins one
++ * that is not, which may be put off for seconds.
+  */
+ static bool adios_allow_merge(struct request_queue *q, struct request *rq,
+ 			      struct bio *bio)
+ {
+ 	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
+ 
++	if (op_is_sync(bio->bi_opf) && !op_is_sync(rq->cmd_flags))
++		return false;
+ 	return adios_rq(rq)->id == adios_flow_id(cgid);
+ }
+ 
+@@ -1467,12 +1482,12 @@
  		*induced += (*cell - *induced) >> 3;
  		/* The flow before pays for it, in place of what it paid ahead. */
  		blame = clamp_t(s64, excess, 0, t);
@@ -153,7 +172,7 @@ what a read costs, instead of 28. Other writes are throttled as before.
  
  	/*
  	 * Picked by an old place, a flow would pull the class's clock past the
-@@ -1489,6 +1501,7 @@
+@@ -1492,6 +1507,7 @@
  
  	ad->prev = f;
  	ad->prev_op = op;
@@ -161,7 +180,7 @@ what a read costs, instead of 28. Other writes are throttled as before.
  	ad->prev_induced = (u32)ar->induced << ADIOS_INDUCED_UNIT;
  
  	adios_sample(ad, op, among, bytes, line ? ns : t, line, clean);
-@@ -1609,6 +1622,7 @@
+@@ -1612,6 +1628,7 @@
  	blk_stat_enable_accounting(q);
  
  	eq->elevator_data = ad;
