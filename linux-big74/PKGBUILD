@@ -115,16 +115,18 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
         # Schedulers
         0201-block-adios-4.0.0-rc1.patch
-        # BigLinux: ADIOS keeps light readers ahead of heavy I/O
+        # BigLinux: ADIOS keeps light programs going beside heavy I/O
         0210-adios-credit-readers-at-the-read-rate.patch
         0211-adios-do-not-charge-device-pauses.patch
         0212-adios-keep-flows-in-order.patch
         0213-adios-two-millisecond-window.patch
         0214-adios-give-each-flow-its-own-slot.patch
         0215-adios-keep-a-paused-drive-supplied.patch
-        0216-adios-small-corrections.patch
+        0216-adios-learn-from-sound-samples.patch
         0217-adios-window-follows-latency.patch
+        # BigLinux: adjacent TRIM requests crash the kernel
         0218-block-keep-queued-discards-in-the-scheduler.patch
+        # BigLinux: further ADIOS corrections
         0219-adios-order-without-statistics.patch
         0220-adios-keep-small-saves-going.patch
         0221-adios-follow-io-weight-on-hard-disks.patch
@@ -219,20 +221,20 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
             '0c90d7647a6222cf8ef3b45defb25cbbcebe9e9898bd6da6919295ef00669271'
-            '6bdd4896c0650ffc072c8da185cf0e4850b8af0a643571e4577bb74b4119ab62'
+            'd6fedd5da075e53a5392aff426cd7483a65b24e662fae9dbf7707a42e6f972c9'
             'f991166b7538be77cbe97ed9e6d0c572a0b2e50b0ea515b98ce4088d089e9e67'
-            '006b22f192c1722850b843ad1377f4af72cf9225e00548dadf959643bb4d43bf'
+            'c272204e28ff57ec8d88ae3bbc55cfd72bf92e9fdc07e9dfa83e49834acc2ee1'
             '911037b7f870fb8596ed9e53b9bdab875caddd34a2c415fe7b42be703e233bfd'
-            'f0adc708b2b877b3d6fe29490f39ef952a44bf9f14b07a235cd3c958fcb68098'
-            'b0bdbb6c66acd6aa237d76ab0a33bc0512bbde422060320bfa34418ba7f4792a'
-            'ca3fe47f33bfd872c1d99d676867b8a9edca4915a17ab78e6be287af8d07914a'
-            '406d065aa895af3a14c50ab91175b8001966f7d4b4b222a1b9a3094a942d49e2'
+            '55fdcddc38ef64ad030d6815c7345e0ddda39ac03ce9fb28fcd00f68ae7e1a05'
+            '6b3647402d1ab180ba8752f2ff8e13acddf1d9ae3b300d01597830d0d61ce5e5'
+            'eb0b73b284b5425e4439ebeb27ad0b420cf89a88c10ba765729256d73c4efa16'
+            'cbad3f641fd25e3636e0ce96f4f8c47874d191bd6060c8fe8ced495f6895259b'
             '0d3e98ef88a8a50ad40366da58e416b589020becce4c7f9d461ff2f94582c04f'
             '959d28e8f869d74f16be64f0d4a05db25d436f8ab52ac652a62cd0e7db9053fa'
-            '3dffec67fc160da30dd2e09d255b9bfc495f71651d9a978381aeea70a8b3a9be'
+            'e9c2f142eb913140b7d3229e42aa84c70127d337d3fb8dd8939050ca7e70303f'
             '0eb1596c397a45f93a73cdda497496ac0a48777a7bc1bb38591940d764154e94'
             'ef806c70cc099446ce90ef12b3843dac72b0036e11b7cb2e1c3550f8e448e34f'
-            '5b4078b686e4adf463f0d0b96ab65293db81a53b9afbde79c4fe14cb3d73545a'
+            '84ecb91d36dfce6799e14be85cdaf090b5dced239bde119ed4f4ee295e9d9ceb'
             '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
             '65fae80e26b35cd4bdf810eb899711824674f680686c9010b20d7835f451f91c'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'

@@ -4,11 +4,12 @@ Subject: [PATCH] block: adios: give each flow its own slot
 
 Flows were found by hash alone, so two processes could share one. A program
 that shared the slot of a busy writer paid for its writes, which are charged
-36 times what reads are, and started only when the writer stopped. A process
+28 times what reads are, and started only when the writer stopped. A process
 that got the slot of one that had left also inherited its charges.
 
 Store the owner of each slot, look for a free one in a group of eight, and
 start its account over when it changes hands. There are 256 slots per class.
+A process without a slot has nothing queued when its depth is limited.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
@@ -55,10 +56,9 @@ start its account over when it changes hands. There are 256 slots per class.
   * 0 for the root one, whose flows are therefore those of plain processes.
   */
 -static inline u8 adios_index(pid_t tgid, int cgid)
--{
--	return hash_32((u32)tgid ^ hash_32(cgid, 32), ADIOS_FLOW_BITS);
 +static inline u32 adios_flow_id(int cgid)
-+{
+ {
+-	return hash_32((u32)tgid ^ hash_32(cgid, 32), ADIOS_FLOW_BITS);
 +	return (u32)task_tgid_nr(current) ^ hash_32(cgid, 32);
 +}
 +
@@ -136,24 +136,35 @@ start its account over when it changes hands. There are 256 slots per class.
  }
  
 -static inline u8 adios_submitter(void)
--{
--	return adios_index(task_tgid_nr(current), 0);
 +static inline u32 adios_submitter(void)
-+{
+ {
+-	return adios_index(task_tgid_nr(current), 0);
 +	return adios_flow_id(0);
  }
  
  static inline struct cgroup_subsys_state *adios_bio_css(struct bio *bio)
-@@ -1119,7 +1174,7 @@
+@@ -1120,7 +1175,10 @@
  {
  	struct adios_data *ad = data->q->elevator->elevator_data;
  	enum adios_class cls = adios_class(get_current_ioprio());
 -	const struct adios_flow *f = &ad->flows[cls][adios_submitter()];
-+	const struct adios_flow *f = &ad->flows[cls][adios_find_slot(ad, cls, adios_submitter())];
++	u32 id = adios_submitter();
++	u8 slot = adios_find_slot(ad, cls, id);
++	unsigned int queued = READ_ONCE(ad->owner[cls][slot]) == id ?
++			      READ_ONCE(ad->flows[cls][slot].queued) : 0;
  	unsigned int others = READ_ONCE(ad->busy[ADIOS_RT]) +
  			      READ_ONCE(ad->busy[ADIOS_BE]);
  	unsigned int part = data->q->nr_requests /
-@@ -1177,7 +1232,8 @@
+@@ -1128,7 +1186,7 @@
+ 
+ 	if (cls == ADIOS_IDLE && others)
+ 		part >>= 3;
+-	if (READ_ONCE(f->queued) >= max(part, 1U))
++	if (queued >= max(part, 1U))
+ 		data->shallow_depth = adios_over_depth(ad);
+ 	else if (!(op_is_sync(opf) && !op_is_write(opf)))
+ 		data->shallow_depth = ad->async_depth;
+@@ -1178,7 +1236,8 @@
  	BUILD_BUG_ON(sizeof(*ar) > sizeof(rq->elv.priv));
  	ar->own = 0;
  	ar->induced = 0;
@@ -163,7 +174,7 @@ start its account over when it changes hands. There are 256 slots per class.
  	ar->cls = ADIOS_BE;
  	ar->flags = 0;
  }
-@@ -1199,7 +1255,8 @@
+@@ -1200,7 +1259,8 @@
  	if (cgid)
  		weight = max(1U, weight * cg_weight / ADIOS_CG_WEIGHT_DFL);
  	/* Requests are inserted by the task that issued them. */
@@ -173,7 +184,7 @@ start its account over when it changes hands. There are 256 slots per class.
  	f = adios_flow(ad, rq);
  	f->cls = ar->cls;
  	f->weight = weight;
-@@ -1252,7 +1309,7 @@
+@@ -1253,7 +1313,7 @@
  {
  	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
  

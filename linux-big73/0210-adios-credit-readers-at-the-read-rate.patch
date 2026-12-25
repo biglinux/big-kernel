@@ -4,7 +4,7 @@ Subject: [PATCH] block: adios: give a returning reader one window of credit
 
 A flow that comes back may start one window of device time behind its
 class's clock. The credit was computed at the write rate while reads are
-charged 28/1024 of it, so a new reader started some 36 windows ahead and
+charged 36/1024 of it, so a new reader started some 28 windows ahead and
 held back every other flow until it had used them.
 ---
 --- a/block/adios.c

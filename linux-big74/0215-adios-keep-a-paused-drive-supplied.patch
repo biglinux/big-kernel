@@ -8,6 +8,7 @@ request, and the drive completes about 9 per second instead of 60 or more.
 
 Let two requests through whatever they are predicted to cost, and more once
 nothing has completed for four windows. Rotational disks keep one.
+A requeue is not progress: only a completion ends a pause.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
@@ -36,20 +37,19 @@ nothing has completed for four windows. Rotational disks keep one.
  	u64 last_busy[ADIOS_CLASSES];	/* last completion per class */
  
  	struct adios_flow *wait_for;	/* flow we may hold the device for */
-@@ -921,6 +932,7 @@
+@@ -921,6 +932,8 @@
  	adios_rq(rq)->flags &= ~ADIOS_RQ_FLIGHT;
  
  	ad->flight--;
-+	ad->progress = now;
++	if (completed)
++		ad->progress = max(ad->progress, now);
  	ad->flight_cost -= adios_cost(adios_rq(rq));
  	f->flight--;
  	if (!f->flight && !f->queued)
-@@ -1011,6 +1023,18 @@
- 
- 	waited = now - w->idle_since;
+@@ -1013,6 +1026,18 @@
  	return waited < limit ? limit - waited : 0;
-+}
-+
+ }
+ 
 +/* How many requests may be in flight even if @rq of @f does not fit the window. */
 +static u32 adios_flight_min(struct adios_data *ad, struct adios_flow *f,
 +			    struct request *rq, u64 now)
@@ -60,10 +60,12 @@ nothing has completed for four windows. Rotational disks keep one.
 +		return ADIOS_FLIGHT_MIN;
 +	return adios_urgent(rq->cmd_flags) ? ADIOS_STALL_FLIGHT_URGENT :
 +					     ADIOS_STALL_FLIGHT;
- }
- 
++}
++
  static struct request *adios_dispatch_request(struct blk_mq_hw_ctx *hctx)
-@@ -1093,7 +1117,8 @@
+ {
+ 	struct adios_data *ad = hctx->queue->elevator->elevator_data;
+@@ -1094,7 +1119,8 @@
  		}
  	}
  
@@ -73,7 +75,7 @@ nothing has completed for four windows. Rotational disks keep one.
  		ad->stats.held_window++;
  		ad->held = true;
  		rq = NULL;
-@@ -1119,7 +1144,8 @@
+@@ -1120,7 +1146,8 @@
  		adios_flow_settle(ad, f);
  
  	adios_rq(rq)->flags |= ADIOS_RQ_FLIGHT;

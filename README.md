@@ -85,7 +85,8 @@ The **A**daptive **D**eadline **I/O** **S**cheduler learns the latency of each
 disk and adjusts its scheduling to it. It matters when the disk is contended — a
 game loading while Steam downloads an update or the system indexes files — which
 is when loading hitches appear. It shares the disk between programs and keeps
-only about 2 ms of work inside an SSD or NVMe drive, so a program that opens
+only about 2 ms of work inside an SSD or NVMe drive (up to 8 ms where single
+requests take longer than 1 ms), so a program that opens
 beside a heavy copy or download does not wait behind it; a large write gets less
 of the disk while others read. It is the kernel's default I/O scheduler in
 linux-big (see [System tuning stays in BigLinux](#system-tuning-stays-in-biglinux)).
@@ -101,11 +102,11 @@ own 15% floor (`vm.anon_min_ratio`), so a build or a large download pays for its
 own memory instead of the desktop's. Upstream's default is a hard floor instead
 (`vm.clean_min_ratio`): once swap is full it leaves nothing to reclaim, kswapd
 gives up, and it can stay stopped long after the memory is free again, with every
-program reclaiming for itself. Measured on a
-4-core laptop with 4 GB, a video beside six compilers waited for the disk about
-half as long as without le9uo and the desktop's own programs about a third; the
-build did about 16% less work in the same minute. On a 34 GB machine a similar
-setting took file refaults nearly to zero at no cost to the build.
+program reclaiming for itself. Measured on a 4-core laptop with 4 GB, a video
+beside six compilers waited for the disk about half as long as without le9uo,
+and the desktop's own programs about a third as long; the build did about 16%
+less work in the same minute. On a 34 GB machine, protecting only the page cache
+took file refaults nearly to zero at no cost to the build.
 
 linux-big also keeps shrinking the slab caches while le9uo protects the rest,
 which XanMod's version stops doing once swap is off or full. Without swap, the
@@ -205,10 +206,10 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0211-adios-do-not-charge-device-pauses` | a pause of the drive is not charged to the program whose request completes next (BigLinux) |
 | `0212-adios-keep-flows-in-order` | light readers are not queued behind heavy ones, and a busy program's threads do not line up for a single request slot (BigLinux) |
 | `0213-adios-two-millisecond-window` | 2 ms of work in flight on SSD and NVMe instead of 16 (BigLinux) |
-| `0214-adios-give-each-flow-its-own-slot` | a program never pays for the writes of another one that landed in the same slot (BigLinux) |
+| `0214-adios-give-each-flow-its-own-slot` | each program has a slot of its own, so it does not pay for the writes of another (BigLinux) |
 | `0215-adios-keep-a-paused-drive-supplied` | an SSD that pauses still gets several requests at once, which it serves together (BigLinux) |
-| `0216-adios-small-corrections` | a requeued request no longer ends a pause, and costs and queue limits are judged from the right samples and process (BigLinux) |
-| `0217-adios-window-follows-latency` | a virtual or network disk that takes 2 ms or more per request keeps its throughput (BigLinux) |
+| `0216-adios-learn-from-sound-samples` | one odd request no longer distorts how long ADIOS expects the next ones to take (BigLinux) |
+| `0217-adios-window-follows-latency` | a virtual or network disk that takes more than about 1 ms per request keeps its throughput (BigLinux) |
 | `0218-block-keep-queued-discards-in-the-scheduler` | adjacent TRIM requests no longer crash or hang the kernel under `mq-deadline`, BFQ or ADIOS (BigLinux) |
 | `0219-adios-order-without-statistics` | ADIOS keeps its order when I/O statistics are off (BigLinux) |
 | `0220-adios-keep-small-saves-going` | a small save beside a big writer and readers no longer hangs for seconds on SSD and NVMe (BigLinux) |
@@ -558,7 +559,7 @@ A few of the modules need something more:
   `Missing ENDBR`. `grep -w ibt /proc/cpuinfo` prints something when the
   processor has it. In that case add `ibt=off` to `GRUB_CMDLINE_LINUX_DEFAULT`
   in `/etc/default/grub`, run `sudo update-grub` and restart. This turns that
-  protection off for the whole kernel, so leave it on everywhere else.
+  protection off for the whole kernel, so do not add `ibt=off` on other machines.
   **broadcom-wl** also carries closed code from before IBT and may need the
   same; that has not been tested on a Broadcom card.
 

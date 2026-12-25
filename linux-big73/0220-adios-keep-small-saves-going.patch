@@ -7,7 +7,7 @@ writer behind the reads, they kept every place, and a 4 KiB save with fdatasync
 waited about 9 s without ever reaching the scheduler.
 
 Let ADIOS take synchronous writes past the throttling and charge them four times
-what a read costs, instead of 36. Other writes are throttled as before.
+what a read costs, instead of 28. Other writes are throttled as before.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c

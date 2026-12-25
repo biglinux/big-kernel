@@ -7,6 +7,8 @@ virtual or network disk that answers in 2 ms gave 400 MB/s instead of 5000.
 
 Let the window follow twice the lowest latency the device showed, up to four
 times its size. Devices faster than half a window keep the window they had.
+The size of a request counts too: a SATA SSD that serves large reads alone
+also gets a longer window.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c

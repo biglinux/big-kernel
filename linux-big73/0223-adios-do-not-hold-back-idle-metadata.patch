@@ -7,8 +7,7 @@ disk busy. On btrfs every fsync waits for the same log commit, so a save of
 one idle-class program, such as a file indexer, stopped the saves of all
 programs for that long.
 
-Serve metadata as the ordinary class whoever issues it. Data of the idle
-class still waits.
+Serve metadata of the idle class as the ordinary class. Its data still waits.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
