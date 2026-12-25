@@ -138,7 +138,33 @@ save does not merge into a write nobody waits for, which may be put off.
  	/*
  	 * A flow keeps its turn for a small part of the window before it is
  	 * moved back in line: on a fast device that is hundreds of requests
-@@ -1385,13 +1397,16 @@
+@@ -1342,6 +1354,15 @@
+ 	f->weight = weight;
+ }
+ 
++/*
++ * Whether @rq may join a queued request as it is inserted. The block layer
++ * does not ask adios_allow_merge() there, so what that may refuse stays out.
++ */
++static bool adios_insert_merge(struct request *rq)
++{
++	return !op_is_write(rq->cmd_flags) || !op_is_sync(rq->cmd_flags);
++}
++
+ static void adios_insert_requests(struct blk_mq_hw_ctx *hctx,
+ 				  struct list_head *list, blk_insert_t insert_flags)
+ {
+@@ -1365,7 +1386,8 @@
+ 			list_add_tail(&rq->queuelist, &ad->head);
+ 			continue;
+ 		}
+-		if (blk_mq_sched_try_insert_merge(q, rq, &free))
++		if (adios_insert_merge(rq) &&
++		    blk_mq_sched_try_insert_merge(q, rq, &free))
+ 			continue;
+ 
+ 		adios_predict(ad, rq, false);
+@@ -1385,13 +1407,16 @@
  
  /*
   * Merging. A bio joins a request only of its own flow, so that the charge
@@ -156,7 +182,7 @@ save does not merge into a write nobody waits for, which may be put off.
  	return adios_rq(rq)->id == adios_flow_id(cgid);
  }
  
-@@ -1467,12 +1482,12 @@
+@@ -1467,12 +1492,12 @@
  		*induced += (*cell - *induced) >> 3;
  		/* The flow before pays for it, in place of what it paid ahead. */
  		blame = clamp_t(s64, excess, 0, t);
@@ -172,7 +198,7 @@ save does not merge into a write nobody waits for, which may be put off.
  
  	/*
  	 * Picked by an old place, a flow would pull the class's clock past the
-@@ -1492,6 +1507,7 @@
+@@ -1492,6 +1517,7 @@
  
  	ad->prev = f;
  	ad->prev_op = op;
@@ -180,7 +206,7 @@ save does not merge into a write nobody waits for, which may be put off.
  	ad->prev_induced = (u32)ar->induced << ADIOS_INDUCED_UNIT;
  
  	adios_sample(ad, op, among, bytes, line ? ns : t, line, clean);
-@@ -1612,6 +1628,7 @@
+@@ -1612,6 +1638,7 @@
  	blk_stat_enable_accounting(q);
  
  	eq->elevator_data = ad;

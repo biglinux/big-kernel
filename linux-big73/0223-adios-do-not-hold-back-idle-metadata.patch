@@ -51,7 +51,18 @@ and the two do not merge once queued.
  		level = IOPRIO_BE_NORM;
  	weight = IOPRIO_NR_LEVELS - level;
  	if (rq->bio)
-@@ -1414,9 +1417,9 @@
+@@ -1376,7 +1379,9 @@
+  */
+ static bool adios_insert_merge(struct request *rq)
+ {
+-	return !op_is_write(rq->cmd_flags) || !op_is_sync(rq->cmd_flags);
++	if (op_is_write(rq->cmd_flags) && op_is_sync(rq->cmd_flags))
++		return false;
++	return IOPRIO_PRIO_CLASS(req_get_ioprio(rq)) != IOPRIO_CLASS_IDLE;
+ }
+ 
+ static void adios_insert_requests(struct blk_mq_hw_ctx *hctx,
+@@ -1424,9 +1429,9 @@
  }
  
  /*
@@ -64,7 +75,7 @@ and the two do not merge once queued.
   */
  static bool adios_allow_merge(struct request_queue *q, struct request *rq,
  			      struct bio *bio)
-@@ -1425,7 +1428,8 @@
+@@ -1435,7 +1440,8 @@
  
  	if (op_is_sync(bio->bi_opf) && !op_is_sync(rq->cmd_flags))
  		return false;

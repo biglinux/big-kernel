@@ -16,7 +16,7 @@ tools do not see how long a request waits in ADIOS.
  #include "elevator.h"
  #include "blk.h"
  #include "blk-cgroup.h"
-@@ -1388,12 +1390,14 @@
+@@ -1397,6 +1399,7 @@
  			rq->start_time_ns = now;
  
  		if (insert_flags & BLK_MQ_INSERT_AT_HEAD) {
@@ -24,7 +24,8 @@ tools do not see how long a request waits in ADIOS.
  			list_add_tail(&rq->queuelist, &ad->head);
  			continue;
  		}
- 		if (blk_mq_sched_try_insert_merge(q, rq, &free))
+@@ -1404,6 +1407,7 @@
+ 		    blk_mq_sched_try_insert_merge(q, rq, &free))
  			continue;
  
 +		trace_block_rq_insert(rq);

@@ -126,7 +126,7 @@ heavy reader made the saves of others several times slower.
  	if (cgid)
  		weight = max(1U, weight * cg_weight / ADIOS_CG_WEIGHT_DFL);
  	/* Requests are inserted by the task that issued them. */
-@@ -1403,7 +1417,7 @@
+@@ -1413,7 +1427,7 @@
  static bool adios_allow_merge(struct request_queue *q, struct request *rq,
  			      struct bio *bio)
  {
