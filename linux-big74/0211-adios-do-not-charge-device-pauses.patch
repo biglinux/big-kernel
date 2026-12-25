@@ -1,0 +1,31 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Wed, 23 Dec 2026 16:00:00 -0300
+Subject: [PATCH] block: adios: do not charge a device pause to one flow
+
+When the drive stops for a while, the request that completes next was
+charged for the whole pause, and the cost model learned it. The flow then
+waited, and predictions stayed too high, long after the drive was back.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -1288,7 +1288,9 @@
+  * flow was charged a prediction when the request was dispatched, and now
+  * pays the difference to what it really took. If it followed a request of
+  * another flow, the time beyond its own line is that request's doing, as
+- * far as the mean says, and is not its to pay.
++ * far as the mean says, and is not its to pay. A device that pauses for much
++ * longer than that is nobody's doing: past one window, more than four times
++ * the line is neither charged nor learned.
+  */
+ static void adios_settle(struct adios_data *ad, struct request *rq, u64 ns,
+ 			 bool among)
+@@ -1300,7 +1302,8 @@
+ 	u32 line = adios_line_time(ad, op, among, bytes);
+ 	s64 *seek = &ad->seek[op][ar->seek], *level = &ad->level[op];
+ 	bool clean = !p || p == f;
+-	s64 t = ns, excess = 0, blame = 0, pred;
++	s64 t = min_t(u64, ns, max(4ULL * line, ad->window));
++	s64 excess = 0, blame = 0, pred;
+ 
+ 	if (!clean) {
+ 		unsigned int before = adios_kind(ad->prev_op);

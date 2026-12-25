@@ -84,7 +84,11 @@ machines with many cores and workloads with many threads.
 The **A**daptive **D**eadline **I/O** **S**cheduler learns the latency of each
 disk and adjusts its scheduling to it. It matters when the disk is contended — a
 game loading while Steam downloads an update or the system indexes files — which
-is when loading hitches appear. It is the kernel's default I/O scheduler in
+is when loading hitches appear. It shares the disk between programs and keeps
+only about 2 ms of work inside an SSD or NVMe drive (up to 8 ms where single
+requests take longer than 1 ms), so a program that opens
+beside a heavy copy or download does not wait behind it; a large write gets less
+of the disk while others read. It is the kernel's default I/O scheduler in
 linux-big (see [System tuning stays in BigLinux](#system-tuning-stays-in-biglinux)).
 
 ### le9uo — the desktop stays in memory
@@ -92,14 +96,17 @@ linux-big (see [System tuning stays in BigLinux](#system-tuning-stays-in-biglinu
 Under memory pressure the kernel reclaims whatever looks oldest, and on a
 desktop that is often what the person is looking at: the video player's
 libraries, the compositor's pages, the file cache of the app in front. le9uo
-keeps clean page cache out of reclaim while it is under 15% of the node's RAM
-(`vm.clean_min_ratio`), and anonymous memory under its own 15% floor
-(`vm.anon_min_ratio`) while the page cache is above its floor, so a build or a
-large download pays for its own memory instead of the desktop's. Measured on a
-4-core laptop with 4 GB, a video beside six compilers stalled on memory 5-10
-times less and the compositor stopped faulting; the build did about 20% less
-work in the same minute. On a 34 GB machine file refaults fell to zero at no
-cost to the build.
+spares clean page cache while it is under 15% of the node's RAM and other memory
+can still be freed (`vm.clean_low_ratio`), and keeps anonymous memory under its
+own 15% floor (`vm.anon_min_ratio`), so a build or a large download pays for its
+own memory instead of the desktop's. Upstream's default is a hard floor instead
+(`vm.clean_min_ratio`): once swap is full it leaves nothing to reclaim, kswapd
+gives up, and it can stay stopped long after the memory is free again, with every
+program reclaiming for itself. Measured on a 4-core laptop with 4 GB, a video
+beside six compilers waited for the disk about half as long as without le9uo,
+and the desktop's own programs about a third as long; the build did about 16%
+less work in the same minute. On a 34 GB machine, protecting only the page cache
+took file refaults nearly to zero at no cost to the build.
 
 linux-big also keeps shrinking the slab caches while le9uo protects the rest,
 which XanMod's version stops doing once swap is off or full. Without swap, the
@@ -194,8 +201,21 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 
 | Patch | Version |
 |---|---|
-| `0201-block-adios` | ADIOS 3.3.0r3 (3.3.0r2 on 7.2) |
-| `0210-adios-keep-requests-without-memory` | a fix on top of it: a request is queued even when memory for its deadline group runs out, instead of being lost and hanging its program (BigLinux) |
+| `0201-block-adios` | ADIOS 4.0.0-rc1 (3.3.0r2 on 7.2) |
+| `0210-adios-credit-readers-at-the-read-rate` | a program that starts reading does not hold back all the others (BigLinux) |
+| `0211-adios-do-not-charge-device-pauses` | a pause of the drive is not charged to the program whose request completes next (BigLinux) |
+| `0212-adios-keep-flows-in-order` | light readers are not queued behind heavy ones, and a busy program's threads do not line up for a single request slot (BigLinux) |
+| `0213-adios-two-millisecond-window` | 2 ms of work in flight on SSD and NVMe instead of 16 (BigLinux) |
+| `0214-adios-give-each-flow-its-own-slot` | each program has a slot of its own, so it does not pay for the writes of another (BigLinux) |
+| `0215-adios-keep-a-paused-drive-supplied` | an SSD that pauses still gets several requests at once, which it serves together (BigLinux) |
+| `0216-adios-learn-from-sound-samples` | one odd request no longer distorts how long ADIOS expects the next ones to take (BigLinux) |
+| `0217-adios-window-follows-latency` | a virtual or network disk that takes more than about 1 ms per request keeps its throughput (BigLinux) |
+| `0218-block-keep-queued-discards-in-the-scheduler` | adjacent TRIM requests no longer crash or hang the kernel under `mq-deadline`, BFQ or ADIOS (BigLinux) |
+| `0219-adios-order-without-statistics` | ADIOS keeps its order when I/O statistics are off (BigLinux) |
+| `0220-adios-keep-small-saves-going` | a small save beside a big writer and readers no longer hangs for seconds on SSD and NVMe (BigLinux) |
+| `0221-adios-follow-io-weight-on-hard-disks` | on a hard disk the program in use gets the larger share its `io.weight` asks for (BigLinux) |
+| `0222-adios-trace-insertion` | `blktrace` and `bpftrace` see how long a request waits in ADIOS (BigLinux) |
+| `0223-adios-do-not-hold-back-idle-metadata` | a program with idle I/O priority no longer stops the saves of all others for up to 10 seconds on Btrfs (BigLinux) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory and input**
@@ -533,16 +553,26 @@ A few of the modules need something more:
   (`displaylink` from the AUR) brings the rest.
 - **nct6687d** and **hid-tmff2** blacklist the in-kernel driver they replace
   (`nct6683`, `hid_thrustmaster`).
+- **nvidia-390xx** does not load on a processor with Indirect Branch Tracking
+  (IBT: Intel 11th generation and newer) unless the kernel starts with
+  `ibt=off`. NVIDIA's closed code predates IBT, so the kernel stops it and logs
+  `Missing ENDBR`. `grep -w ibt /proc/cpuinfo` prints something when the
+  processor has it. In that case add `ibt=off` to `GRUB_CMDLINE_LINUX_DEFAULT`
+  in `/etc/default/grub`, run `sudo update-grub` and restart. This turns that
+  protection off for the whole kernel, so do not add `ibt=off` on other machines.
+  **broadcom-wl** also carries closed code from before IBT and may need the
+  same; that has not been tested on a Broadcom card.
 
 They are built with dkms from the driver packages in Manjaro's repositories —
 no driver code lives here — and each one depends on one exact kernel and
-one exact driver version. Five come from no package in Manjaro, but from their
-GitHub repositories:
+one exact driver version. Six follow their GitHub repositories instead of a
+Manjaro package:
 
 | Module | Source | Follows |
 |---|---|---|
 | xone | [OpenGamingCollective/xonedo](https://github.com/OpenGamingCollective/xonedo), the Open Gaming Collective's fork of xone | its highest version tag |
 | xpadneo | [atar-axis/xpadneo](https://github.com/atar-axis/xpadneo) | its latest release |
+| r8168 | [mtorromeo/r8168](https://github.com/mtorromeo/r8168), a copy of Realtek's driver | its latest release |
 | evdi | [DisplayLink/evdi](https://github.com/DisplayLink/evdi) | its latest release |
 | nct6687d | [Fred78290/nct6687d](https://github.com/Fred78290/nct6687d) | its newest commit, which has no releases |
 | hid-tmff2 | [Kimplul/hid-tmff2](https://github.com/Kimplul/hid-tmff2), with hid-tminit | its latest release |

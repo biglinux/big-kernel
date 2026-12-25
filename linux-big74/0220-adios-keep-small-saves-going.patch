@@ -1,0 +1,268 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Thu, 24 Dec 2026 13:50:00 -0300
+Subject: [PATCH] block: adios: keep small saves going beside heavy I/O
+
+Writeback throttling lets few writes in at a time. ADIOS held those of a big
+writer behind the reads, they kept every place, and a 4 KiB save with fdatasync
+waited about 9 s without ever reaching the scheduler.
+
+Let ADIOS take synchronous writes past the throttling and charge them four times
+what a read costs, instead of 28. Other writes are throttled as before. A
+save does not merge into a write nobody waits for, which may be put off.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -164,6 +164,8 @@
+  */
+ #define ADIOS_CHARGE_ONE		1024
+ #define ADIOS_READ_PRIORITY	15
++/* A write somebody waits for costs as much as this many reads. */
++#define ADIOS_SAVE_READS	4
+ 
+ static const u32 adios_prio_to_wmult[40] = {
+  /* -20 */     88761,     71755,     56483,     46273,     36291,
+@@ -242,7 +244,7 @@
+ 	u16 flight;
+ 	u16 weight;		/* 1..8 from the ioprio, times the cgroup's / 100 */
+ 	u8  cls;
+-	u8  last_op;
++	u32 last_rate;		/* what its last request was charged at */
+ 	bool active;
+ };
+ 
+@@ -312,7 +314,8 @@
+ 	s64 induced[2];			/* by a read, by anything else; ns */
+ 	struct adios_flow *prev;		/* whose request completed last, */
+ 	u32 prev_induced;		/* what it was charged for costing others, */
+-	u8 prev_op;			/* and what it was */
++	u8 prev_op;			/* what it was, */
++	u32 prev_rate;			/* and what it was charged at */
+ 	struct timer_list fit_timer;
+ 
+ 	struct adios_stats stats;
+@@ -814,17 +817,29 @@
+ 	return n ? rb_entry(n, struct request, rb_node) : NULL;
+ }
+ 
++/* How much a unit of device time costs the flow of @rq. */
++static inline u32 adios_rate(const struct adios_data *ad,
++			     const struct request *rq)
++{
++	enum adios_op op = adios_op(rq->cmd_flags);
++
++	if (op == ADIOS_READ)
++		return ad->read_charge;
++	if (op == ADIOS_WRITE && op_is_sync(rq->cmd_flags))
++		return min_t(u32, ADIOS_SAVE_READS * ad->read_charge,
++			     ADIOS_CHARGE_ONE);
++	return ADIOS_CHARGE_ONE;
++}
++
+ /*
+- * Charge @f for @ns of device time spent on an operation of type @op.
++ * Charge @f for @ns of device time at @rate.
+  * @ns is negative when an earlier charge turned out too high. An active
+  * flow keeps its place until adios_flow_settle() moves it.
+  */
+ static inline void adios_charge(struct adios_data *ad, struct adios_flow *f,
+-				enum adios_op op, s64 ns)
++				u32 rate, s64 ns)
+ {
+-	s64 charge = op == ADIOS_READ ? ad->read_charge : ADIOS_CHARGE_ONE;
+-
+-	f->vtime += div_s64(ns * charge, f->weight);
++	f->vtime += div_s64(ns * rate, f->weight);
+ }
+ 
+ /* Put an active flow where its charges say it belongs. */
+@@ -839,14 +854,12 @@
+ 
+ /*
+  * How far behind the class's clock a returning flow may start: one window of
+- * device time, at the rate @op is charged.
++ * device time, at the rate its request is charged.
+  */
+ static inline u64 adios_credit(struct adios_data *ad, struct adios_flow *f,
+-			       enum adios_op op)
++			       u32 rate)
+ {
+-	u32 charge = op == ADIOS_READ ? ad->read_charge : ADIOS_CHARGE_ONE;
+-
+-	return div_u64(ad->window * charge, f->weight);
++	return div_u64(ad->window * rate, f->weight);
+ }
+ 
+ static void adios_add(struct adios_data *ad, struct request *rq, u64 now)
+@@ -897,7 +910,7 @@
+ 	}
+ 
+ 	if (!f->active) {
+-		u64 floor = ad->vclock[f->cls] - adios_credit(ad, f, op);
++		u64 floor = ad->vclock[f->cls] - adios_credit(ad, f, adios_rate(ad, rq));
+ 
+ 		if ((s64)(f->vtime - floor) < 0)
+ 			f->vtime = floor;
+@@ -1093,7 +1106,6 @@
+ 	struct request *rq;
+ 	unsigned long flags;
+ 	u64 now, left, window;
+-	enum adios_op op;
+ 
+ 	spin_lock_irqsave(&ad->lock, flags);
+ 	now = ktime_get_ns();
+@@ -1131,7 +1143,7 @@
+ 			 * @w's, whether or not it came back, and @w pays for
+ 			 * it as for the work it was kept free for.
+ 			 */
+-			adios_charge(ad, w, w->last_op, now - ad->wait_since);
++			adios_charge(ad, w, w->last_rate, now - ad->wait_since);
+ 			adios_flow_settle(ad, w);
+ 			ad->waiting = false;
+ 			if (w == f)
+@@ -1175,15 +1187,15 @@
+ 		goto out;
+ 	}
+ 
+-	op = adios_op(rq->cmd_flags);
+ 	/* By the key it was picked for: charges since then are its own. */
+ 	if ((s64)(f->vkey - ad->vclock[f->cls]) > 0)
+ 		ad->vclock[f->cls] = f->vkey;
+ 	adios_unlink(ad, f, rq);
+ 	if (!f->queued)
+ 		adios_flow_dequeue(ad, f);
+-	adios_charge(ad, f, op, max_t(u32, adios_cost(adios_rq(rq)), ADIOS_COST_MIN));
+-	f->last_op = op;
++	f->last_rate = adios_rate(ad, rq);
++	adios_charge(ad, f, f->last_rate,
++		     max_t(u32, adios_cost(adios_rq(rq)), ADIOS_COST_MIN));
+ 	/*
+ 	 * A flow keeps its turn for a small part of the window before it is
+ 	 * moved back in line: on a fast device that is hundreds of requests
+@@ -1342,6 +1354,15 @@
+ 	f->weight = weight;
+ }
+ 
++/*
++ * Whether @rq may join a queued request as it is inserted. The block layer
++ * does not ask adios_allow_merge() there, so what that may refuse stays out.
++ */
++static bool adios_insert_merge(struct request *rq)
++{
++	return !op_is_write(rq->cmd_flags) || !op_is_sync(rq->cmd_flags);
++}
++
+ static void adios_insert_requests(struct blk_mq_hw_ctx *hctx,
+ 				  struct list_head *list, blk_insert_t insert_flags)
+ {
+@@ -1365,7 +1386,8 @@
+ 			list_add_tail(&rq->queuelist, &ad->head);
+ 			continue;
+ 		}
+-		if (blk_mq_sched_try_insert_merge(q, rq, &free))
++		if (adios_insert_merge(rq) &&
++		    blk_mq_sched_try_insert_merge(q, rq, &free))
+ 			continue;
+ 
+ 		adios_predict(ad, rq, false);
+@@ -1385,13 +1407,16 @@
+ 
+ /*
+  * Merging. A bio joins a request only of its own flow, so that the charge
+- * goes to whoever caused the work.
++ * goes to whoever caused the work, and never one that is waited for joins one
++ * that is not, which may be put off for seconds.
+  */
+ static bool adios_allow_merge(struct request_queue *q, struct request *rq,
+ 			      struct bio *bio)
+ {
+ 	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
+ 
++	if (op_is_sync(bio->bi_opf) && !op_is_sync(rq->cmd_flags))
++		return false;
+ 	return adios_rq(rq)->id == adios_flow_id(cgid);
+ }
+ 
+@@ -1467,12 +1492,12 @@
+ 		*induced += (*cell - *induced) >> 3;
+ 		/* The flow before pays for it, in place of what it paid ahead. */
+ 		blame = clamp_t(s64, excess, 0, t);
+-		adios_charge(ad, p, ad->prev_op, blame - ad->prev_induced);
++		adios_charge(ad, p, ad->prev_rate, blame - ad->prev_induced);
+ 	} else if (p) {
+ 		/* It followed one of its own: that one cost nobody anything. */
+-		adios_charge(ad, p, ad->prev_op, -(s64)ad->prev_induced);
++		adios_charge(ad, p, ad->prev_rate, -(s64)ad->prev_induced);
+ 	}
+-	adios_charge(ad, f, op, t - blame - ar->own);
++	adios_charge(ad, f, adios_rate(ad, rq), t - blame - ar->own);
+ 
+ 	/*
+ 	 * Picked by an old place, a flow would pull the class's clock past the
+@@ -1492,6 +1517,7 @@
+ 
+ 	ad->prev = f;
+ 	ad->prev_op = op;
++	ad->prev_rate = adios_rate(ad, rq);
+ 	ad->prev_induced = (u32)ar->induced << ADIOS_INDUCED_UNIT;
+ 
+ 	adios_sample(ad, op, among, bytes, line ? ns : t, line, clean);
+@@ -1612,6 +1638,7 @@
+ 	blk_stat_enable_accounting(q);
+ 
+ 	eq->elevator_data = ad;
++	set_bit(ELEVATOR_FLAG_SYNC_WRITES, &eq->flags);
+ 	q->elevator = eq;
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+ 	q->async_depth = adios_default_async_depth(q);
+--- a/block/blk-wbt.c
++++ b/block/blk-wbt.c
+@@ -598,7 +598,20 @@
+ 	rq_qos_wait(rqw, &data, wbt_inflight_cb, wbt_cleanup_cb);
+ }
+ 
+-static inline bool wbt_should_throttle(struct bio *bio)
++/*
++ * Writes that wait in the scheduler behind reads keep their places here. A small
++ * save must not queue for one of those when the scheduler can tell it apart. The
++ * answer changes only while the queue is frozen, so the counts stay balanced.
++ */
++static inline bool wbt_scheduler_takes(struct rq_wb *rwb, struct bio *bio)
++{
++	struct elevator_queue *e = rwb->rqos.disk->queue->elevator;
++
++	return op_is_sync(bio->bi_opf) && e &&
++	       test_bit(ELEVATOR_FLAG_SYNC_WRITES, &e->flags);
++}
++
++static inline bool wbt_should_throttle(struct rq_wb *rwb, struct bio *bio)
+ {
+ 	switch (bio_op(bio)) {
+ 	case REQ_OP_WRITE:
+@@ -608,7 +621,7 @@
+ 		if ((bio->bi_opf & (REQ_SYNC | REQ_IDLE)) ==
+ 		    (REQ_SYNC | REQ_IDLE))
+ 			return false;
+-		fallthrough;
++		return !wbt_scheduler_takes(rwb, bio);
+ 	case REQ_OP_DISCARD:
+ 		return true;
+ 	default:
+@@ -625,7 +638,7 @@
+ 
+ 	if (bio_op(bio) == REQ_OP_READ) {
+ 		flags = WBT_READ;
+-	} else if (wbt_should_throttle(bio)) {
++	} else if (wbt_should_throttle(rwb, bio)) {
+ 		if (bio->bi_opf & REQ_SWAP)
+ 			flags |= WBT_SWAP;
+ 		if (bio_op(bio) == REQ_OP_DISCARD)
+--- a/block/elevator.h
++++ b/block/elevator.h
+@@ -156,6 +156,7 @@
+ 
+ #define ELEVATOR_FLAG_REGISTERED	0
+ #define ELEVATOR_FLAG_DYING		1
++#define ELEVATOR_FLAG_SYNC_WRITES	2	/* wants them past writeback throttling */
+ 
+ /*
+  * block elevator interface

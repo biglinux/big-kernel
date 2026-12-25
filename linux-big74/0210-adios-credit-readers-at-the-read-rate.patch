@@ -1,0 +1,40 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Wed, 23 Dec 2026 16:00:00 -0300
+Subject: [PATCH] block: adios: give a returning reader one window of credit
+
+A flow that comes back may start one window of device time behind its
+class's clock. The credit was computed at the write rate while reads are
+charged 36/1024 of it, so a new reader started some 28 windows ahead and
+held back every other flow until it had used them.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -758,10 +758,16 @@
+ 	}
+ }
+ 
+-/* How far behind the class's clock a returning flow may start. */
+-static inline u64 adios_credit(struct adios_data *ad, struct adios_flow *f)
++/*
++ * How far behind the class's clock a returning flow may start: one window of
++ * device time, at the rate @op is charged.
++ */
++static inline u64 adios_credit(struct adios_data *ad, struct adios_flow *f,
++			       enum adios_op op)
+ {
+-	return div_u64(ad->window * ADIOS_CHARGE_ONE, f->weight);
++	u32 charge = op == ADIOS_READ ? ad->read_charge : ADIOS_CHARGE_ONE;
++
++	return div_u64(ad->window * charge, f->weight);
+ }
+ 
+ static void adios_add(struct adios_data *ad, struct request *rq, u64 now)
+@@ -811,7 +817,7 @@
+ 	}
+ 
+ 	if (!f->active) {
+-		u64 floor = ad->vclock[f->cls] - adios_credit(ad, f);
++		u64 floor = ad->vclock[f->cls] - adios_credit(ad, f, op);
+ 
+ 		if ((s64)(f->vtime - floor) < 0)
+ 			f->vtime = floor;

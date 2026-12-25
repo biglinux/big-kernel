@@ -1,0 +1,131 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Wed, 23 Dec 2026 16:00:00 -0300
+Subject: [PATCH] block: adios: keep flows in order and let them share tags
+
+Charges made at completion changed a flow's vtime but not its place. Picked
+by the old place, it pulled the class's clock to its new vtime, and light
+readers that came back next were queued behind all the others: a 4K read
+could wait while a thousand other requests went ahead. Move the flow when
+it is charged, and advance the clock by the place it was picked for.
+
+A flow over its part of the tags could use a single one, so the threads of
+a busy program lined up behind each other. Let such flows share half of the
+asynchronous depth.
+
+Also keep a hold with the flow that pays for it, and do not let completions
+that race on the lock move last_done back or count as a long think time.
+Read the clock for dispatch under the lock, so that it is not behind them.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -807,7 +807,8 @@
+ 		ad->busy[f->cls]++;
+ 	if (!f->queued++ && !f->flight && f->idle_since) {
+ 		/* It was idle: learn how long it takes to come back. */
+-		u64 gap = min_t(u64, now - f->idle_since, ADIOS_THINK_MAX);
++		u64 gap = now > f->idle_since ?
++			  min_t(u64, now - f->idle_since, ADIOS_THINK_MAX) : 0;
+ 
+ 		if (gap < f->think)
+ 			f->think = (f->think + gap) >> 1;
+@@ -875,8 +876,11 @@
+ 	ad->last_busy[f->cls] = now;
+ 	if (!f->flight && !f->queued) {
+ 		f->idle_since = now;
+-		/* An issuer that waited for this is likely to follow up. */
+-		if (op_is_sync(rq->cmd_flags))
++		/*
++		 * An issuer that waited for this is likely to follow up. A hold
++		 * under way stays with the flow that is charged for it.
++		 */
++		if (op_is_sync(rq->cmd_flags) && !ad->waiting)
+ 			ad->wait_for = f;
+ 	}
+ }
+@@ -960,10 +964,11 @@
+ 	struct adios_flow *f, *w;
+ 	struct request *rq;
+ 	unsigned long flags;
+-	u64 now = ktime_get_ns(), left, window;
++	u64 now, left, window;
+ 	enum adios_op op;
+ 
+ 	spin_lock_irqsave(&ad->lock, flags);
++	now = ktime_get_ns();
+ 
+ 	rq = list_first_entry_or_null(&ad->head, struct request, queuelist);
+ 	if (rq) {
+@@ -1042,8 +1047,9 @@
+ 	}
+ 
+ 	op = adios_op(rq->cmd_flags);
+-	if ((s64)(f->vtime - ad->vclock[f->cls]) > 0)
+-		ad->vclock[f->cls] = f->vtime;
++	/* By the key it was picked for: charges since then are its own. */
++	if ((s64)(f->vkey - ad->vclock[f->cls]) > 0)
++		ad->vclock[f->cls] = f->vkey;
+ 	adios_unlink(ad, f, rq);
+ 	if (!f->queued)
+ 		adios_flow_dequeue(ad, f);
+@@ -1100,9 +1106,16 @@
+  * here than its part of the tags, counting one part more than there are
+  * busy flows so that a newcomer finds one free; the idle class gets an
+  * eighth of a part while anyone else is busy. A flow whose requests go
+- * straight through is not held back by this. Beyond that, synchronous
+- * reads may use every tag and everything else stops a quarter short.
++ * straight through is not held back by this. Flows over their part share
++ * half of the asynchronous depth: a single tag would line up all their
++ * threads behind each other. Beyond that, synchronous reads may use every
++ * tag and everything else stops a quarter short.
+  */
++static inline unsigned int adios_over_depth(const struct adios_data *ad)
++{
++	return max(1U, ad->async_depth / 2);
++}
++
+ static void adios_limit_depth(blk_opf_t opf, struct blk_mq_alloc_data *data)
+ {
+ 	struct adios_data *ad = data->q->elevator->elevator_data;
+@@ -1116,7 +1129,7 @@
+ 	if (cls == ADIOS_IDLE && others)
+ 		part >>= 3;
+ 	if (READ_ONCE(f->queued) >= max(part, 1U))
+-		data->shallow_depth = 1;
++		data->shallow_depth = adios_over_depth(ad);
+ 	else if (!(op_is_sync(opf) && !op_is_write(opf)))
+ 		data->shallow_depth = ad->async_depth;
+ }
+@@ -1142,7 +1155,7 @@
+ #else
+ 	ad->async_depth = adios_default_async_depth(q);
+ #endif
+-	blk_mq_set_min_shallow_depth(q, 1);
++	blk_mq_set_min_shallow_depth(q, adios_over_depth(ad));
+ }
+ 
+ /* The queue's size, or its async_depth, changed. */
+@@ -1322,6 +1335,14 @@
+ 	}
+ 	adios_charge(ad, f, op, t - blame - ar->own);
+ 
++	/*
++	 * Picked by an old place, a flow would pull the class's clock past the
++	 * readers that return next, and they would wait for all the others.
++	 */
++	adios_flow_settle(ad, f);
++	if (!clean)
++		adios_flow_settle(ad, p);
++
+ 	/* What the model expected, before it learns from this one. */
+ 	pred = line + excess + *seek + *level;
+ 	f->predicted += max_t(s64, pred, 0);
+@@ -1352,7 +1373,8 @@
+ 	    now > since && now - since <= ADIOS_COST_MAX)
+ 		adios_settle(ad, rq, now - since,
+ 			     ad->last_done > rq->io_start_time_ns);
+-	ad->last_done = now;
++	/* CPUs may take the lock in another order than they read the clock. */
++	ad->last_done = max(ad->last_done, now);
+ 	adios_landed(ad, rq, now, true);
+ 	adios_kick(ad);
+ 	spin_unlock_irqrestore(&ad->lock, flags);
