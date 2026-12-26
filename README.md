@@ -101,12 +101,11 @@ can still be freed (`vm.clean_low_ratio`), and keeps anonymous memory under its
 own 15% floor (`vm.anon_min_ratio`), so a build or a large download pays for its
 own memory instead of the desktop's. Upstream's default is a hard floor instead
 (`vm.clean_min_ratio`): once swap is full it leaves nothing to reclaim, kswapd
-gives up, and it can stay stopped long after the memory is free again, with every
-program reclaiming for itself. Measured on a 4-core laptop with 4 GB, a video
-beside six compilers waited for the disk about half as long as without le9uo,
-and the desktop's own programs about a third as long; the build did about 16%
-less work in the same minute. On a 34 GB machine, protecting only the page cache
-took file refaults nearly to zero at no cost to the build.
+gives up, and every program reclaims for itself. Measured on a 4-core laptop
+with 4 GB, a video beside six compilers waited for the disk about half as long
+as without le9uo, and the desktop's own programs about a third as long; the
+build did about 16% less work in the same minute. On a 34 GB machine, protecting
+only the page cache took file refaults nearly to zero at no cost to the build.
 
 linux-big also keeps shrinking the slab caches while le9uo protects the rest,
 which XanMod's version stops doing once swap is off or full. Without swap, the
@@ -227,6 +226,8 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0207-le9uo-keep-shrinking-slab` | keeps le9uo from skipping the slab shrink while it protects the LRU (BigLinux) |
 | `0208-le9uo-compute-floors-per-node` | computes le9uo's floors from each node's own RAM on every reclaim pass, so concurrent reclaim on two NUMA nodes never uses the other node's floors (BigLinux) |
 | `0209-le9uo-only-for-the-whole-machine` | keeps the floors out of a cgroup's own reclaim: a service with `MemoryMax=` that read a large file was OOM killed while the machine had free memory (BigLinux) |
+| `0224-kswapd-comes-back-after-progress` | kswapd, which frees memory ahead of the programs, works again as soon as memory can be freed; once stopped, it stayed so while programs were busy (David Stevens, posted to linux-mm) |
+| `0225-mglru-move-past-a-barren-cgroup` | one small service whose memory is all in use no longer makes kswapd stop while gigabytes of file cache could be freed (BigLinux) |
 
 **From the Manjaro kernel** — AMD brightness curve check, USB VHCI suspend,
 unprivileged user namespaces sysctl, `simpledrm` with NVIDIA, and handheld

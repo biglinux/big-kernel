@@ -23,7 +23,7 @@ _basekernel=7.4
 _rc=
 pkgbase=linux-big74
 pkgver=7.4.0
-pkgrel=12
+pkgrel=13
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -146,6 +146,10 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0208-le9uo-compute-floors-per-node.patch
         # BigLinux: le9uo leaves the reclaim of a cgroup over its limit alone
         0209-le9uo-only-for-the-whole-machine.patch
+        # Memory: bring kswapd back after it gave up (by David Stevens, posted to
+        # linux-mm), and keep a cgroup with nothing to give from making it give up
+        0224-kswapd-comes-back-after-progress.patch
+        0225-mglru-move-past-a-barren-cgroup.patch
         # Follow-up to Wa_22016122933 by Navon John Lukose: map its buffers WC
         # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
         # on every resume.
@@ -241,6 +245,8 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '499e4f77b149238ea3db8e0f22c5e7cfeafe12f22f26a8f6f348d37b12902224'
             '8c21fa3fff1bb6b351dd97330628d6c8d2d8ffb466bd3620441a186e76d8449a'
             '4ba6d4e3a2008bd9e45a7945f407aa6b4f0ae4b891c67001353ba0c8e084b052'
+            '42bde06a37f2042f4483d98d36365ec3d6ada9dff787fe9ee7e5dc0c69903c41'
+            '227c2d1e71957c466b42be051105396fed47a1cf9ff65f45def1dd99bfd9db02'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
             'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
