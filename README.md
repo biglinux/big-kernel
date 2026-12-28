@@ -240,7 +240,8 @@ kernel, and tear down only the interface being removed. `0023` and `0024`
 blue, and keep the ROG Ally and Xbox Ally X asleep when a stick moves. `0025`
 (BigLinux) fixes the Ally's button names, limits, stick curves, mouse mode
 and saved LED color; `0026` (BigLinux) fixes the Zotac Zone's LEDs, fan curve and
-driver removal. Neither was tried on the device.
+driver removal; `0027` (BigLinux) fixes a failed battery limit read and a
+missed USB cable on the Steam Deck. None of the three was tried on the device.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,

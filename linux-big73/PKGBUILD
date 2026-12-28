@@ -89,7 +89,6 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0001-iio-imu-bmi270-Match-PNP-ID-found-on-newer-OrangePi-NEO-firmware.patch
         0001-zotac-zone-hid-initial-impl.patch
         0002-xpad-gate-the-zotac-zone-PID-behind-if-IS_REACHABLE-.patch
-        0003-tmp-apply-zotac-screen-quirk.patch
         0005-zone-fix-6.15-rename-del_timer-to-timer_delete.patch
         0001-steam-deck.patch
         # BigLinux: the Ally driver probes only USB devices and tears down
@@ -102,6 +101,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # BigLinux: Ally gamepad attributes and Zotac Zone fixes
         0025-HID-asus-ally-fix-the-gamepad-attributes.patch
         0026-zotac-zone-fix-LEDs-fan-curve-and-removal.patch
+        # BigLinux: Steam Deck fixes
+        0027-steamdeck-fix-a-failed-read-and-the-first-role.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
@@ -207,15 +208,15 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '09a2b4c6288dd6f44619abe910511f5cecc26e18eb5417c17279db546acc36e2'
             'fc358dd3b574e4f47d25952417107ca0e743d33125ed93866697a266cde9b76e'
             '864b75469498859f2fdb192e5353a88ca4644d26f45cce3a500a765f44c2ccd3'
-            '3f1f2d2ea4de8b840fbef5c72ab7738f44a459d411be5d38bd8e33a16859ae46'
-            '138684588665b8f651dffb4e75c265a2b81f6bd7a606f75f8fc6814a4a63d3fd'
+            '65d80d6219b01677de4c8077e9b461084a10f739b532f12098be9d0cea0cfdea'
             '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
             '6269f2ee864e657bde91ba54fae977226fd44d4b6ec535b896a32a67dc62e8f8'
             '964dc1d1b5e2e747a92dc650d7000056edef46663b43646669ab9c096f75d2b2'
             '8e93a671ebbd4d75663b141b3f1a62e7380eb810111e0f5fa813a80ea7d9d957'
             '1bf2fed7803def050d6e292b21d6be5ffb0ee52619b1ded3ac47cecb4487c862'
             'e8e34dfa3f01d2390b638394a0a7d267f394e66c26be325306106f9e532b95d7'
-            '6e67be0bdc59466329778794d6b21d92e2d0124c2a74af5c93948c8e1ef7a621'
+            '4036333f50e478a848a86bd81f56cf8bb59e3889a65d40144907784fcb1cfd61'
+            '2af32d09b9bb0a220eb37273059ff087f7c311877074bdd2d5c1d2f958594306'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
@@ -259,7 +260,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '1690c1a8f0ef4cdfd728f36bf8b29eefdcd16086b5c8bc3607ab0ef7bca5eed8'
             '8dd1e40204722c47b9f51b3960e77bd6d2d74f8c0d3b6f317aac539477bdb3e9'
             '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
-            '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
+            '57e9210e4f9b60ec2c2f5c2017308627bec3952c1e8426672fdfa5371da81d9c'
             'cfde1fe6679be132404e2871405fd2cc451f7c87b1fc052492015c88c37f1647'
             '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
             'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad')
