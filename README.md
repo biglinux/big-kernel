@@ -283,6 +283,14 @@ RTL8922A Wi-Fi 7 cards on USB and PCIe (`RTW89_8922AU`, `RTW89_8922DE`).
 7.4 does: on Lunar Lake, Arrow Lake and Panther Lake laptops whose camera goes
 through a CVS chip, the camera does not stream without it.
 
+`0120` and `0121` (BigLinux) are Btrfs fixes that the stable releases do not have
+yet; drop each one when a stable release fixes the same fault:
+
+| Patch | What it fixes |
+|---|---|
+| `0120-btrfs-unlink-orphan-reloc-root` | mounting a Btrfs disk after an interrupted balance could write to memory already freed |
+| `0121-btrfs-killed-balance-stays-writable` | a balance that was killed while it waited for metadata space, or did not get it there, turned a nearly full Btrfs disk read-only |
+
 ---
 
 ## Installing

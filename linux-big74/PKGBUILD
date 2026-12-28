@@ -154,6 +154,10 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
         # on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
+        # BigLinux: mounting after an interrupted balance wrote to freed memory
+        0120-btrfs-unlink-orphan-reloc-root.patch
+        # a killed balance could turn a nearly full disk read-only
+        0121-btrfs-killed-balance-stays-writable.patch
         # Open Gaming Collective: handheld and gaming laptop support (device IDs,
         # quirks, MSI Claw and MSI laptop drivers, card readers)
         0400-ayaneo-ec-new-devices.patch
@@ -248,6 +252,8 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '42bde06a37f2042f4483d98d36365ec3d6ada9dff787fe9ee7e5dc0c69903c41'
             '227c2d1e71957c466b42be051105396fed47a1cf9ff65f45def1dd99bfd9db02'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
+            'fed777b513973a0d5f40379036baca3ace4224e829ce87db76d86ffd5a3b126b'
+            '196bf832b9e4defce7ac29efe9ff1fc63bc13ee1575ce130c49e0732f3dcc44d'
             'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
             'e1ee4534cbb8b6ca4ee7251b5393c78d2943a83de9d2c56de6514f57ce09fba4'
