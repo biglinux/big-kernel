@@ -4,12 +4,13 @@ Subject: [PATCH] block: adios: learn costs from sound samples only
 
 A slope once learned stayed after the samples stopped supporting it: drop it.
 Trim the first sample of a line as all others are, or one odd request sets
-what the next ones are expected to take. Publish a fit under the lock, so
-that no prediction pairs a new slope with an old base.
+what the next ones are expected to take. Read the samples and publish a fit
+under the lock, so that no sample is counted in halves and no prediction
+pairs a new slope with an old base.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
-@@ -689,9 +689,10 @@
+@@ -689,13 +689,15 @@
  }
  
  /* Refit one line with the samples since the last time. */
@@ -21,7 +22,21 @@ that no prediction pairs a new slope with an old base.
  	u64 mx, my, vxx, exy, slope;
  	int cpu;
  
-@@ -734,14 +735,17 @@
+-	/* The other CPUs keep adding: read, and remember what was read. */
++	/* The CPUs keep adding: read, and remember what was read. */
++	spin_lock_irqsave(&ad->lock, flags);
+ 	for_each_possible_cpu(cpu) {
+ 		struct adios_sums t = *per_cpu_ptr(m->total, cpu);
+ 		struct adios_sums *o = per_cpu_ptr(m->seen, cpu);
+@@ -708,6 +710,7 @@
+ 		d.clean += t.clean - o->clean;
+ 		*o = t;
+ 	}
++	spin_unlock_irqrestore(&ad->lock, flags);
+ 	if (d.clean) {
+ 		m->dry = 0;
+ 		WRITE_ONCE(m->lenient, false);
+@@ -734,14 +737,17 @@
  	 * The slope is only identifiable when sizes vary; otherwise keep
  	 * the old one and let the base absorb the mean.
  	 */
@@ -42,7 +57,7 @@ that no prediction pairs a new slope with an old base.
  }
  
  static void adios_fit_timer(struct timer_list *t)
-@@ -749,8 +753,8 @@
+@@ -749,8 +755,8 @@
  	struct adios_data *ad = timer_container_of(ad, t, fit_timer);
  
  	for (int op = 0; op < ADIOS_OPS; op++) {
@@ -53,7 +68,7 @@ that no prediction pairs a new slope with an old base.
  	}
  }
  
-@@ -1442,7 +1446,7 @@
+@@ -1442,7 +1448,7 @@
  	ad->prev_op = op;
  	ad->prev_induced = (u32)ar->induced << ADIOS_INDUCED_UNIT;
  
