@@ -54,12 +54,13 @@ does not merge into a write that may be put off either.
  		if (bio_op(bio) == REQ_OP_DISCARD)
 --- a/block/elevator.c
 +++ b/block/elevator.c
-@@ -362,6 +362,9 @@ bool elv_attempt_insert_merge(struct req
+@@ -362,6 +362,10 @@ bool elv_attempt_insert_merge(struct req
  		 */
  		if (blk_discard_mergable(rq))
  			break;
 +		/* Nor may a write that goes first join one that is put off. */
-+		if (op_writes_first(rq->cmd_flags))
++		if (op_writes_first(rq->cmd_flags) &&
++		    test_bit(ELEVATOR_FLAG_SYNC_WRITES, &q->elevator->flags))
 +			break;
  	}
  
