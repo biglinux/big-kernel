@@ -282,6 +282,11 @@ through a CVS chip, the camera does not stream without it.
 MediaTek MT7921 or MT7922 Wi-Fi card that loses its power in suspend: they
 respond about 3 s sooner after waking up.
 
+`0108-tsc-survive-a-reference-clock-stop` (BigLinux) keeps the processor's own
+clock on a laptop whose reference clock stops for some milliseconds during boot,
+as an Acer with a Ryzen 7 5700U does. The kernel took the processor's clock for
+the faulty one and fell back to one that is 30 times slower to read.
+
 `0120` and `0121` (BigLinux) are Btrfs fixes that the stable releases do not have
 yet; drop each one when a stable release fixes the same fault:
 

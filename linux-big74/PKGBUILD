@@ -154,6 +154,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
         # BigLinux: MediaTek MT7921 and MT7922 Wi-Fi come back from suspend at once
         0107-mt7921-reload-firmware-after-power-loss.patch
+        # BigLinux: laptops whose reference clock stops during boot keep the fast clock
+        0108-tsc-survive-a-reference-clock-stop.patch
         # BigLinux: mounting after an interrupted balance wrote to freed memory
         0120-btrfs-unlink-orphan-reloc-root.patch
         # a killed balance could turn a nearly full disk read-only
@@ -250,6 +252,7 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             'acb9bf089528dc264bd2b63dc64780688e93f82f5bd65c523e61fcf3cdfc7870'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
             '82645328b830057317c065cfc14637b81ce103a610e6c8cdec682ebe944f7d13'
+            '349f1674454348afd014380e4361d25dedd943b9a2772dc828ad5dd3b853a9a4'
             'fed777b513973a0d5f40379036baca3ace4224e829ce87db76d86ffd5a3b126b'
             '196bf832b9e4defce7ac29efe9ff1fc63bc13ee1575ce130c49e0732f3dcc44d'
             'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'
