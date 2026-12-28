@@ -287,6 +287,10 @@ clock on a laptop whose reference clock stops for some milliseconds during boot,
 as an Acer with a Ryzen 7 5700U does. The kernel took the processor's clock for
 the faulty one and fell back to one that is 30 times slower to read.
 
+`0109-ftrace-speed-up-module-enable`, from the maintainer's queue for the next
+kernel, removes a search that took most of the time to load a large module:
+`amdgpu` took 4 s of the boot of that same Ryzen 7, and 20 s on an old Core i3.
+
 `0120` and `0121` (BigLinux) are Btrfs fixes that the stable releases do not have
 yet; drop each one when a stable release fixes the same fault:
 
