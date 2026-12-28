@@ -215,6 +215,7 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0221-adios-follow-io-weight-on-hard-disks` | on a hard disk the program in use gets the larger share its `io.weight` asks for (BigLinux) |
 | `0222-adios-trace-insertion` | `blktrace` and `bpftrace` see how long a request waits in ADIOS (BigLinux) |
 | `0223-adios-do-not-hold-back-idle-metadata` | a program with idle I/O priority no longer stops the saves of all others for up to 10 seconds on Btrfs (BigLinux) |
+| `0236-bfq-leave-the-bio-with-its-cgroup` | under BFQ (hard disks, eMMC and SD cards), the last writes of an application that closed while the desktop was waiting for the disk no longer hang, and with them saves, new mounts and the shutdown (BigLinux) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory and input**

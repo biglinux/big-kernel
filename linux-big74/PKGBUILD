@@ -23,7 +23,7 @@ _basekernel=7.4
 _rc=
 pkgbase=linux-big74
 pkgver=7.4.0
-pkgrel=13
+pkgrel=42
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -150,6 +150,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # linux-mm), and keep a cgroup with nothing to give from making it give up
         0224-kswapd-comes-back-after-progress.patch
         0225-mglru-move-past-a-barren-cgroup.patch
+        # BigLinux: writes of a cgroup that is gone could wait forever under BFQ
+        0236-bfq-leave-the-bio-with-its-cgroup.patch
         # Follow-up to Wa_22016122933 by Navon John Lukose: map its buffers WC
         # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
         # on every resume.
@@ -251,6 +253,7 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '4ba6d4e3a2008bd9e45a7945f407aa6b4f0ae4b891c67001353ba0c8e084b052'
             '42bde06a37f2042f4483d98d36365ec3d6ada9dff787fe9ee7e5dc0c69903c41'
             '227c2d1e71957c466b42be051105396fed47a1cf9ff65f45def1dd99bfd9db02'
+            'acb9bf089528dc264bd2b63dc64780688e93f82f5bd65c523e61fcf3cdfc7870'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
             'fed777b513973a0d5f40379036baca3ace4224e829ce87db76d86ffd5a3b126b'
             '196bf832b9e4defce7ac29efe9ff1fc63bc13ee1575ce130c49e0732f3dcc44d'

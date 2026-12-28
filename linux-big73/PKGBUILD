@@ -19,7 +19,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.11
-pkgrel=11
+pkgrel=38
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -145,6 +145,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # linux-mm), and keep a cgroup with nothing to give from making it give up
         0224-kswapd-comes-back-after-progress.patch
         0225-mglru-move-past-a-barren-cgroup.patch
+        # BigLinux: writes of a cgroup that is gone could wait forever under BFQ
+        0236-bfq-leave-the-bio-with-its-cgroup.patch
         # BigLinux: TLB invalidation timeout diagnostics, as merged in 7.4
         0101-drm-xe-Capture-devcoredump-on-TLB-invalidation-timeo.patch
         0102-drm-xe-Log-when-a-timed-out-TLB-invalidation-ack-fin.patch
@@ -244,6 +246,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '4ba6d4e3a2008bd9e45a7945f407aa6b4f0ae4b891c67001353ba0c8e084b052'
             '8d2b99822c0dc6c033177df1810e99972775cd7975e79be0c3ed489f9bda1d59'
             '47e2004fef1d7a2c000cc172b0dcf2d0eaa9e6233e2a3c417ed0376eaef0dd45'
+            'acb9bf089528dc264bd2b63dc64780688e93f82f5bd65c523e61fcf3cdfc7870'
             '2be168d368bf9b09e4c0134b1843d404cc90b4d4d6b244680c37e668b86fc520'
             '0e1d28f5faeb8c4fc083f5c8b5c61026f6edf440618786848bdcb65687f4a711'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
