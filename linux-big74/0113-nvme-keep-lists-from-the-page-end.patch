@@ -1,0 +1,31 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Mon, 28 Dec 2026 01:00:00 -0300
+Subject: [PATCH] nvme-pci: keep small descriptor lists from the end of a page
+
+Some drives read past the end of a full PRP list of 256 bytes. When the
+list ends a page the drive reaches into the next one, which nothing mapped
+for it: IOMMU faults, and on a Kingston NV3 checksum errors on Btrfs. A
+page-aligned transfer of 132 KiB fills such a list, and 7.4 allows it since
+commit 2e8e30b3cf9f ("Revert "nvme-pci: clamp max_hw_sectors based on DMA
+optimized limitation"").
+
+NVME_QUIRK_DMAPOOL_ALIGN_512 puts the lists 512 bytes apart, so that none
+ends a page, and stopped the faults for those who tried it. Its table grew
+by four drives within a week of the release. Do it for every drive: it costs
+256 bytes for each such list in flight.
+
+Link: https://github.com/CachyOS/linux-cachyos/issues/1257
+Link: https://github.com/CachyOS/linux-cachyos/issues/1263
+---
+--- a/drivers/nvme/host/pci.c
++++ b/drivers/nvme/host/pci.c
+@@ -596,7 +596,8 @@
+ nvme_setup_descriptor_pools(struct nvme_dev *dev, int numa_node)
+ {
+ 	struct nvme_descriptor_pools *pools;
+-	size_t small_align = NVME_SMALL_POOL_SIZE;
++	/* Many drives read past a full list: none may end a page. */
++	size_t small_align = 512;
+ 
+ 	if (numa_node == NUMA_NO_NODE)
+ 		numa_node = 0;

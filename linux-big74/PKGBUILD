@@ -23,7 +23,7 @@ _basekernel=7.4
 _rc=
 pkgbase=linux-big74
 pkgver=7.4.0
-pkgrel=42
+pkgrel=43
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -158,6 +158,27 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0108-tsc-survive-a-reference-clock-stop.patch
         # A large module (amdgpu) took seconds to load: ftrace searched all its symbols for each function
         0109-ftrace-speed-up-module-enable.patch
+        # Backports, until a stable release brings them: a Radeon RX 9000 crashed the
+        # kernel when the refresh rate changed
+        0110-amd-display-phantom-streams.patch
+        # the microphone of Bluetooth headsets on Intel 7265, 3165, 8260, 8265 and 3168 cards
+        0111-bluetooth-intel-hfp.patch
+        # Plasma could not suspend a machine with a Realtek PCIe card reader
+        0112-rtsx-let-the-machine-suspend.patch
+        # BigLinux: 7.4 made some NVMe drives read outside their buffers
+        0113-nvme-keep-lists-from-the-page-end.patch
+        # 7.4 left some graphics cards without a picture on Ryzen 4000 desktops
+        0114-iommu-amd-renoir-page-tables.patch
+        # Qualcomm Atheros Wi-Fi stayed connected without data after its firmware restarted
+        0115-ath10k-reconnect-after-firmware-restart.patch
+        # USB network adapters with an RTL8156B found no link
+        0116-r8152-link-detection.patch
+        # some Windows volumes could be read but not written
+        0117-ntfs-partial-last-cluster.patch
+        # 7.4 dropped what an RTL8922AE receives after the card saves power
+        0118-rtw89-rx-frequency.patch
+        # 7.4 broke the performance profile of the Acer Nitro V 15 (ANV15-51)
+        0119-acer-nitro-v15-profile.patch
         # BigLinux: mounting after an interrupted balance wrote to freed memory
         0120-btrfs-unlink-orphan-reloc-root.patch
         # a killed balance could turn a nearly full disk read-only
@@ -256,6 +277,16 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '82645328b830057317c065cfc14637b81ce103a610e6c8cdec682ebe944f7d13'
             '349f1674454348afd014380e4361d25dedd943b9a2772dc828ad5dd3b853a9a4'
             'b151198d725c212af9f7b75268fdcffbc3e6d3fd80ebe2490881111faab77e88'
+            '5c03988b408352e80431f4e359463629c7572efe2783deb3ee9b6b1799e59219'
+            '2b4c68e8564800183574eb1dc92ffd4e503d28c2ae78b5db827f324909f69646'
+            '6f8badffa4aae4959b96c6a84b809aec3e8b9576a8bda285395a4d58427435f5'
+            'ffd25755d05f29573494632c03a7fb896a6a54ca23f188bd144f8c50a4dbfffa'
+            'beb18bcd5695c0c7b109d65cc7018d072d7980100883d65cf047f4c41fa375bb'
+            'd70dc875a603d94532f4563f5b6be234d4dd91e275594cfc521c6017110a2300'
+            'c226c00d5a2e5928f54503129180bc0a638c4f665bd9c12e84e07e201937ad2a'
+            'a9156bf02709e2263e3b0f2e4572be06251dabff5be78e652f4ea606158b0d0b'
+            'f97aa931172981042e41df8a4fc4d6caca7dd169a38120da69eae05a8903734f'
+            'b4fb457296482db3ce328dfd5874c0e7a570e0d1f13bc7437e08869fb4e242d3'
             'fed777b513973a0d5f40379036baca3ace4224e829ce87db76d86ffd5a3b126b'
             '196bf832b9e4defce7ac29efe9ff1fc63bc13ee1575ce130c49e0732f3dcc44d'
             'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'

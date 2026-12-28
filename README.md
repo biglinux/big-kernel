@@ -101,11 +101,12 @@ can still be freed (`vm.clean_low_ratio`), and keeps anonymous memory under its
 own 15% floor (`vm.anon_min_ratio`), so a build or a large download pays for its
 own memory instead of the desktop's. Upstream's hard floor
 (`vm.clean_min_ratio`) is left out: once swap is full it leaves nothing to
-reclaim, kswapd gives up, and every program reclaims for itself. Measured on a 4-core laptop
-with 4 GB, a video beside six compilers waited for the disk about half as long
-as without le9uo, and the desktop's own programs about a third as long; the
-build did about 16% less work in the same minute. On a 34 GB machine, protecting
-only the page cache took file refaults nearly to zero at no cost to the build.
+reclaim, kswapd gives up, and every program reclaims for itself. Measured on a
+4-core laptop with 4 GB, a video beside six compilers waited for the disk about
+half as long as without le9uo, and the desktop's own programs about a third as
+long; the build did about 16% less work in the same minute. On a 34 GB machine,
+protecting only the page cache took file refaults nearly to zero at no cost to
+the build.
 
 Without swap, the OOM killer still ends a runaway job at the same point: on the
 same laptop, at about 2.9 GB with le9uo on and off alike.
@@ -232,9 +233,10 @@ kernel, and tear down only the interface being removed. `0023` and `0024`
 (Open Gaming Collective) give the Ally's joystick rings every color, not only
 blue, and keep the ROG Ally and Xbox Ally X asleep when a stick moves. `0025`
 (BigLinux) fixes the Ally's button names, limits, stick curves, mouse mode
-and saved LED color; `0026` (BigLinux) fixes the Zotac Zone's LEDs, fan curve and
-driver removal; `0027` (BigLinux) fixes a failed battery limit read and a
-missed USB cable on the Steam Deck. None of the three was tried on the device.
+and saved LED color; `0026` (BigLinux) fixes the Zotac Zone's LEDs, fan
+curve and driver removal; `0027` (BigLinux) fixes a failed battery limit
+read and a missed USB cable on the Steam Deck. None of the three was tried
+on the device.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
@@ -291,11 +293,22 @@ the faulty one and fell back to one that is 30 times slower to read.
 kernel, removes a search that took most of the time to load a large module:
 `amdgpu` took 4 s of the boot of that same Ryzen 7, and 20 s on an old Core i3.
 
-`0120` and `0121` (BigLinux) are Btrfs fixes that the stable releases do not have
-yet; drop each one when a stable release fixes the same fault:
+`0110` to `0121` are fixes that the stable releases do not have yet; drop each one
+when a stable release fixes the same fault. `0114` and `0119` come from CachyOS,
+`0113`, `0120` and `0121` are ours:
 
 | Patch | What it fixes |
 |---|---|
+| `0110-amd-display-phantom-streams` | a kernel crash when the refresh rate changes on a Radeon RX 9000 |
+| `0111-bluetooth-intel-hfp` | the microphone of Bluetooth headsets on Intel 7265, 3165, 8260, 8265 and 3168 cards |
+| `0112-rtsx-let-the-machine-suspend` | Plasma could not suspend a machine with a Realtek PCIe card reader |
+| `0113-nvme-keep-lists-from-the-page-end` | 7.4 only. Some NVMe drives, among them Kingston NV2 and NV3 and Intel 670p, read past their transfer lists: IOMMU faults, and checksum errors on Btrfs. Applied to every drive, as the list of models keeps growing |
+| `0114-iommu-amd-renoir-page-tables` | 7.4 only. No picture from some graphics cards on Ryzen 4000 desktops |
+| `0115-ath10k-reconnect-after-firmware-restart` | Qualcomm Atheros Wi-Fi (QCA6174, QCA9377 and others) stayed connected without data after the card's firmware restarted |
+| `0116-r8152-link-detection` | USB network adapters with a Realtek RTL8156B (2.5 Gbit/s) showed no connection |
+| `0117-ntfs-partial-last-cluster` | some Windows volumes could be read but not written |
+| `0118-rtw89-rx-frequency` | 7.4 only. Realtek RTL8922AE and RTL8922DE Wi-Fi stayed connected without receiving data |
+| `0119-acer-nitro-v15-profile` | 7.4 only. The performance profile of the Acer Nitro V 15 (ANV15-51) failed and took the processor's setting with it |
 | `0120-btrfs-unlink-orphan-reloc-root` | mounting a Btrfs disk after an interrupted balance could write to memory already freed |
 | `0121-btrfs-killed-balance-stays-writable` | a balance that was killed while it waited for metadata space, or did not get it there, turned a nearly full Btrfs disk read-only |
 
