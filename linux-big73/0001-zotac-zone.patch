@@ -1,52 +1,29 @@
-From f7114c27551cbd57a192353ceba38249c153fabb Mon Sep 17 00:00:00 2001
 From: Luke Jones <luke@ljones.dev>
 Date: Wed, 5 Mar 2025 17:40:54 +1300
-Subject: [PATCH 1/5] zotac-zone-hid: initial impl
+Subject: [PATCH] HID: add a driver for the Zotac Zone
 
-The full base driver for HID and platform is implemented.
-This now requires splitting in to base commits for upstreaming.
+The gamepad, dials, LEDs and fan of the Zotac Zone handheld. xpad leaves its
+gamepad alone when this driver is there.
 
 Signed-off-by: Luke Jones <luke@ljones.dev>
+[Bruno Gonçalves: keep the arrays of the second LED zone and the state of the
+other interfaces in bounds and alive; leave the stored configuration of the
+controller alone on a color change; give every color; run the fan curve from
+a work item, since it takes mutexes, and hand the fan back to the EC. Read
+and built, not tried on a Zone.]
 ---
- drivers/hid/Kconfig                           |    2 +
- drivers/hid/Makefile                          |    2 +
- drivers/hid/hid-ids.h                         |    4 +
- drivers/hid/zotac-zone-hid/Kconfig            |    8 +
- drivers/hid/zotac-zone-hid/Makefile           |    6 +
- .../zotac-zone-hid/zotac-zone-hid-config.c    | 2231 +++++++++++++++++
- .../hid/zotac-zone-hid/zotac-zone-hid-core.c  |  597 +++++
- .../hid/zotac-zone-hid/zotac-zone-hid-input.c |  522 ++++
- .../hid/zotac-zone-hid/zotac-zone-hid-rgb.c   |  717 ++++++
- drivers/hid/zotac-zone-hid/zotac-zone.h       |  214 ++
- drivers/platform/x86/Kconfig                  |   10 +
- drivers/platform/x86/Makefile                 |    2 +
- drivers/platform/x86/zotac-zone-platform.c    | 1122 +++++++++
- 13 files changed, 5437 insertions(+)
- create mode 100644 drivers/hid/zotac-zone-hid/Kconfig
- create mode 100644 drivers/hid/zotac-zone-hid/Makefile
- create mode 100644 drivers/hid/zotac-zone-hid/zotac-zone-hid-config.c
- create mode 100644 drivers/hid/zotac-zone-hid/zotac-zone-hid-core.c
- create mode 100644 drivers/hid/zotac-zone-hid/zotac-zone-hid-input.c
- create mode 100644 drivers/hid/zotac-zone-hid/zotac-zone-hid-rgb.c
- create mode 100644 drivers/hid/zotac-zone-hid/zotac-zone.h
- create mode 100644 drivers/platform/x86/zotac-zone-platform.c
-
-diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
-index f83b415092ba..a478fb628614 100644
 --- a/drivers/hid/Kconfig
 +++ b/drivers/hid/Kconfig
-@@ -1435,4 +1435,6 @@ endif # HID
+@@ -1550,4 +1550,6 @@ endif # HID
  
  source "drivers/hid/usbhid/Kconfig"
  
 +source "drivers/hid/zotac-zone-hid/Kconfig"
 +
  endif # HID_SUPPORT
-diff --git a/drivers/hid/Makefile b/drivers/hid/Makefile
-index 72627f943..caea30407 100644
 --- a/drivers/hid/Makefile
 +++ b/drivers/hid/Makefile
-@@ -182,6 +182,8 @@ obj-$(CONFIG_INTEL_ISH_HID)	+= intel-ish-hid/
+@@ -182,6 +182,8 @@ obj-$(CONFIG_INTEL_ISH_HID)	+= intel-ish
  
  obj-$(CONFIG_AMD_SFH_HID)       += amd-sfh-hid/
  
@@ -55,11 +32,9 @@ index 72627f943..caea30407 100644
  obj-$(CONFIG_SURFACE_HID_CORE)  += surface-hid/
  
  obj-$(CONFIG_INTEL_THC_HID)     += intel-thc-hid/
-diff --git a/drivers/hid/hid-ids.h b/drivers/hid/hid-ids.h
-index 594cde034707..88fcc117a731 100644
 --- a/drivers/hid/hid-ids.h
 +++ b/drivers/hid/hid-ids.h
-@@ -1493,6 +1493,10 @@
+@@ -1643,6 +1643,10 @@
  #define USB_VENDOR_ID_ZYTRONIC		0x14c8
  #define USB_DEVICE_ID_ZYTRONIC_ZXY100	0x0005
  
@@ -70,23 +45,18 @@ index 594cde034707..88fcc117a731 100644
  #define USB_VENDOR_ID_PRIMAX	0x0461
  #define USB_DEVICE_ID_PRIMAX_MOUSE_4D22	0x4d22
  #define USB_DEVICE_ID_PRIMAX_MOUSE_4E2A	0x4e2a
-diff --git a/drivers/hid/zotac-zone-hid/Kconfig b/drivers/hid/zotac-zone-hid/Kconfig
-new file mode 100644
-index 000000000000..89fb2ac080bb
 --- /dev/null
 +++ b/drivers/hid/zotac-zone-hid/Kconfig
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,9 @@
 +config ZOTAC_ZONE_HID
 +	tristate "Zotac Zone handheld support"
 +	depends on USB_HID
 +	depends on LEDS_CLASS
 +	depends on LEDS_CLASS_MULTICOLOR
 +	select POWER_SUPPLY
++	select INPUT_FF_MEMLESS
 +	help
 +	Support for the Zotac Zone handheld gaming console.
-diff --git a/drivers/hid/zotac-zone-hid/Makefile b/drivers/hid/zotac-zone-hid/Makefile
-new file mode 100644
-index 000000000000..2f7053b981ac
 --- /dev/null
 +++ b/drivers/hid/zotac-zone-hid/Makefile
 @@ -0,0 +1,6 @@
@@ -96,12 +66,9 @@ index 000000000000..2f7053b981ac
 +#
 +zotac-zone-hid-y := zotac-zone-hid-core.o zotac-zone-hid-rgb.o zotac-zone-hid-input.o zotac-zone-hid-config.o
 +obj-$(CONFIG_ZOTAC_ZONE_HID) := zotac-zone-hid.o
-diff --git a/drivers/hid/zotac-zone-hid/zotac-zone-hid-config.c b/drivers/hid/zotac-zone-hid/zotac-zone-hid-config.c
-new file mode 100644
-index 000000000000..049615194392
 --- /dev/null
 +++ b/drivers/hid/zotac-zone-hid/zotac-zone-hid-config.c
-@@ -0,0 +1,2231 @@
+@@ -0,0 +1,2230 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 +* HID driver for ZOTAC Gaming Zone Controller - RGB LED control
@@ -855,7 +822,7 @@ index 000000000000..049615194392
 +{
 +	struct button_mapping *mapping =
 +		&zotac.cfg_data->button_mappings[button_id];
-+	u8 *mapping_bytes = (u8 *)&mapping->target_gamepad_buttons;
++	u32 buttons = 0;
 +	char *buffer, *token, *cursor;
 +	bool any_valid = false;
 +
@@ -863,8 +830,6 @@ index 000000000000..049615194392
 +	buffer = kstrndup(buf, count, GFP_KERNEL);
 +	if (!buffer)
 +		return -ENOMEM;
-+
-+	memset(mapping_bytes, 0, 4);
 +
 +	cursor = buffer;
 +	while ((token = strsep(&cursor, " \t\n")) != NULL) {
@@ -879,7 +844,7 @@ index 000000000000..049615194392
 +		const struct button_mapping_entry *button =
 +			find_button_by_name(token);
 +		if (button) {
-+			add_button_to_mapping(mapping_bytes, button);
++			add_button_to_mapping((u8 *)&buttons, button);
 +			any_valid = true;
 +		}
 +	}
@@ -889,6 +854,7 @@ index 000000000000..049615194392
 +	if (!any_valid)
 +		return -EINVAL;
 +
++	mapping->target_gamepad_buttons = buttons;
 +	return zotac_set_button_mapping(&zotac, button_id) ? -EIO : count;
 +}
 +
@@ -2333,12 +2299,9 @@ index 000000000000..049615194392
 +	kfree(zotac->cfg_data);
 +	zotac->cfg_data = NULL;
 +}
-diff --git a/drivers/hid/zotac-zone-hid/zotac-zone-hid-core.c b/drivers/hid/zotac-zone-hid/zotac-zone-hid-core.c
-new file mode 100644
-index 000000000000..6f80ea2f9aad
 --- /dev/null
 +++ b/drivers/hid/zotac-zone-hid/zotac-zone-hid-core.c
-@@ -0,0 +1,597 @@
+@@ -0,0 +1,594 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HID driver for ZOTAC Gaming Zone Controller - RGB LED control
@@ -2446,7 +2409,7 @@ index 000000000000..6f80ea2f9aad
 +				   int size)
 +{
 +	u32 pattern;
-+	enum qam_mode qam_mode;
++	enum qam_mode qam_mode = QAM_MODE_KEYBOARD;
 +
 +	if (zotac->gamepad)
 +		qam_mode = zotac->gamepad->qam_mode;
@@ -2815,18 +2778,21 @@ index 000000000000..6f80ea2f9aad
 +static int zotac_resubmit_urbs(struct hid_device *hdev)
 +{
 +	int intf_num = get_interface_num(hdev);
-+	int ret = 0;
++	int i, ret;
 +
-+	if (zotac.gamepad && zotac.gamepad->urbs[0] &&
-+	    (intf_num == ZOTAC_GAMEPAD_INTERFACE ||
-+	     intf_num == ZOTAC_DIAL_INTERFACE)) {
-+		ret = usb_submit_urb(zotac.gamepad->urbs[0], GFP_NOIO);
++	if (!zotac.gamepad || (intf_num != ZOTAC_GAMEPAD_INTERFACE &&
++			       intf_num != ZOTAC_DIAL_INTERFACE))
++		return 0;
++
++	for (i = 0; i < ZOTAC_NUM_URBS; i++) {
++		if (!zotac.gamepad->urbs[i])
++			continue;
++		ret = usb_submit_urb(zotac.gamepad->urbs[i], GFP_NOIO);
 +		if (ret) {
 +			hid_err(hdev, "Failed to resubmit gamepad URB: %d\n",
 +				ret);
 +			return ret;
 +		}
-+		hid_dbg(hdev, "Gamepad URB resubmitted successfully\n");
 +	}
 +
 +	return 0;
@@ -2881,9 +2847,6 @@ index 000000000000..6f80ea2f9aad
 +		}
 +	}
 +
-+	if (zotac.led_rgb_dev && intf_num == ZOTAC_COMMAND_INTERFACE)
-+		zotac_rgb_suspend(&zotac);
-+
 +	return 0;
 +}
 +
@@ -2896,16 +2859,13 @@ index 000000000000..6f80ea2f9aad
 +	if (intf_num == ZOTAC_COMMAND_INTERFACE) {
 +		dev_info(&hdev->dev, "Unregistering sysfs entries");
 +		zotac_unregister_sysfs(&zotac);
++		/* The LED work sends commands through cfg_data */
++		zotac_rgb_cleanup(&zotac);
++		zotac_cfg_cleanup(&zotac);
 +	}
 +
-+	if (zotac.gamepad)
++	if (intf_num == ZOTAC_DIAL_INTERFACE)
 +		zotac_cleanup_gamepad(&zotac);
-+
-+	if (zotac.cfg_data)
-+		zotac_cfg_cleanup(&zotac);
-+
-+	if (zotac.led_rgb_dev)
-+		zotac_rgb_cleanup(&zotac);
 +
 +	hid_hw_stop(hdev);
 +}
@@ -2936,12 +2896,9 @@ index 000000000000..6f80ea2f9aad
 +MODULE_AUTHOR("Luke D. Jones");
 +MODULE_DESCRIPTION("HID driver for ZOTAC Gaming Zone Controller");
 +MODULE_LICENSE("GPL");
-diff --git a/drivers/hid/zotac-zone-hid/zotac-zone-hid-input.c b/drivers/hid/zotac-zone-hid/zotac-zone-hid-input.c
-new file mode 100644
-index 000000000000..571eec2df446
 --- /dev/null
 +++ b/drivers/hid/zotac-zone-hid/zotac-zone-hid-input.c
-@@ -0,0 +1,522 @@
+@@ -0,0 +1,520 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HID driver for ZOTAC Gaming Zone Controller - RGB LED control
@@ -3022,8 +2979,6 @@ index 000000000000..571eec2df446
 +
 +	for (i = 0; i < ZOTAC_NUM_FF_URBS; i++) {
 +		if (gamepad->ff_urbs[i] == urb) {
-+			gamepad->ff_urbs[i]->transfer_flags &=
-+				~URB_NO_TRANSFER_DMA_MAP;
 +			atomic_set(&gamepad->ff_active[i], 0);
 +			break;
 +		}
@@ -3464,12 +3419,9 @@ index 000000000000..571eec2df446
 +
 +	zotac->gamepad = NULL;
 +}
-diff --git a/drivers/hid/zotac-zone-hid/zotac-zone-hid-rgb.c b/drivers/hid/zotac-zone-hid/zotac-zone-hid-rgb.c
-new file mode 100644
-index 000000000000..0305de2bd549
 --- /dev/null
 +++ b/drivers/hid/zotac-zone-hid/zotac-zone-hid-rgb.c
-@@ -0,0 +1,717 @@
+@@ -0,0 +1,615 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 +	* HID driver for ZOTAC Gaming Zone Controller - RGB LED control
@@ -3509,22 +3461,14 @@ index 000000000000..0305de2bd549
 +#define BRIGHTNESS_HIGH 0x4B /* 75% */
 +#define BRIGHTNESS_MAX 0x64 /* 100% */
 +
-+static void zotac_rgb_set_default_colors(struct zotac_device *zotac,
-+					 struct zotac_rgb_dev *led_rgb,
-+					 int zone_idx)
++static void zotac_rgb_set_default_colors(struct zotac_rgb_dev *led_rgb)
 +{
-+	int j, led_index;
++	int j;
 +
 +	for (j = 0; j < ZOTAC_RGB_LEDS_PER_ZONE; j++) {
-+		led_index = zone_idx * ZOTAC_RGB_LEDS_PER_ZONE + j;
-+
-+		led_rgb->red[led_index] = 128;
-+		led_rgb->green[led_index] = 128;
-+		led_rgb->blue[led_index] = 128;
-+
-+		zotac->led_rgb_data.zone[zone_idx].red[j] = 128;
-+		zotac->led_rgb_data.zone[zone_idx].green[j] = 128;
-+		zotac->led_rgb_data.zone[zone_idx].blue[j] = 128;
++		led_rgb->red[j] = 128;
++		led_rgb->green[j] = 128;
++		led_rgb->blue[j] = 128;
 +	}
 +}
 +
@@ -3535,7 +3479,7 @@ index 000000000000..0305de2bd549
 +	size_t expected_len = 1 + ZOTAC_RGB_LEDS_PER_ZONE * 3;
 +	u8 zone_rgb_data[1 + ZOTAC_RGB_LEDS_PER_ZONE * 3];
 +	size_t data_len = sizeof(zone_rgb_data);
-+	int ret, j, led_index, red_idx, green_idx, blue_idx;
++	int ret, j, red_idx, green_idx, blue_idx;
 +	u8 red, green, blue;
 +
 +	zone_rgb_data[0] = zone_idx;
@@ -3546,7 +3490,7 @@ index 000000000000..0305de2bd549
 +	if (ret < 0) {
 +		hid_err(zotac->hdev, "Failed to read RGB data for zone %d\n",
 +			zone_idx);
-+		zotac_rgb_set_default_colors(zotac, led_rgb, zone_idx);
++		zotac_rgb_set_default_colors(led_rgb);
 +		return ret;
 +	}
 +
@@ -3554,12 +3498,11 @@ index 000000000000..0305de2bd549
 +		hid_warn(zotac->hdev,
 +			 "Incomplete RGB data for zone %d: %zu bytes\n",
 +			 zone_idx, data_len);
-+		zotac_rgb_set_default_colors(zotac, led_rgb, zone_idx);
++		zotac_rgb_set_default_colors(led_rgb);
 +		return 0;
 +	}
 +
 +	for (j = 0; j < ZOTAC_RGB_LEDS_PER_ZONE; j++) {
-+		led_index = zone_idx * ZOTAC_RGB_LEDS_PER_ZONE + j;
 +		red_idx = 1 + (j * 3);
 +		green_idx = red_idx + 1;
 +		blue_idx = red_idx + 2;
@@ -3576,22 +3519,9 @@ index 000000000000..0305de2bd549
 +		green = zone_rgb_data[green_idx];
 +		blue = zone_rgb_data[blue_idx];
 +
-+		if (led_index <
-+		    ZOTAC_RGB_ZONE_COUNT * ZOTAC_RGB_LEDS_PER_ZONE) {
-+			led_rgb->red[led_index] = red;
-+			led_rgb->green[led_index] = green;
-+			led_rgb->blue[led_index] = blue;
-+
-+			zotac->led_rgb_data.zone[zone_idx].red[j] = red;
-+			zotac->led_rgb_data.zone[zone_idx].green[j] = green;
-+			zotac->led_rgb_data.zone[zone_idx].blue[j] = blue;
-+		} else {
-+			hid_warn(
-+				zotac->hdev,
-+				"Output index out of bounds for zone %d, LED %d\n",
-+				zone_idx, j);
-+			break;
-+		}
++		led_rgb->red[j] = red;
++		led_rgb->green[j] = green;
++		led_rgb->blue[j] = blue;
 +	}
 +
 +	return 0;
@@ -3653,10 +3583,10 @@ index 000000000000..0305de2bd549
 +	struct zotac_rgb_dev *led =
 +		container_of(work, struct zotac_rgb_dev, work);
 +	struct zotac_device *zotac = led->zotac;
-+	u8 zone_idx = led - zotac->led_rgb_dev;
++	u8 zone_idx = led->zone_idx;
 +	u8 zone_data[3 + ZOTAC_RGB_LEDS_PER_ZONE * 3];
 +	unsigned long flags;
-+	int j, led_index;
++	int j;
 +
 +	spin_lock_irqsave(&led->lock, flags);
 +	if (!led->update_rgb) {
@@ -3669,10 +3599,9 @@ index 000000000000..0305de2bd549
 +
 +	// [0] = zone number, [1..2] = blank, [3..] = data
 +	for (j = 0; j < ZOTAC_RGB_LEDS_PER_ZONE; j++) {
-+		led_index = zone_idx * ZOTAC_RGB_LEDS_PER_ZONE + j;
-+		zone_data[3 + (j * 3)] = led->red[led_index];
-+		zone_data[4 + (j * 3)] = led->green[led_index];
-+		zone_data[5 + (j * 3)] = led->blue[led_index];
++		zone_data[3 + (j * 3)] = led->red[j];
++		zone_data[4 + (j * 3)] = led->green[j];
++		zone_data[5 + (j * 3)] = led->blue[j];
 +	}
 +	spin_unlock_irqrestore(&led->lock, flags);
 +
@@ -3685,10 +3614,8 @@ index 000000000000..0305de2bd549
 +		zotac_send_set_command(zotac, CMD_SET_RGB, SETTING_SPEED,
 +				       &zotac->led_rgb_data.speed, 1);
 +		zotac_send_set_command(zotac, CMD_SET_RGB, SETTING_BRIGHTNESS,
-+				       &led->brightness, 1);
++				       &zotac->led_rgb_data.brightness, 1);
 +	}
-+
-+	zotac_send_set_command(zotac, CMD_SAVE_CONFIG, 0, NULL, 0);
 +}
 +
 +static void zotac_rgb_set_brightness(struct led_classdev *cdev,
@@ -3697,81 +3624,30 @@ index 000000000000..0305de2bd549
 +	struct led_classdev_mc *mc_cdev = lcdev_to_mccdev(cdev);
 +	struct zotac_rgb_dev *led =
 +		container_of(mc_cdev, struct zotac_rgb_dev, led_rgb_dev);
-+	struct zotac_device *zotac = led->zotac;
-+	u8 zone_idx = led - zotac->led_rgb_dev;
 +	unsigned long flags;
-+	int i, led_index, intensity, bright;
++	int i, intensity, bright;
 +
 +	led_mc_calc_color_components(mc_cdev, brightness);
 +
 +	spin_lock_irqsave(&led->lock, flags);
++	/* The LED class turns the LED off after zotac_rgb_cleanup() */
++	if (led->removed) {
++		spin_unlock_irqrestore(&led->lock, flags);
++		return;
++	}
++
 +	led->update_rgb = true;
 +	bright = mc_cdev->led_cdev.brightness;
 +
 +	for (i = 0; i < ZOTAC_RGB_LEDS_PER_ZONE; i++) {
-+		led_index = zone_idx * ZOTAC_RGB_LEDS_PER_ZONE + i;
 +		intensity = mc_cdev->subled_info[i].intensity;
-+		led->red[led_index] = (((intensity >> 16) & 0xFF) * bright) / 255;
-+		led->green[led_index] = (((intensity >> 8) & 0xFF) * bright) / 255;
-+		led->blue[led_index] = ((intensity & 0xFF) * bright) / 255;
-+
-+		zotac->led_rgb_data.zone[zone_idx].red[i] = led->red[led_index];
-+		zotac->led_rgb_data.zone[zone_idx].green[i] = led->green[led_index];
-+		zotac->led_rgb_data.zone[zone_idx].blue[i] = led->blue[led_index];
++		led->red[i] = (((intensity >> 16) & 0xFF) * bright) / 255;
++		led->green[i] = (((intensity >> 8) & 0xFF) * bright) / 255;
++		led->blue[i] = ((intensity & 0xFF) * bright) / 255;
 +	}
-+
-+	zotac->led_rgb_data.zone[zone_idx].brightness = bright;
-+	zotac->led_rgb_data.initialized = true;
 +	spin_unlock_irqrestore(&led->lock, flags);
 +
 +	zotac_rgb_schedule_work(led);
-+}
-+
-+static void zotac_rgb_store_settings(struct zotac_device *zotac)
-+{
-+	struct zotac_rgb_dev *led_rgb;
-+	int i, arr_size = ZOTAC_RGB_LEDS_PER_ZONE;
-+
-+	for (i = 0; i < ZOTAC_RGB_ZONE_COUNT; i++) {
-+		led_rgb = &zotac->led_rgb_dev[i];
-+
-+		zotac->led_rgb_data.zone[i].brightness =
-+			led_rgb->led_rgb_dev.led_cdev.brightness;
-+
-+		memcpy(zotac->led_rgb_data.zone[i].red,
-+		       led_rgb->red + (i * ZOTAC_RGB_LEDS_PER_ZONE), arr_size);
-+		memcpy(zotac->led_rgb_data.zone[i].green,
-+		       led_rgb->green + (i * ZOTAC_RGB_LEDS_PER_ZONE),
-+		       arr_size);
-+		memcpy(zotac->led_rgb_data.zone[i].blue,
-+		       led_rgb->blue + (i * ZOTAC_RGB_LEDS_PER_ZONE), arr_size);
-+	}
-+}
-+
-+static void zotac_rgb_restore_settings(struct zotac_rgb_dev *led_rgb,
-+				       struct led_classdev *led_cdev,
-+				       struct mc_subled *mc_led_info)
-+{
-+	struct zotac_device *zotac = led_rgb->zotac;
-+	u8 zone_idx = led_rgb - zotac->led_rgb_dev;
-+	int i, offset = zone_idx * ZOTAC_RGB_LEDS_PER_ZONE;
-+	int arr_size = ZOTAC_RGB_LEDS_PER_ZONE;
-+
-+	memcpy(led_rgb->red + offset, zotac->led_rgb_data.zone[zone_idx].red,
-+	       arr_size);
-+	memcpy(led_rgb->green + offset,
-+	       zotac->led_rgb_data.zone[zone_idx].green, arr_size);
-+	memcpy(led_rgb->blue + offset, zotac->led_rgb_data.zone[zone_idx].blue,
-+	       arr_size);
-+
-+	for (i = 0; i < ZOTAC_RGB_LEDS_PER_ZONE; i++) {
-+		mc_led_info[i].intensity =
-+			(zotac->led_rgb_data.zone[zone_idx].red[i] << 16) |
-+			(zotac->led_rgb_data.zone[zone_idx].green[i] << 8) |
-+			zotac->led_rgb_data.zone[zone_idx].blue[i];
-+	}
-+
-+	led_cdev->brightness = zotac->led_rgb_data.zone[zone_idx].brightness;
 +}
 +
 +static ssize_t rgb_effect_show(struct device *dev,
@@ -3981,25 +3857,16 @@ index 000000000000..0305de2bd549
 +* zotac_rgb_resume - Restore RGB LED settings after system resume
 +* @zotac: Pointer to the zotac device structure
 +*
-+* Restores previously saved RGB settings after the system resumes from
-+* suspend. This includes effect, speed, and color settings for all zones.
++* Sends the effect, speed, brightness and colors of all zones to a device
++* that lost them.
 +*/
 +void zotac_rgb_resume(struct zotac_device *zotac)
 +{
 +	struct zotac_rgb_dev *led_rgb;
-+	struct led_classdev *led_cdev;
-+	struct mc_subled *mc_led_info;
 +	int i;
 +
 +	if (!zotac->led_rgb_dev)
 +		return;
-+
-+	if (!zotac->led_rgb_data.initialized) {
-+		hid_warn(
-+			zotac->hdev,
-+			"RGB data not initialized, skipping resume restoration\n");
-+		return;
-+	}
 +
 +	zotac_send_set_command(zotac, CMD_SET_RGB, SETTING_EFFECT,
 +			       &zotac->led_rgb_data.effect, 1);
@@ -4010,28 +3877,9 @@ index 000000000000..0305de2bd549
 +
 +	for (i = 0; i < ZOTAC_RGB_ZONE_COUNT; i++) {
 +		led_rgb = &zotac->led_rgb_dev[i];
-+		led_cdev = &led_rgb->led_rgb_dev.led_cdev;
-+		mc_led_info = led_rgb->led_rgb_dev.subled_info;
-+
-+		zotac_rgb_restore_settings(led_rgb, led_cdev, mc_led_info);
 +		led_rgb->update_rgb = true;
 +		zotac_rgb_schedule_work(led_rgb);
 +	}
-+}
-+
-+/**
-+* zotac_rgb_suspend - Save RGB LED settings before system suspend
-+* @zotac: Pointer to the zotac device structure
-+*
-+* Stores current RGB settings before the system suspends so they
-+* can be restored when the system resumes.
-+*/
-+void zotac_rgb_suspend(struct zotac_device *zotac)
-+{
-+	if (!zotac->led_rgb_dev)
-+		return;
-+
-+	zotac_rgb_store_settings(zotac);
 +}
 +
 +static int zotac_rgb_register_zone(struct hid_device *hdev,
@@ -4053,13 +3901,18 @@ index 000000000000..0305de2bd549
 +
 +	for (i = 0; i < ZOTAC_RGB_LEDS_PER_ZONE; i++) {
 +		mc_led_info[i].color_index = LED_COLOR_ID_RGB;
++		/* Packed 0xRRGGBB: the default, max_brightness, keeps only blue */
++		mc_led_info[i].max_intensity = 0xFFFFFF;
++		mc_led_info[i].intensity = led_rgb->red[i] << 16 |
++					   led_rgb->green[i] << 8 | led_rgb->blue[i];
 +	}
 +
 +	led_rgb->led_rgb_dev.subled_info = mc_led_info;
 +	led_rgb->led_rgb_dev.num_colors = ZOTAC_RGB_LEDS_PER_ZONE;
 +
 +	led_cdev = &led_rgb->led_rgb_dev.led_cdev;
-+	led_cdev->brightness = 128;
++	/* The colors read from the device are what it shows: not dimmed again */
++	led_cdev->brightness = 255;
 +	led_cdev->name = kstrdup(name, GFP_KERNEL);
 +	if (!led_cdev->name){
 +		devm_kfree(&hdev->dev, mc_led_info);
@@ -4091,11 +3944,8 @@ index 000000000000..0305de2bd549
 +
 +	led_rgb->hdev = zotac->hdev;
 +	led_rgb->zotac = zotac;
++	led_rgb->zone_idx = zone_idx;
 +	led_rgb->removed = false;
-+	led_rgb->brightness = 128;
-+
-+	zotac->led_rgb_data.zone[zone_idx].brightness =
-+		zotac->led_rgb_data.brightness;
 +
 +	zotac_rgb_read_zone_colors(zotac, led_rgb, zone_idx);
 +
@@ -4126,13 +3976,15 @@ index 000000000000..0305de2bd549
 +	if (!zotac->led_rgb_dev)
 +		return;
 +
-+	sysfs_remove_group(&zotac->led_rgb_dev->led_rgb_dev.led_cdev.dev->kobj, &zotac_rgb_attr_group);
-+
 +	for (i = 0; i < ZOTAC_RGB_ZONE_COUNT; i++) {
 +		led_rgb = &zotac->led_rgb_dev[i];
 +
-+		if (led_rgb->removed)
++		if (!led_rgb->output_worker_initialized)
 +			continue;
++
++		if (!IS_ERR_OR_NULL(led_rgb->led_rgb_dev.led_cdev.dev))
++			sysfs_remove_group(&led_rgb->led_rgb_dev.led_cdev.dev->kobj,
++					   &zotac_rgb_attr_group);
 +
 +		spin_lock_irqsave(&led_rgb->lock, flags);
 +		led_rgb->removed = true;
@@ -4177,8 +4029,6 @@ index 000000000000..0305de2bd549
 +		}
 +	}
 +
-+	zotac->led_rgb_data.initialized = true;
-+
 +	for (i = 0; i < ZOTAC_RGB_ZONE_COUNT; i++) {
 +		led_rgb = &zotac->led_rgb_dev[i];
 +		led_rgb->update_rgb = true;
@@ -4187,12 +4037,9 @@ index 000000000000..0305de2bd549
 +
 +	return 0;
 +}
-diff --git a/drivers/hid/zotac-zone-hid/zotac-zone.h b/drivers/hid/zotac-zone-hid/zotac-zone.h
-new file mode 100644
-index 000000000000..31188cee80f8
 --- /dev/null
 +++ b/drivers/hid/zotac-zone-hid/zotac-zone.h
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,206 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * HID driver for ZOTAC Gaming Zone Controller - RGB LED control
@@ -4297,6 +4144,7 @@ index 000000000000..31188cee80f8
 +struct zotac_rgb_dev {
 +	struct zotac_device *zotac;
 +	struct hid_device *hdev;
++	u8 zone_idx;
 +	struct led_classdev_mc led_rgb_dev;
 +	struct work_struct work;
 +	bool output_worker_initialized;
@@ -4307,20 +4155,12 @@ index 000000000000..31188cee80f8
 +	uint8_t red[ZOTAC_RGB_LEDS_PER_ZONE];
 +	uint8_t green[ZOTAC_RGB_LEDS_PER_ZONE];
 +	uint8_t blue[ZOTAC_RGB_LEDS_PER_ZONE];
-+	uint8_t brightness;
 +};
 +
 +struct zotac_rgb_data {
-+	struct {
-+		uint8_t red[ZOTAC_RGB_LEDS_PER_ZONE];
-+		uint8_t green[ZOTAC_RGB_LEDS_PER_ZONE];
-+		uint8_t blue[ZOTAC_RGB_LEDS_PER_ZONE];
-+		uint8_t brightness; // MC LED class level brightness
-+	} zone[ZOTAC_RGB_ZONE_COUNT];
 +	uint8_t effect; // Global effect
 +	uint8_t speed; // Global speed
 +	uint8_t brightness; // Global brightness
-+	bool initialized;
 +};
 +
 +struct stick_sensitivity {
@@ -4404,11 +4244,23 @@ index 000000000000..31188cee80f8
 +int zotac_rgb_init(struct zotac_device *zotac);
 +void zotac_rgb_cleanup(struct zotac_device *zotac);
 +void zotac_rgb_resume(struct zotac_device *zotac);
-+void zotac_rgb_suspend(struct zotac_device *zotac);
 +
 +#endif /* __HID_ZOTAC_ZONE_H */
-diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
-index 957034f39..35caf4c01 100644
+--- a/drivers/input/joystick/xpad.c
++++ b/drivers/input/joystick/xpad.c
+@@ -2070,6 +2070,12 @@ static int xpad_probe(struct usb_interfa
+ 	if (intf->cur_altsetting->desc.bNumEndpoints != 2)
+ 		return -ENODEV;
+ 
++	/* The ZOTAC Gaming Zone has a driver of its own */
++	if (IS_REACHABLE(CONFIG_ZOTAC_ZONE_HID) &&
++	    le16_to_cpu(udev->descriptor.idVendor) == 0x1ee9 &&
++	    le16_to_cpu(udev->descriptor.idProduct) == 0x1590)
++		return -ENODEV;
++
+ 	for (i = 0; xpad_device[i].idVendor; i++) {
+ 		if ((le16_to_cpu(udev->descriptor.idVendor) == xpad_device[i].idVendor) &&
+ 		    (le16_to_cpu(udev->descriptor.idProduct) == xpad_device[i].idProduct))
 --- a/drivers/platform/x86/Kconfig
 +++ b/drivers/platform/x86/Kconfig
 @@ -1062,6 +1062,16 @@ config OXP_EC
@@ -4428,23 +4280,18 @@ index 957034f39..35caf4c01 100644
  endif # X86_PLATFORM_DEVICES
  
  config P2SB
-diff --git a/drivers/platform/x86/Makefile b/drivers/platform/x86/Makefile
-index 3a0085f941d9..2428b79ff295 100644
 --- a/drivers/platform/x86/Makefile
 +++ b/drivers/platform/x86/Makefile
-@@ -168,3 +168,6 @@ obj-$(CONFIG_SEL3350_PLATFORM)		+= sel33
+@@ -170,3 +170,6 @@ obj-$(CONFIG_SEL3350_PLATFORM)		+= sel33
  
  # OneXPlayer
  obj-$(CONFIG_OXP_EC)			+= oxpec.o
 +
 +# Zotac ZONE
 +obj-$(CONFIG_ZOTAC_ZONE_PLATFORM)	+= zotac-zone-platform.o
-diff --git a/drivers/platform/x86/zotac-zone-platform.c b/drivers/platform/x86/zotac-zone-platform.c
-new file mode 100644
-index 000000000000..5f1123de4fb4
 --- /dev/null
 +++ b/drivers/platform/x86/zotac-zone-platform.c
-@@ -0,0 +1,1122 @@
+@@ -0,0 +1,1125 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Zotac Handheld Platform Driver
@@ -4544,7 +4391,8 @@ index 000000000000..5f1123de4fb4
 +	.ppt_pl3_fppt = 45,
 +};
 +
-+static struct timer_list fan_curve_timer;
++static void fan_curve_function(struct work_struct *work);
++static DECLARE_DELAYED_WORK(fan_curve_work, fan_curve_function);
 +
 +struct zotac_platform_data {
 +	struct device *hwmon_dev;
@@ -4691,7 +4539,12 @@ index 000000000000..5f1123de4fb4
 +	if (time_after(current_time, data->last_updated + HZ) || !data->valid) {
 +		mutex_lock(&data->update_lock);
 +
-+		data->pwm_enable = ec_read_byte(EC_FAN_CTRL_ADDR);
++		if (ec_read_byte(EC_FAN_CTRL_ADDR) == EC_FAN_MODE_AUTO)
++			data->pwm_enable = PWM_ENABLE_AUTO;
++		else if (data->curve_enabled)
++			data->pwm_enable = PWM_ENABLE_CURVE;
++		else
++			data->pwm_enable = PWM_ENABLE_MANUAL;
 +		data->pwm = ec_read_byte(EC_FAN_DUTY_ADDR);
 +
 +		u32 upper = ec_read_byte(EC_FAN_SPEED_UPPER_ADDR);
@@ -4723,20 +4576,21 @@ index 000000000000..5f1123de4fb4
 +	return ec_write_byte(EC_FAN_DUTY_ADDR, duty_val);
 +}
 +
-+static void fan_curve_function(struct timer_list *t)
++static void fan_curve_function(struct work_struct *work)
 +{
 +	struct zotac_platform_data *data = platform_get_drvdata(zotac_platform_device);
 +	unsigned int current_temp;
 +	unsigned int pwm = 0;
 +	int i;
 +
-+	if (!data || !data->curve_enabled) {
-+		if (data && data->curve_enabled)
-+			mod_timer(&fan_curve_timer, jiffies + HZ);
++	if (!data)
 +		return;
-+	}
 +
 +	mutex_lock(&data->update_lock);
++	if (!data->curve_enabled) {
++		mutex_unlock(&data->update_lock);
++		return;
++	}
 +
 +	current_temp = ec_read_byte(EC_CPU_TEMP_ADDR);
 +	data->temp = current_temp;
@@ -4773,9 +4627,8 @@ index 000000000000..5f1123de4fb4
 +	}
 +
 +	set_fan_duty_internal(pwm);
++	schedule_delayed_work(&fan_curve_work, HZ);
 +	mutex_unlock(&data->update_lock);
-+
-+	mod_timer(&fan_curve_timer, jiffies + HZ);
 +}
 +
 +/* Fan speed RPM */
@@ -4803,40 +4656,30 @@ index 000000000000..5f1123de4fb4
 +	case PWM_ENABLE_MANUAL:
 +		ec_mode =
 +			EC_FAN_MODE_MANUAL; /* Assuming this is your actual EC value */
-+		data->curve_enabled = false;
-+		if (data->curve_enabled) {
-+			data->curve_enabled = false;
-+			del_timer(&fan_curve_timer);
-+		}
 +		break;
 +	case PWM_ENABLE_AUTO:
 +		ec_mode =
 +			EC_FAN_MODE_AUTO; /* Assuming this is your actual EC value */
-+		data->curve_enabled = false;
-+		if (data->curve_enabled) {
-+			data->curve_enabled = false;
-+			del_timer(&fan_curve_timer);
-+		}
 +		break;
 +	case PWM_ENABLE_CURVE:
 +		ec_mode =
 +			EC_FAN_MODE_MANUAL; /* We'll control manually but via the curve */
-+		data->curve_enabled = true;
 +		break;
 +	default:
 +		return -EINVAL;
 +	}
 +
-+	/* Set mode to EC if needed */
-+	if (!data->curve_enabled || mode != PWM_ENABLE_CURVE) {
-+		err = ec_write_byte(EC_FAN_CTRL_ADDR, ec_mode);
-+	}
-+
++	mutex_lock(&data->update_lock);
++	err = ec_write_byte(EC_FAN_CTRL_ADDR, ec_mode);
 +	if (err == 0) {
 +		data->pwm_enable = mode;
-+		if (mode == PWM_ENABLE_CURVE)
-+			mod_timer(&fan_curve_timer, jiffies + HZ);
++		data->curve_enabled = mode == PWM_ENABLE_CURVE;
++		if (data->curve_enabled)
++			schedule_delayed_work(&fan_curve_work, HZ);
++		else
++			cancel_delayed_work(&fan_curve_work);
 +	}
++	mutex_unlock(&data->update_lock);
 +
 +	return err;
 +}
@@ -5415,6 +5258,13 @@ index 000000000000..5f1123de4fb4
 +	return 0;
 +}
 +
++/* Without the driver nothing follows the temperature: hand the fan to the EC */
++static void zotac_fan_release(void *unused)
++{
++	cancel_delayed_work_sync(&fan_curve_work);
++	ec_write_byte(EC_FAN_CTRL_ADDR, EC_FAN_MODE_AUTO);
++}
++
 +static int zotac_platform_probe(struct platform_device *pdev)
 +{
 +	struct zotac_platform_data *data;
@@ -5446,6 +5296,10 @@ index 000000000000..5f1123de4fb4
 +	data->ppt_pl2_sppt_time_const = 0x11;
 +	data->ppt_platform_sppt = 13000;
 +
++	ret = devm_add_action(&pdev->dev, zotac_fan_release, NULL);
++	if (ret)
++		return ret;
++
 +	hwmon_dev = devm_hwmon_device_register_with_groups(
 +		&pdev->dev, "zotac_platform", data, zotac_platform_hwmon_groups);
 +	if (IS_ERR(hwmon_dev))
@@ -5460,8 +5314,6 @@ index 000000000000..5f1123de4fb4
 +	}
 +
 +	platform_set_drvdata(pdev, data);
-+
-+	timer_setup(&fan_curve_timer, fan_curve_function, 0);
 +
 +	zotac_platform_update_device(&pdev->dev);
 +
@@ -5553,8 +5405,6 @@ index 000000000000..5f1123de4fb4
 +
 +static void __exit zotac_platform_exit(void)
 +{
-+	del_timer_sync(&fan_curve_timer);
-+
 +	platform_driver_unregister(&zotac_platform_driver);
 +	platform_device_unregister(zotac_platform_device);
 +	release_region(EC_COMMAND_PORT, 1);
@@ -5567,6 +5417,3 @@ index 000000000000..5f1123de4fb4
 +MODULE_AUTHOR("Luke D. Jones");
 +MODULE_DESCRIPTION("Zotac Handheld Platform Driver");
 +MODULE_LICENSE("GPL");
--- 
-2.50.0
-

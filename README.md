@@ -232,16 +232,11 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 **From the Manjaro kernel** — AMD brightness curve check, USB VHCI suspend,
 unprivileged user namespaces sysctl, `simpledrm` with NVIDIA, and handheld
 support: ASUS ROG Ally and Ally X, Zotac Zone, Steam Deck and OrangePi NEO.
-`0022-HID-asus-ally` (BigLinux) makes the Ally driver bind only to USB
-devices, so a virtual HID device with the Ally's IDs cannot crash the
-kernel, and tear down only the interface being removed. `0023` and `0024`
-(Open Gaming Collective) give the Ally's joystick rings every color, not only
-blue, and keep the ROG Ally and Xbox Ally X asleep when a stick moves. `0025`
-(BigLinux) fixes the Ally's button names, limits, stick curves, mouse mode
-and saved LED color; `0026` (BigLinux) fixes the Zotac Zone's LEDs, fan
-curve and driver removal; `0027` (BigLinux) fixes a failed battery limit
-read and a missed USB cable on the Steam Deck. None of the three was tried
-on the device.
+Each handheld driver is one patch with our corrections in it, listed in its
+header: the Ally's button names, stick curves and saved LED color, the Zone's
+LEDs, fan curve and removal, the Steam Deck's charge limit and USB role. None of
+them was tried on the device. `0024` (Open Gaming Collective) keeps the ROG Xbox
+Ally X asleep when a stick moves.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,

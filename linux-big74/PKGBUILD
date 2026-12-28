@@ -74,40 +74,14 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0002-drivers-firmware-skip-simpledrm-if-nvidia-drm.modese.patch
         0001-drm-amd-Sanity-check-custom-brightness-curve-data-po.patch
         0000-usb-vhci-hcd-Unconditionally-allow-system-suspend.patch
-        # Manjaro: handhelds (ASUS ROG Ally, Zotac Zone, Steam Deck, OrangePi NEO)
-        0002-FOR-UPSTREAM-hid-asus-ally-Add-joystick-LED-ring-sup.patch
-        0003-FOR-UPSTREAM-hid-asus-ally-do-MCY-FW-validation-in-h.patch
-        0004-FOR-UPSTREAM-hid-asus-ally-initial-Ally-X-gamepad-br.patch
-        0005-FOR-UPSTREAM-hid-asus-ally-initial-gamepad-configura.patch
-        0006-FOR-UPSTREAM-hid-asus-ally-add-button-remap-attribut.patch
-        0007-FOR-UPSTREAM-hid-asus-ally-add-gamepad-mode-selectio.patch
-        0008-FOR-UPSTREAM-hid-asus-ally-Turbo-settings-for-button.patch
-        0009-FOR-UPSTREAM-hid-asus-ally-add-vibration-intensity-s.patch
-        0010-FOR-UPSTREAM-hid-asus-ally-add-JS-deadzones.patch
-        0011-FOR-UPSTREAM-hid-asus-ally-add-trigger-deadzones.patch
-        0012-FOR-UPSTREAM-hid-asus-ally-add-anti-deadzones.patch
-        0013-FOR-UPSTREAM-hid-asus-ally-add-JS-response-curves.patch
-        0014-FOR-UPSTREAM-hid-asus-ally-mcu_version-attribute.patch
-        0017-FOR-UPSTREAM-hid-asus-ally-grab-short-press-QAM-on-R.patch
-        0020-MAINTAINED-EXTERNALLY-hid-asus-ally-Separate-trigger.patch
-        0021-MAINTAINED-EXTERNALLY-hid-asus-ally-add-sleep_animat.patch
+        # Handhelds: ASUS ROG Ally, OrangePi NEO, Zotac Zone and Steam Deck, by the
+        # authors each file names, with BigLinux's corrections
+        0002-hid-asus-ally.patch
         0001-iio-imu-bmi270-Match-PNP-ID-found-on-newer-OrangePi-NEO-firmware.patch
-        0001-zotac-zone-hid-initial-impl.patch
-        0002-xpad-gate-the-zotac-zone-PID-behind-if-IS_REACHABLE-.patch
-        0005-zone-fix-6.15-rename-del_timer-to-timer_delete.patch
+        0001-zotac-zone.patch
         0001-steam-deck.patch
-        # BigLinux: the Ally driver probes only USB devices and tears down
-        # only the interface being removed
-        0022-HID-asus-ally-probe-only-USB-devices-and-tear-down-p.patch
-        # Open Gaming Collective: every color on the Ally joystick rings, and no
-        # wakeup from a stick on the ROG Xbox Ally X
-        0023-FOR-UPSTREAM-hid-asus-ally-allow-24-bit-intensity.patch
+        # Open Gaming Collective: a stick does not wake the ROG Xbox Ally X
         0024-FOR-UPSTREAM-USB-quirks-ignore-remote-wakeup-on-the-ROG.patch
-        # BigLinux: Ally gamepad attributes and Zotac Zone fixes
-        0025-HID-asus-ally-fix-the-gamepad-attributes.patch
-        0026-zotac-zone-fix-LEDs-fan-curve-and-removal.patch
-        # BigLinux: Steam Deck fixes
-        0027-steamdeck-fix-a-failed-read-and-the-first-role.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
@@ -220,38 +194,16 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         pahole-0003-dwarf_loader-excluded-CU-types.diff
 )
 sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
-            'd9e480462509e8d8d5928da9f7f3f1efa9a0ecdafb52c03a2574e847a5f4cebd'
+            '6cac71715e575b5e7daf64789b54af0c95d530ce78a19ab263ddd8309fa5cf13'
             '0813fbcb07ad1c69b585f1dba9b910854fad35dc3b7e25343e58c05786e45352'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
             '512032c6b93fce24254da6cace7bf101c8f7c824761a0f99deed4b7724ac6f3e'
-            'edc2c201fd4ca430da977c3efead0e1d9e115ddd353c7077c1ed2564c42de53c'
-            '22839a08abd926a9dfb322325f94bc7cbcd9d6b4672068e5c51db54a07a830ba'
-            'dfe559cd8bee858f98019d2ef12b9ed37fb469ee7b2dd9697294b310985bdd97'
-            '942a83338dab5df515f4d5e4ce9af3c4f697b05f71da0854b05f6e97b03945a5'
-            'e5fa674557be8d2b2fc313d6bfdb2bd7813aa6b6daf180ebad94088e91139322'
-            '8cd762d9de47cbd5d94a237ba08e760a8a6b8b661a806f6e96cd78f2e72bac54'
-            'bf93f0405110cd2e5e28c4f157701ad3bfc9238be1816a0aa99eab13aad5b0e3'
-            'afb493a383d7a381b469657da9546bb9f8f229e2b04fe2e01aee66c4ae41fb59'
-            '03989773527c0beebddd6233018b934dd28a0de538f0824d38eab99c1f060b09'
-            '6ff9b5ad433c3237d8c09705cea4ca976482ab5b5855ba5fdd839b73e3ff986a'
-            'a4ddeff5a74797c5c8d36790525c4e6849f795b4bd16af41c0ad4aba1ecd9c94'
-            '2d28bd93775f1d322054c2e3c3131c9fff534708cfdf17e7c862a1345c950bb8'
-            '28669c788cd05e3def6f8903ddc002f642fecfb805cd1e0e9e542841b578167b'
-            '8787aaa51e5559169412793534081944908c3a592e4aea53aa8a7351297314cb'
-            '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
-            '09a2b4c6288dd6f44619abe910511f5cecc26e18eb5417c17279db546acc36e2'
+            '0a387766af407be05a26729eb2d1e80d6121eb393a4176222bc9aa42474cd538'
             'fc358dd3b574e4f47d25952417107ca0e743d33125ed93866697a266cde9b76e'
-            '51bac15b440e2cfd560ef7e5c853fc8180d9e937305da922692f280afad41524'
-            '65d80d6219b01677de4c8077e9b461084a10f739b532f12098be9d0cea0cfdea'
-            '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
-            '411ba1d694c305695e0c3feca68b6c52b6a6072193c7954709d30ea61b572085'
-            'c7877e1c2299737ebfe1ca05ca9805078ee8375ea2c2187e3a139542d7d8fb75'
-            '8e93a671ebbd4d75663b141b3f1a62e7380eb810111e0f5fa813a80ea7d9d957'
+            'e1846f3da2190f3649a275f2e79efb36f947f7b2b5f220d05ac7cb537905633d'
+            'dcdc4ad3caaf789a6da297bf095c3054f843ffdfbced6b3bff28191c906361bb'
             '1bf2fed7803def050d6e292b21d6be5ffb0ee52619b1ded3ac47cecb4487c862'
-            'a5961c05274e7df85247e1f112265b3c1607bbff456a43e9292eb6c84d207a12'
-            '4036333f50e478a848a86bd81f56cf8bb59e3889a65d40144907784fcb1cfd61'
-            '2af32d09b9bb0a220eb37273059ff087f7c311877074bdd2d5c1d2f958594306'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
