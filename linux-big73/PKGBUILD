@@ -83,9 +83,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0012-FOR-UPSTREAM-hid-asus-ally-add-anti-deadzones.patch
         0013-FOR-UPSTREAM-hid-asus-ally-add-JS-response-curves.patch
         0014-FOR-UPSTREAM-hid-asus-ally-mcu_version-attribute.patch
-        0015-FOR-UPSTREAM-hid-asus-ally-add-calibrations-wip.patch
         0017-FOR-UPSTREAM-hid-asus-ally-grab-short-press-QAM-on-R.patch
-        0018-FOR-UPSTREAM-hid-asus-ally-disable-wakeup-attribute-.patch
         0020-MAINTAINED-EXTERNALLY-hid-asus-ally-Separate-trigger.patch
         0021-MAINTAINED-EXTERNALLY-hid-asus-ally-add-sleep_animat.patch
         0001-iio-imu-bmi270-Match-PNP-ID-found-on-newer-OrangePi-NEO-firmware.patch
@@ -204,9 +202,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'a4ddeff5a74797c5c8d36790525c4e6849f795b4bd16af41c0ad4aba1ecd9c94'
             '2d28bd93775f1d322054c2e3c3131c9fff534708cfdf17e7c862a1345c950bb8'
             '28669c788cd05e3def6f8903ddc002f642fecfb805cd1e0e9e542841b578167b'
-            '0c12fb9f262bf104a10eef9b6ebda099756d251fdfde6266ea799e72da02704f'
             '8787aaa51e5559169412793534081944908c3a592e4aea53aa8a7351297314cb'
-            '095dd0051a9bdafb5e39456cf49ae3d12d464e5ea9b03044499fba3cc5cd3ce1'
             '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
             '09a2b4c6288dd6f44619abe910511f5cecc26e18eb5417c17279db546acc36e2'
             'fc358dd3b574e4f47d25952417107ca0e743d33125ed93866697a266cde9b76e'
@@ -217,8 +213,8 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '6269f2ee864e657bde91ba54fae977226fd44d4b6ec535b896a32a67dc62e8f8'
             '964dc1d1b5e2e747a92dc650d7000056edef46663b43646669ab9c096f75d2b2'
             '8e93a671ebbd4d75663b141b3f1a62e7380eb810111e0f5fa813a80ea7d9d957'
-            '7e5c50e2c37e16728da0ff7cabf78cdd9dd6e1d57afc7c1a6ab1629b90bcf6c9'
-            'b388057d6bc67cbebcd07e6f492a0578cbf000eba871574377f80ced4a0f205b'
+            '1bf2fed7803def050d6e292b21d6be5ffb0ee52619b1ded3ac47cecb4487c862'
+            'e8e34dfa3f01d2390b638394a0a7d267f394e66c26be325306106f9e532b95d7'
             '6e67be0bdc59466329778794d6b21d92e2d0124c2a74af5c93948c8e1ef7a621'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'

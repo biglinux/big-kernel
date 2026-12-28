@@ -13,6 +13,16 @@ Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
   unchecked.
 - Suspending before any color was set, or unbinding the driver, saved
   black over the MCU's color, and hibernation did not save the color.
+- The response curves went out without their command, so the controller
+  took the first bytes of a curve for one. Send the two as it expects them.
+- Modes 2 and 3 have no mapping here, and every button was set to nothing
+  in them.
+- After a resume the four rings kept the color of the first, and a color
+  came back darker with each one.
+- A resume did not set the strength of the vibration again.
+- The probe slept for 1.5 s, and the gamepad came back that much later.
+
+Read and built, not tried on an Ally.
 ---
 --- a/drivers/hid/hid-asus-ally.c
 +++ b/drivers/hid/hid-asus-ally.c
@@ -42,7 +52,7 @@ Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
  		}
  	}
  	return -EINVAL;
-@@ -309,7 +311,7 @@
+@@ -287,7 +289,7 @@
  	struct btn_mapping key_mapping[xpad_mode_mouse];
  	/*
  	 * index: left, right
@@ -51,7 +61,24 @@ Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
  	 */
  	u8 vibration_intensity[2];
  
-@@ -591,7 +593,7 @@
+@@ -352,7 +354,7 @@
+ struct ally_rgb_dev {
+ 	struct hid_device *hdev;
+ 	struct led_classdev_mc led_rgb_dev;
+-	struct work_struct work;
++	struct delayed_work work;
+ 	bool output_worker_initialized;
+ 	spinlock_t lock;
+ 
+@@ -366,6 +368,7 @@
+ 
+ struct ally_rgb_data {
+ 	uint8_t brightness;
++	unsigned int intensity[4];
+ 	uint8_t red[4];
+ 	uint8_t green[4];
+ 	uint8_t blue[4];
+@@ -554,7 +557,7 @@
  	if (sscanf(buf, "%d %d", &left, &right) != 2)
  		return -EINVAL;
  
@@ -60,7 +87,28 @@ Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
  		return -EINVAL;
  
  	ally_cfg->vibration_intensity[0] = left;
-@@ -824,23 +826,23 @@
+@@ -765,12 +768,19 @@
+ 
+ 	hidbuf[0] = FEATURE_ROG_ALLY_REPORT_ID;
+ 	hidbuf[1] = FEATURE_ROG_ALLY_CODE_PAGE;
+-	memcpy(&hidbuf[2], &ally_cfg->ls_rc, sizeof(ally_cfg->ls_rc));
++	hidbuf[2] = xpad_cmd_set_response_curve;
++	hidbuf[3] = xpad_cmd_len_response_curve;
++	hidbuf[4] = 0x01;
++	memcpy(&hidbuf[5], &ally_cfg->ls_rc, sizeof(ally_cfg->ls_rc));
+ 
+ 	ret = ally_gamepad_check_ready(hdev);
+ 	if (ret < 0)
+ 		goto report_fail;
+ 
++	ret = asus_dev_set_report(hdev, hidbuf, FEATURE_ROG_ALLY_REPORT_SIZE);
++	if (ret < 0)
++		goto report_fail;
++
+ 	hidbuf[4] = 0x02;
+ 	memcpy(&hidbuf[5], &ally_cfg->rs_rc, sizeof(ally_cfg->rs_rc));
+ 
+@@ -787,23 +797,23 @@
  	return ret;
  }
  
@@ -99,9 +147,35 @@ Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
 +ALLY_JS_RC_POINT(axis_xy_right, rs_rc, response, 3);
 +ALLY_JS_RC_POINT(axis_xy_right, rs_rc, response, 4);
  
- /* CALIBRATIONS ***********************************************************************************/
- static int gamepad_get_calibration(struct hid_device *hdev)
-@@ -1446,6 +1448,8 @@
+ static struct attribute *axis_xy_left_attrs[] = {
+ 	&dev_attr_axis_xy_left_anti_deadzone.attr,
+@@ -945,9 +955,15 @@
+ 		break;
+ 	}
+ 
++	/* The other modes come with keys of their own: leave those nobody mapped. */
++	if (ally_cfg->mode != xpad_mode_game &&
++	    !(btn1->button | btn1->macro | btn2->button | btn2->macro))
++		goto end;
++
+ 	_btn_pair_to_hid_pkt(ally_cfg, btn_pair, btn1, btn2, hidbuf, FEATURE_ROG_ALLY_REPORT_SIZE);
+ 	ret = asus_dev_set_report(hdev, hidbuf, FEATURE_ROG_ALLY_REPORT_SIZE);
+ 
++end:
+ 	kfree(hidbuf);
+ 
+ 	return ret;
+@@ -1036,6 +1052,9 @@
+ 	ret =_gamepad_apply_response_curves(hdev, ally_cfg);
+ 	if (ret < 0)
+ 		return ret;
++	ret = _gamepad_apply_intensity(hdev, ally_cfg);
++	if (ret < 0)
++		return ret;
+ 
+ 	return 0;
+ }
+@@ -1351,6 +1370,8 @@
  		input_report_key(ally_x->input, BTN_MODE, byte & BIT(2));
  
  		byte = in_report->buttons[2];
@@ -110,7 +184,25 @@ Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
  		input_report_abs(ally_x->input, ABS_HAT0X, hat_values[byte][0]);
  		input_report_abs(ally_x->input, ABS_HAT0Y, hat_values[byte][1]);
  	}
-@@ -1851,8 +1855,10 @@
+@@ -1617,7 +1638,7 @@
+ 
+ 	spin_lock_irqsave(&led->lock, flags);
+ 	if (!led->removed)
+-		schedule_work(&led->work);
++		schedule_delayed_work(&led->work, 0);
+ 	spin_unlock_irqrestore(&led->lock, flags);
+ }
+ 
+@@ -1710,7 +1731,7 @@
+ 
+ static void ally_rgb_do_work(struct work_struct *work)
+ {
+-	struct ally_rgb_dev *led = container_of(work, struct ally_rgb_dev, work);
++	struct ally_rgb_dev *led = container_of(work, struct ally_rgb_dev, work.work);
+ 	int ret;
+ 	unsigned long flags;
+ 
+@@ -1756,8 +1777,10 @@
  		led->green[i] = (((intensity >> 8) & 0xFF) * bright) / 255;
  		led->blue[i] = ((intensity & 0xFF) * bright) / 255;
  	}
@@ -122,7 +214,59 @@ Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
  
  	ally_rgb_schedule_work(led);
  }
-@@ -2160,7 +2166,9 @@
+@@ -1800,6 +1823,8 @@
+ 	memcpy(drvdata.led_rgb_data.red, led_rgb->red, arr_size);
+ 	memcpy(drvdata.led_rgb_data.green, led_rgb->green, arr_size);
+ 	memcpy(drvdata.led_rgb_data.blue, led_rgb->blue, arr_size);
++	for (int i = 0; i < 4; i++)
++		drvdata.led_rgb_data.intensity[i] = led_rgb->led_rgb_dev.subled_info[i].intensity;
+ 
+ 	ally_rgb_set_static_from_multi(led_rgb->hdev);
+ }
+@@ -1812,11 +1837,8 @@
+ 	memcpy(led_rgb->red, drvdata.led_rgb_data.red, arr_size);
+ 	memcpy(led_rgb->green, drvdata.led_rgb_data.green, arr_size);
+ 	memcpy(led_rgb->blue, drvdata.led_rgb_data.blue, arr_size);
+-	for (int i = 0; i < 4; i++) {
+-		mc_led_info[i].intensity = (drvdata.led_rgb_data.red[i] << 16) |
+-					   (drvdata.led_rgb_data.green[i] << 8) |
+-					   drvdata.led_rgb_data.blue[i];
+-	}
++	for (int i = 0; i < 4; i++)
++		mc_led_info[i].intensity = drvdata.led_rgb_data.intensity[i];
+ 	led_cdev->brightness = drvdata.led_rgb_data.brightness;
+ }
+ 
+@@ -1890,7 +1912,7 @@
+ 		return ERR_PTR(-ENOMEM);
+ 
+ 	led_rgb->hdev = hdev;
+-	INIT_WORK(&led_rgb->work, ally_rgb_do_work);
++	INIT_DELAYED_WORK(&led_rgb->work, ally_rgb_do_work);
+ 	led_rgb->output_worker_initialized = true;
+ 	spin_lock_init(&led_rgb->lock);
+ 
+@@ -1917,9 +1939,8 @@
+ skip_led_power:
+ 	/* Not marked as initialized unless ally_rgb_set() is called */
+ 	if (drvdata.led_rgb_data.initialized) {
+-		msleep(1500);
+ 		led_rgb->update_rgb = true;
+-		ally_rgb_schedule_work(led_rgb);
++		schedule_delayed_work(&led_rgb->work, msecs_to_jiffies(1500));
+ 	}
+ 
+ 	return led_rgb;
+@@ -1942,7 +1963,7 @@
+ 	led_rgb->removed = true;
+ 	led_rgb->output_worker_initialized = false;
+ 	spin_unlock_irqrestore(&led_rgb->lock, flags);
+-	cancel_work_sync(&led_rgb->work);
++	cancel_delayed_work_sync(&led_rgb->work);
+ 	if (led_rgb->attr_group_added)
+ 		device_remove_group(led_rgb->led_rgb_dev.led_cdev.dev, &ally_rgb_attr_group);
+ 	devm_led_classdev_multicolor_unregister(&hdev->dev, &led_rgb->led_rgb_dev);
+@@ -2048,7 +2069,9 @@
  
  	/* This should almost always exist */
  	if (ep == ROG_ALLY_CFG_INTF_IN) {
@@ -130,10 +274,30 @@ Subject: [PATCH] HID: asus-ally: fix button names, limits, curves and saved LEDs
 +		ret = validate_mcu_fw_version(hdev, idProduct);
 +		if (ret >= 0)
 +			drvdata.mcu_version = ret;
- 		ally_disable_nkey_wakeup(hdev);
  
  		led_rgb = ally_rgb_create(hdev);
-@@ -2275,14 +2283,15 @@
+ 		if (IS_ERR(led_rgb)) {
+@@ -2131,6 +2154,11 @@
+ 	struct ally_gamepad_cfg *ally_cfg = drvdata.gamepad_cfg;
+ 	int err;
+ 
++	if (get_endpoint_address(hdev) != ROG_ALLY_CFG_INTF_IN)
++		return 0;
++
++	ally_rgb_resume();
++
+ 	if (!ally_cfg)
+ 		return 0;
+ 
+@@ -2148,7 +2176,6 @@
+ 		return 0;
+ 
+ 	ally_hid_init(hdev);
+-	ally_rgb_resume();
+ 
+ 	return ally_hid_resume(hdev);
+ }
+@@ -2162,14 +2189,15 @@
  
  static int ally_pm_suspend(struct device *dev)
  {

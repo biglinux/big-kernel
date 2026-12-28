@@ -25,21 +25,28 @@ Tested with usbcore.quirks=0b05:1b4c:j on a ROG Xbox Ally X: quirks reads
 0x200, power/wakeup is absent once all interfaces have started, and the
 handheld stays asleep with the controls moving.
 
+[BigLinux: the first ROG Ally (0b05:1abe) has the same interfaces and wakes
+the same way; with both listed the driver needs no code of its own for it.]
+
 Assisted-by: LLM
 Signed-off-by: Aaron Torres <tcboox@gmail.com>
 Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ---
- drivers/usb/core/quirks.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ drivers/usb/core/quirks.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
 
 diff --git a/drivers/usb/core/quirks.c b/drivers/usb/core/quirks.c
 index a4bcbe9c913cf..8fcc86f977b5f 100644
 --- a/drivers/usb/core/quirks.c
 +++ b/drivers/usb/core/quirks.c
-@@ -456,6 +456,10 @@ static const struct usb_device_id usb_quirk_list[] = {
+@@ -482,6 +482,14 @@ static const struct usb_device_id usb_qu
  	/* ASUS TUF 4K PRO - BOS descriptor fetch hangs at SuperSpeed Plus */
  	{ USB_DEVICE(0x0b05, 0x1ab9), .driver_info = USB_QUIRK_NO_BOS },
  
++	/* ASUS ROG Ally N-KEY gamepad MCU */
++	{ USB_DEVICE(0x0b05, 0x1abe), .driver_info =
++			USB_QUIRK_IGNORE_REMOTE_WAKEUP },
++
 +	/* ASUS ROG Xbox Ally X N-KEY gamepad MCU */
 +	{ USB_DEVICE(0x0b05, 0x1b4c), .driver_info =
 +			USB_QUIRK_IGNORE_REMOTE_WAKEUP },
