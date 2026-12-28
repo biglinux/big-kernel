@@ -150,6 +150,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
         # on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
+        # BigLinux: MediaTek MT7921 and MT7922 Wi-Fi come back from suspend at once
+        0107-mt7921-reload-firmware-after-power-loss.patch
         # BigLinux: mounting after an interrupted balance wrote to freed memory
         0120-btrfs-unlink-orphan-reloc-root.patch
         # a killed balance could turn a nearly full disk read-only
@@ -242,6 +244,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '2be168d368bf9b09e4c0134b1843d404cc90b4d4d6b244680c37e668b86fc520'
             '0e1d28f5faeb8c4fc083f5c8b5c61026f6edf440618786848bdcb65687f4a711'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
+            '82645328b830057317c065cfc14637b81ce103a610e6c8cdec682ebe944f7d13'
             'fed777b513973a0d5f40379036baca3ace4224e829ce87db76d86ffd5a3b126b'
             'cc978f1c2b5003050b1233c77514fbbb77288691769e506f9e117f683553d23f'
             'eee2bb45f78f4cb376087a36c329469ac89ab8feab74154a8a3da3813acdcfed'

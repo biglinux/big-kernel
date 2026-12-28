@@ -278,6 +278,10 @@ RTL8922A Wi-Fi 7 cards on USB and PCIe (`RTW89_8922AU`, `RTW89_8922DE`).
 7.4 does: on Lunar Lake, Arrow Lake and Panther Lake laptops whose camera goes
 through a CVS chip, the camera does not stream without it.
 
+`0107-mt7921-reload-firmware-after-power-loss` (BigLinux) is for laptops with a
+MediaTek MT7921 or MT7922 Wi-Fi card that loses its power in suspend: they
+respond about 3 s sooner after waking up.
+
 `0120` and `0121` (BigLinux) are Btrfs fixes that the stable releases do not have
 yet; drop each one when a stable release fixes the same fault:
 
