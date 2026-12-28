@@ -42,8 +42,8 @@ the machine had free memory.]
 +==============
 +
 +Percentage of a node's memory. While the node holds fewer anonymous pages than
-+this, reclaim of the whole machine swaps out none of them. It keeps swap, zram in
-+particular, from thrashing. A high value brings the OOM killer early.
++this, none of them is swapped out. It keeps swap, zram in particular, from
++thrashing. A high value brings the OOM killer early.
 +
 +The default value is 15.
 +
@@ -52,9 +52,9 @@ the machine had free memory.]
 +===============
 +
 +Percentage of a node's memory. While the node holds fewer clean file pages than
-+this, reclaim of the whole machine takes anonymous pages first, and file pages only
-+when there is nothing to swap out. It keeps programs from reading their own code
-+again and again under memory pressure.
++this, anonymous pages are reclaimed first, and file pages only when there is
++nothing to swap out. It keeps programs from reading their own code again and again
++under memory pressure.
 +
 +The default value is 15.
 +
@@ -62,14 +62,16 @@ the machine had free memory.]
  compact_memory
  ==============
  
-@@ -1190,6 +1214,12 @@ too small for the allocation bursts occu
+@@ -1190,6 +1214,14 @@ too small for the allocation bursts occu
  can then be used to tune kswapd aggressiveness accordingly.
  
  
 +workingset_protection
 +=====================
 +
-+Whether reclaim honors anon_min_ratio and clean_low_ratio. Enabled by default.
++Whether reclaim honors anon_min_ratio and clean_low_ratio when the machine is short
++of memory. The limits of a memory cgroup and proactive reclaim ignore both.
++Enabled by default.
 +
 +
  zone_reclaim_mode
@@ -112,12 +114,21 @@ the machine had free memory.]
  		/*
  		 * The number of dirty pages determines if a node is marked
  		 * reclaim_congested. kswapd will stall and start writing
-@@ -2611,6 +2625,12 @@ static void get_scan_count(struct lruvec
+@@ -2576,7 +2590,8 @@ static void get_scan_count(struct lruvec
+ 	}
+ 
+ 	/* If we have no swap space, do not bother scanning anon folios. */
+-	if (!sc->may_swap || !can_reclaim_anon_pages(memcg, pgdat->node_id, sc)) {
++	if (!sc->may_swap || sc->anon_below_min ||
++	    !can_reclaim_anon_pages(memcg, pgdat->node_id, sc)) {
+ 		scan_balance = SCAN_FILE;
+ 		goto out;
+ 	}
+@@ -2611,6 +2626,11 @@ static void get_scan_count(struct lruvec
  		goto out;
  	}
  
-+	/* The anon floor is hard and wins when both are short. */
-+	if (sc->clean_below_low && !sc->anon_below_min) {
++	if (sc->clean_below_low) {
 +		scan_balance = SCAN_ANON;
 +		goto out;
 +	}
@@ -125,23 +136,13 @@ the machine had free memory.]
  	/*
  	 * If there is enough inactive page cache, we do not reclaim
  	 * anything from the anonymous working right now to make sure
-@@ -2669,6 +2689,9 @@ out:
- 			BUG();
- 		}
- 
-+		if (sc->anon_below_min && !file)
-+			scan = 0;
-+
- 		nr[lru] = scan;
- 	}
- }
-@@ -2689,6 +2712,35 @@ static bool can_age_anon_pages(struct lr
+@@ -2689,6 +2709,35 @@ static bool can_age_anon_pages(struct lr
  			  lruvec_memcg(lruvec));
  }
  
 +/*
-+ * Compare what the node holds with the le9uo floors. A memcg that hit its own
-+ * limit has to reclaim its own pages, however little the node holds.
++ * Compare what the node holds with the le9uo floors. A memcg at its own limit
++ * and proactive reclaim have to take what they are asked for all the same.
 + */
 +static void prepare_workingset_protection(pg_data_t *pgdat, struct scan_control *sc)
 +{
@@ -149,7 +150,7 @@ the machine had free memory.]
 +
 +	sc->anon_below_min = 0;
 +	sc->clean_below_low = 0;
-+	if (!workingset_protection || !root_reclaim(sc))
++	if (!workingset_protection || !root_reclaim(sc) || sc->proactive)
 +		return;
 +
 +	for (int i = 0; i < MAX_NR_ZONES; i++)
@@ -171,7 +172,7 @@ the machine had free memory.]
  #ifdef CONFIG_LRU_GEN
  
  DEFINE_STATIC_KEY_FALSE(lru_switch);
-@@ -4828,11 +4880,18 @@ static int get_tier_idx(struct lruvec *l
+@@ -4828,11 +4877,18 @@ static int get_tier_idx(struct lruvec *l
  	return tier - 1;
  }
  
@@ -192,7 +193,7 @@ the machine had free memory.]
  		return LRU_GEN_FILE;
  
  	if (swappiness >= MAX_SWAPPINESS)
-@@ -4856,7 +4915,7 @@ static int isolate_folios(unsigned long
+@@ -4856,7 +4912,7 @@ static int isolate_folios(unsigned long
  {
  	int i;
  	int total_scanned = 0;
@@ -201,16 +202,16 @@ the machine had free memory.]
  
  	for_each_evictable_type(i, swappiness) {
  		int scanned;
-@@ -5120,6 +5179,8 @@ static int shrink_one(struct lruvec *lru
- 	if (!current_is_kswapd())
- 		mem_cgroup_calculate_protection_path(NULL, memcg);
+@@ -5131,6 +5187,8 @@ static int shrink_one(struct lruvec *lru
+ 		memcg_memory_event(memcg, MEMCG_LOW);
+ 	}
  
 +	prepare_workingset_protection(pgdat, sc);
 +
- 	if (mem_cgroup_below_min(NULL, memcg))
- 		return MEMCG_LRU_YOUNG;
+ 	need_rotate = try_to_shrink_lruvec(lruvec, sc);
  
-@@ -6277,6 +6338,7 @@ again:
+ 	shrink_slab(sc->gfp_mask, pgdat->node_id, memcg, sc->priority);
+@@ -6277,6 +6335,7 @@ again:
  	nr_scanned = sc->nr_scanned;
  
  	prepare_scan_control(pgdat, sc);
@@ -218,7 +219,7 @@ the machine had free memory.]
  
  	shrink_node_memcgs(pgdat, sc);
  
-@@ -7748,6 +7810,31 @@ static const struct ctl_table vmscan_sys
+@@ -7748,6 +7807,31 @@ static const struct ctl_table vmscan_sys
  		.extra1		= SYSCTL_ZERO,
  		.extra2		= SYSCTL_TWO_HUNDRED,
  	},
