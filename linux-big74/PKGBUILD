@@ -128,7 +128,6 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # BigLinux: further ADIOS corrections
         0219-adios-order-without-statistics.patch
         0220-adios-keep-small-saves-going.patch
-        0221-adios-follow-io-weight-on-hard-disks.patch
         0222-adios-trace-insertion.patch
         0223-adios-do-not-hold-back-idle-metadata.patch
         0202-sched-poc-selector-v3.0.2.patch
@@ -139,8 +138,6 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # Input: free a closed evdev client after the RCU grace period instead
         # of waiting for it (as Zen carries it)
         0206-evdev-call-rcu-detach-zen.patch
-        # BigLinux: le9uo still shrinks the slab while it protects the LRU
-        0207-le9uo-keep-shrinking-slab.patch
         # BigLinux: le9uo computes its floors for each node
         0208-le9uo-compute-floors-per-node.patch
         # BigLinux: le9uo leaves the reclaim of a cgroup over its limit alone
@@ -192,7 +189,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         pahole-0003-dwarf_loader-excluded-CU-types.diff
 )
 sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
-            '4571f2693f264c04710cc171c7f77c195b5df5bfe49385b1ebb6d534725db184'
+            'd9e480462509e8d8d5928da9f7f3f1efa9a0ecdafb52c03a2574e847a5f4cebd'
             '0813fbcb07ad1c69b585f1dba9b910854fad35dc3b7e25343e58c05786e45352'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
@@ -239,14 +236,12 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '0d3e98ef88a8a50ad40366da58e416b589020becce4c7f9d461ff2f94582c04f'
             '1bf2f9cbdf2bdd0a8b8fac07773d0e0442f8291f28f3a161efcf36c31293174e'
             '3b4f0fddf0b70446099423aab216046b1fd21565600f0731b67a4c1c7491c2dc'
-            '0214a9fe218a16f20be8814ae940c9b25e0e93bbd1c2c733f1280902af95e0ae'
             '1c88ea62da96d09af49eab3f248b8f4c5577d97ccc12cbdddcdf5f0edfcc6558'
             '4f42374958fb7dda2d35f1fbd95ee85bf1c281358b858f3b8b2cce569f16f6d0'
             '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
-            '65fae80e26b35cd4bdf810eb899711824674f680686c9010b20d7835f451f91c'
+            '05949ae905015cdc3432eb6ee30454530f2b9f43e16a0acfcb3eaf6638af5014'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
-            '499e4f77b149238ea3db8e0f22c5e7cfeafe12f22f26a8f6f348d37b12902224'
-            '8c21fa3fff1bb6b351dd97330628d6c8d2d8ffb466bd3620441a186e76d8449a'
+            '02fff732f7126448dbd5db2d183f6cfab77629ed31ce59c1c962b1d6114879e1'
             '4ba6d4e3a2008bd9e45a7945f407aa6b4f0ae4b891c67001353ba0c8e084b052'
             '42bde06a37f2042f4483d98d36365ec3d6ada9dff787fe9ee7e5dc0c69903c41'
             '227c2d1e71957c466b42be051105396fed47a1cf9ff65f45def1dd99bfd9db02'
@@ -299,7 +294,6 @@ _required_options=(
   CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
   CONFIG_ANON_MIN_RATIO=15
   CONFIG_CLEAN_LOW_RATIO=15
-  CONFIG_CLEAN_MIN_RATIO=0
   CONFIG_HZ_1000=y
   CONFIG_PREEMPT_DYNAMIC=y
   CONFIG_SCHED_CLASS_EXT=y

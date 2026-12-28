@@ -99,21 +99,16 @@ libraries, the compositor's pages, the file cache of the app in front. le9uo
 spares clean page cache while it is under 15% of the node's RAM and other memory
 can still be freed (`vm.clean_low_ratio`), and keeps anonymous memory under its
 own 15% floor (`vm.anon_min_ratio`), so a build or a large download pays for its
-own memory instead of the desktop's. Upstream's default is a hard floor instead
-(`vm.clean_min_ratio`): once swap is full it leaves nothing to reclaim, kswapd
-gives up, and every program reclaims for itself. Measured on a 4-core laptop
+own memory instead of the desktop's. Upstream's hard floor
+(`vm.clean_min_ratio`) is left out: once swap is full it leaves nothing to
+reclaim, kswapd gives up, and every program reclaims for itself. Measured on a 4-core laptop
 with 4 GB, a video beside six compilers waited for the disk about half as long
 as without le9uo, and the desktop's own programs about a third as long; the
 build did about 16% less work in the same minute. On a 34 GB machine, protecting
 only the page cache took file refaults nearly to zero at no cost to the build.
 
-linux-big also keeps shrinking the slab caches while le9uo protects the rest,
-which XanMod's version stops doing once swap is off or full. Without swap, the
-OOM killer still ends a runaway job at the same point: on the same laptop it
-ended one at about 2.9 GB with le9uo on and off alike, and with it on, about
-590 MB of dentry cache built up for the test had been shrunk to 20-40 MB first.
-With XanMod's version on, nearly all of that cache stayed in memory and the OOM
-killer ended the job at about 2.1 GB.
+Without swap, the OOM killer still ends a runaway job at the same point: on the
+same laptop, at about 2.9 GB with le9uo on and off alike.
 `sudo sysctl vm.workingset_protection=0` turns le9uo off.
 
 ### Clang ThinLTO — a faster binary
@@ -212,7 +207,6 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0218-block-keep-queued-discards-in-the-scheduler` | adjacent TRIM requests no longer crash or hang the kernel under `mq-deadline`, BFQ or ADIOS (BigLinux) |
 | `0219-adios-order-without-statistics` | ADIOS keeps its order when I/O statistics are off (BigLinux) |
 | `0220-adios-keep-small-saves-going` | a small save beside a big writer and readers no longer hangs for seconds on SSD and NVMe (BigLinux) |
-| `0221-adios-follow-io-weight-on-hard-disks` | on a hard disk the program in use gets the larger share its `io.weight` asks for (BigLinux) |
 | `0222-adios-trace-insertion` | `blktrace` and `bpftrace` see how long a request waits in ADIOS (BigLinux) |
 | `0223-adios-do-not-hold-back-idle-metadata` | a program with idle I/O priority no longer stops the saves of all others for up to 10 seconds on Btrfs (BigLinux) |
 | `0236-bfq-leave-the-bio-with-its-cgroup` | under BFQ (hard disks, eMMC and SD cards), the last writes of an application that closed while the desktop was waiting for the disk no longer hang, and with them saves, new mounts and the shutdown (BigLinux) |
@@ -224,7 +218,6 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 |---|---|
 | `0205-le9uo-working-set-protection` | keeps clean page cache and anonymous memory from reclaim under their floors (XanMod) |
 | `0206-evdev-call-rcu-detach` | frees a closed input-device client after the RCU grace period instead of waiting for it: closing 1000 evdev handles takes 0.013 s instead of 4.1 s (Zen) |
-| `0207-le9uo-keep-shrinking-slab` | keeps le9uo from skipping the slab shrink while it protects the LRU (BigLinux) |
 | `0208-le9uo-compute-floors-per-node` | computes le9uo's floors from each node's own RAM on every reclaim pass, so concurrent reclaim on two NUMA nodes never uses the other node's floors (BigLinux) |
 | `0209-le9uo-only-for-the-whole-machine` | keeps the floors out of a cgroup's own reclaim: a service with `MemoryMax=` that read a large file was OOM killed while the machine had free memory (BigLinux) |
 | `0224-kswapd-comes-back-after-progress` | kswapd, which frees memory ahead of the programs, works again as soon as memory can be freed; once stopped, it stayed so while programs were busy (David Stevens, posted to linux-mm) |

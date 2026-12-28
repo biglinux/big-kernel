@@ -164,7 +164,6 @@ CONFIG_ANDROID_BINDER_DEVICES	""	"binder,hwbinder,vndbinder"	the binder devices 
 
 CONFIG_ANON_MIN_RATIO	n	15	le9uo working-set protection (README: How it differs)
 CONFIG_CLEAN_LOW_RATIO	n	15	le9uo working-set protection (README: How it differs)
-CONFIG_CLEAN_MIN_RATIO	n	0	le9uo working-set protection (README: How it differs)
 
 CONFIG_DEFAULT_HOSTNAME	"manjaro"	"biglinux"	BigLinux's name
 
