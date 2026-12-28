@@ -28,9 +28,9 @@ Devices with strictlimit and the limits of a memory cgroup work as before.
  }
  
  /*
-+ * What a wb may hold and still count as light: others filled the global domain.
-+ * It shrinks to nothing at 5/4 of the limit, which bounds what many light wbs
-+ * hold together.
++ * How much a wb may hold and still count as light, while others fill the global
++ * domain. It shrinks to nothing at 5/4 of the limit, which bounds what the light
++ * ones hold together.
 + */
 +static unsigned long light_wb_pages(struct dirty_throttle_control *gdtc)
 +{
@@ -98,15 +98,14 @@ Devices with strictlimit and the limits of a memory cgroup work as before.
  			m_intv = ULONG_MAX;
  
  			current->dirty_paused_when = now;
-@@ -1902,6 +1941,21 @@ free_running:
+@@ -1902,6 +1941,20 @@ free_running:
  		task_ratelimit = ((u64)dirty_ratelimit * sdtc->pos_ratio) >>
  							RATELIMIT_CALC_SHIFT;
  		max_pause = wb_max_pause(wb, sdtc->wb_dirty);
 +		/*
-+		 * The metadata of a file system belongs to no cgroup, so its wb
-+		 * does not tell who filled the domain. Let every task dirty as
-+		 * much in a second as a light wb may hold. The wb of the task,
-+		 * often empty, must not cut the pauses that keep it to that.
++		 * Metadata belongs to no cgroup, so its wb does not tell who
++		 * filled the domain. Let every task dirty as much in a second as
++		 * a light wb may hold, with pauses long enough to keep it to that.
 +		 */
 +		if (sdtc == gdtc && !strictlimit &&
 +		    test_bit(AS_KERNEL_FILE, &inode->i_mapping->flags)) {
@@ -120,7 +119,7 @@ Devices with strictlimit and the limits of a memory cgroup work as before.
  		min_pause = wb_min_pause(wb, max_pause,
  					 task_ratelimit, dirty_ratelimit,
  					 &nr_dirtied_pause);
-@@ -2080,7 +2134,7 @@ int balance_dirty_pages_ratelimited_flag
+@@ -2080,7 +2133,7 @@ int balance_dirty_pages_ratelimited_flag
  	preempt_enable();
  
  	if (unlikely(current->nr_dirtied >= ratelimit))

@@ -88,22 +88,11 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
         # Schedulers
         0201-block-adios-4.0.0-rc1.patch
-        # BigLinux: ADIOS keeps light programs going beside heavy I/O
-        0210-adios-credit-readers-at-the-read-rate.patch
-        0211-adios-do-not-charge-device-pauses.patch
-        0212-adios-keep-flows-in-order.patch
-        0213-adios-two-millisecond-window.patch
-        0214-adios-give-each-flow-its-own-slot.patch
-        0215-adios-keep-a-paused-drive-supplied.patch
-        0216-adios-learn-from-sound-samples.patch
-        0217-adios-window-follows-latency.patch
         # BigLinux: adjacent TRIM requests crash the kernel
         0218-block-keep-queued-discards-in-the-scheduler.patch
-        # BigLinux: further ADIOS corrections
-        0219-adios-order-without-statistics.patch
-        0220-adios-keep-small-saves-going.patch
-        0222-adios-trace-insertion.patch
-        0223-adios-do-not-hold-back-idle-metadata.patch
+        # BigLinux: light programs keep going beside heavy I/O
+        0219-block-saves-pass-the-throttle.patch
+        0220-adios-light-programs-beside-heavy-io.patch
         0202-sched-poc-selector-v3.0.2.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
         # each is under its floor (le9uo, as XanMod carries it;
@@ -208,28 +197,18 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
             '0c90d7647a6222cf8ef3b45defb25cbbcebe9e9898bd6da6919295ef00669271'
-            'd6fedd5da075e53a5392aff426cd7483a65b24e662fae9dbf7707a42e6f972c9'
-            'f991166b7538be77cbe97ed9e6d0c572a0b2e50b0ea515b98ce4088d089e9e67'
-            'c272204e28ff57ec8d88ae3bbc55cfd72bf92e9fdc07e9dfa83e49834acc2ee1'
-            '911037b7f870fb8596ed9e53b9bdab875caddd34a2c415fe7b42be703e233bfd'
-            '55fdcddc38ef64ad030d6815c7345e0ddda39ac03ce9fb28fcd00f68ae7e1a05'
-            '6b3647402d1ab180ba8752f2ff8e13acddf1d9ae3b300d01597830d0d61ce5e5'
-            '2c87db71c3774cd49655f4e64feb1d7d69d82eb0880f434d98f67831048436b5'
-            'c222c72f21c54d841c4cd722453259ea4ca473fe39b712e3dd20ddf5e1f81b6b'
             '0d3e98ef88a8a50ad40366da58e416b589020becce4c7f9d461ff2f94582c04f'
-            '1bf2f9cbdf2bdd0a8b8fac07773d0e0442f8291f28f3a161efcf36c31293174e'
-            '3b4f0fddf0b70446099423aab216046b1fd21565600f0731b67a4c1c7491c2dc'
-            '1c88ea62da96d09af49eab3f248b8f4c5577d97ccc12cbdddcdf5f0edfcc6558'
-            '4f42374958fb7dda2d35f1fbd95ee85bf1c281358b858f3b8b2cce569f16f6d0'
+            '46a302f7b1a8055c6b6bba82603a0fb236b86527392872b40644e2e0e29621c5'
+            'b6d6824bf7ace4d8285f12287ae641f5f6c6e53d095d083252f0f70ef7b1a2e9'
             '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
             'aeafa2440954341c3a6573b9bc8486710fb7ec5b4b4b81ff1360e4b911d30792'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             '42bde06a37f2042f4483d98d36365ec3d6ada9dff787fe9ee7e5dc0c69903c41'
             '227c2d1e71957c466b42be051105396fed47a1cf9ff65f45def1dd99bfd9db02'
-            'ca050570547eb978482399f1752273ddec352584d965f0f4b6609cce20544052'
+            '23f45f7a9bb48f87428cdfc7dffbd5756fd0c3ff00d3bd15781f3e6fb3d1182e'
             '19d54bee975fe8bde2aef44c12c81158affad2bb75f085a276cffcb8ebee570a'
-            '7ee8d9e8277b5ed253282dbfa00cbe6409f43de2036427b82e454b9e308936e1'
-            '449ef8d735e447c6c7787814d7a79664270385e01ac622be013e3de0a6fdd02e'
+            'd1fc574a90a435e6cedd5e06a344b1da152b094b8c7a55b294407b7f64b9ca33'
+            '04f252961894935e70b4475b1041748a69ab3ce2d7a33444ecb5e5f3701747b7'
             'f3522c92aa68836920ad8518472aacde184b91a0c19ad07b3b7ea6da900291ab'
             '872c97b546d5db3a51b9ae4bc2f7845a1040978c7f9d6148197b79af07cb4077'
             'd5f02d7095397e134d105fc6be04cc24794066544e29b231a8572d16b4a8cb7b'

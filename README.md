@@ -197,19 +197,9 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | Patch | Version |
 |---|---|
 | `0201-block-adios` | ADIOS 4.0.0-rc1 (3.3.0r2 on 7.2) |
-| `0210-adios-credit-readers-at-the-read-rate` | a program that starts reading does not hold back all the others (BigLinux) |
-| `0211-adios-do-not-charge-device-pauses` | a pause of the drive is not charged to the program whose request completes next (BigLinux) |
-| `0212-adios-keep-flows-in-order` | light readers are not queued behind heavy ones, and a busy program's threads do not line up for a single request slot (BigLinux) |
-| `0213-adios-two-millisecond-window` | 2 ms of work in flight on SSD and NVMe instead of 16 (BigLinux) |
-| `0214-adios-give-each-flow-its-own-slot` | each program has a slot of its own, so it does not pay for the writes of another (BigLinux) |
-| `0215-adios-keep-a-paused-drive-supplied` | an SSD that pauses still gets several requests at once, which it serves together (BigLinux) |
-| `0216-adios-learn-from-sound-samples` | one odd request no longer distorts how long ADIOS expects the next ones to take (BigLinux) |
-| `0217-adios-window-follows-latency` | a virtual or network disk that takes more than about 1 ms per request keeps its throughput (BigLinux) |
 | `0218-block-keep-queued-discards-in-the-scheduler` | adjacent TRIM requests no longer crash or hang the kernel under `mq-deadline`, BFQ or ADIOS (BigLinux) |
-| `0219-adios-order-without-statistics` | ADIOS keeps its order when I/O statistics are off (BigLinux) |
-| `0220-adios-keep-small-saves-going` | a small save beside a big writer and readers no longer hangs for seconds on SSD and NVMe (BigLinux) |
-| `0222-adios-trace-insertion` | `blktrace` and `bpftrace` see how long a request waits in ADIOS (BigLinux) |
-| `0223-adios-do-not-hold-back-idle-metadata` | a program with idle I/O priority no longer stops the saves of all others for up to 10 seconds on Btrfs (BigLinux) |
+| `0219-block-saves-pass-the-throttle` | a small save no longer waits behind a big writer for a place in the block layer's writeback throttle, on a disk with ADIOS (BigLinux) |
+| `0220-adios-light-programs-beside-heavy-io` | ADIOS: a light program is no longer queued behind heavy readers and writers, pays only for its own I/O, and an idle-priority one does not stop the saves of others on Btrfs; 2 ms of work in flight on SSD and NVMe instead of 16, more on a disk that answers slowly or pauses (BigLinux) |
 | `0236-bfq-leave-the-bio-with-its-cgroup` | under BFQ (hard disks, eMMC and SD cards), the last writes of an application that closed while the desktop was waiting for the disk no longer hang, and with them saves, new mounts and the shutdown (BigLinux) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 

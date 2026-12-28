@@ -21,8 +21,7 @@ without wbc_to_write_flags() and sets it there. ADIOS takes these writes
 past the throttle and charges them like the ones somebody waits for;
 with other schedulers they only get their turn in the throttle sooner. A
 synchronous write would not do: BFQ could raise the weight of the
-flusher over that of readers. ADIOS told metadata by REQ_PRIO too, which
-now would lift the data of an idle-class program; REQ_META is enough.
+flusher over that of readers.
 
 A wb is light when what it has dirty, has under writeback and wrote in
 the last seconds fits in a sixteenth of the room that is left: 24 MB at
@@ -30,99 +29,6 @@ the background threshold and 8 MB at the limit, for a limit of 512 MB.
 Without the last part each of 48 full-speed streams holds little enough
 to pass.
 ---
---- a/block/adios.c
-+++ b/block/adios.c
-@@ -166,7 +166,7 @@ static const u64 adios_target_default[AD
-  */
- #define ADIOS_CHARGE_ONE		1024
- #define ADIOS_READ_PRIORITY	15
--/* A write somebody waits for costs as much as this many reads. */
-+/* A write that goes first costs as much as this many reads. */
- #define ADIOS_SAVE_READS	4
- 
- static const u32 adios_prio_to_wmult[40] = {
-@@ -829,7 +829,7 @@ static inline u32 adios_rate(const struc
- 
- 	if (op == ADIOS_READ)
- 		return ad->read_charge;
--	if (op == ADIOS_WRITE && op_is_sync(rq->cmd_flags))
-+	if (op == ADIOS_WRITE && op_writes_first(rq->cmd_flags))
- 		return min_t(u32, ADIOS_SAVE_READS * ad->read_charge,
- 			     ADIOS_CHARGE_ONE);
- 	return ADIOS_CHARGE_ONE;
-@@ -1242,7 +1242,7 @@ static inline enum adios_class adios_cla
- 		return ADIOS_RT;
- 	case IOPRIO_CLASS_IDLE:
- 		/* Its issuer may hold a filesystem lock that others wait for. */
--		return opf & (REQ_META | REQ_PRIO) ? ADIOS_BE : ADIOS_IDLE;
-+		return opf & REQ_META ? ADIOS_BE : ADIOS_IDLE;
- 	default:
- 		return ADIOS_BE;
- 	}
-@@ -1367,7 +1367,7 @@ static void adios_classify(struct adios_
-  */
- static bool adios_insert_merge(struct request *rq)
- {
--	if (op_is_write(rq->cmd_flags) && op_is_sync(rq->cmd_flags))
-+	if (op_writes_first(rq->cmd_flags))
- 		return false;
- 	return IOPRIO_PRIO_CLASS(req_get_ioprio(rq)) != IOPRIO_CLASS_IDLE;
- }
-@@ -1426,7 +1426,7 @@ static bool adios_allow_merge(struct req
- {
- 	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
- 
--	if (op_is_sync(bio->bi_opf) && !op_is_sync(rq->cmd_flags))
-+	if (op_writes_first(bio->bi_opf) && !op_writes_first(rq->cmd_flags))
- 		return false;
- 	return adios_rq(rq)->id == adios_flow_id(cgid) &&
- 	       adios_rq(rq)->cls == adios_class(bio->bi_opf, bio->bi_ioprio);
---- a/block/blk-wbt.c
-+++ b/block/blk-wbt.c
-@@ -599,15 +599,15 @@ static void __wbt_wait(struct rq_wb *rwb
- }
- 
- /*
-- * Writes that wait in the scheduler behind reads keep their places here. A small
-- * save must not queue for one of those when the scheduler can tell it apart. The
-- * answer changes only while the queue is frozen, so the counts stay balanced.
-+ * Writes that wait in the scheduler behind reads keep their places here. A write
-+ * that goes first must not queue for one of those when the scheduler can tell it
-+ * apart. That changes only while the queue is frozen, so the counts stay balanced.
-  */
- static inline bool wbt_scheduler_takes(struct rq_wb *rwb, struct bio *bio)
- {
- 	struct elevator_queue *e = rwb->rqos.disk->queue->elevator;
- 
--	return op_is_sync(bio->bi_opf) && e &&
-+	return op_writes_first(bio->bi_opf) && e &&
- 	       test_bit(ELEVATOR_FLAG_SYNC_WRITES, &e->flags);
- }
- 
---- a/block/elevator.c
-+++ b/block/elevator.c
-@@ -362,8 +362,8 @@ bool elv_attempt_insert_merge(struct req
- 		 */
- 		if (blk_discard_mergable(rq))
- 			break;
--		/* A write that is waited for stays out of one that may be put off. */
--		if (op_is_write(rq->cmd_flags) && op_is_sync(rq->cmd_flags))
-+		/* A write that goes first stays out of one that may be put off. */
-+		if (op_writes_first(rq->cmd_flags))
- 			break;
- 	}
- 
---- a/block/elevator.h
-+++ b/block/elevator.h
-@@ -156,7 +156,7 @@ struct elevator_queue
- 
- #define ELEVATOR_FLAG_REGISTERED	0
- #define ELEVATOR_FLAG_DYING		1
--#define ELEVATOR_FLAG_SYNC_WRITES	2	/* wants them past writeback throttling */
-+#define ELEVATOR_FLAG_SYNC_WRITES	2	/* takes op_writes_first() past throttling */
- 
- /*
-  * block elevator interface
 --- a/fs/ext4/page-io.c
 +++ b/fs/ext4/page-io.c
 @@ -430,6 +430,8 @@ static void io_submit_init_bio(struct ex
@@ -136,24 +42,24 @@ to pass.
  	wbc_init_bio(io->io_wbc, bio);
 --- a/include/linux/blk_types.h
 +++ b/include/linux/blk_types.h
-@@ -490,6 +490,17 @@ static inline bool op_is_sync(blk_opf_t
+@@ -490,10 +490,15 @@ static inline bool op_is_sync(blk_opf_t
  		(op & (REQ_SYNC | REQ_FUA | REQ_PREFLUSH));
  }
  
+-/* A write that goes ahead of the others, because somebody waits for it. */
 +/*
 + * A write that goes ahead of the others: somebody waits for it, or it is one of
 + * the few pages of a light writer. File systems set REQ_PRIO with REQ_META on
 + * metadata, however much there is.
 + */
-+static inline bool op_writes_first(blk_opf_t op)
-+{
+ static inline bool op_writes_first(blk_opf_t op)
+ {
+-	return op_is_write(op) && op_is_sync(op);
 +	return op_is_write(op) &&
 +	       (op_is_sync(op) || (op & (REQ_META | REQ_PRIO)) == REQ_PRIO);
-+}
-+
+ }
+ 
  static inline bool op_is_discard(blk_opf_t op)
- {
- 	return (op & REQ_OP_MASK) == REQ_OP_DISCARD;
 --- a/include/linux/writeback.h
 +++ b/include/linux/writeback.h
 @@ -61,6 +61,7 @@ struct writeback_control {

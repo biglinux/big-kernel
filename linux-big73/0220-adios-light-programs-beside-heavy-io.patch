@@ -1,0 +1,754 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Thu, 24 Dec 2026 08:00:00 -0300
+Subject: [PATCH] block: adios: keep light programs going beside heavy I/O
+
+Beside a big writer or a busy reader, a light program waited for seconds.
+What it waited for, and what changes:
+
+- A flow that comes back may start one window of device time behind its
+  class's clock. The credit was computed at the write rate, 28 times that of
+  reads, and a new reader held back all others until it had used it.
+- Charges made at completion changed a flow's vtime but not its place, and
+  the clock followed the new vtime: light readers were queued behind
+  everybody. Move the flow when it is charged and advance the clock by the
+  place it was picked for.
+- Flows were found by hash alone, so a program could pay for the writes of
+  another. Store the owner of a slot and look for a free one among eight.
+- A flow over its part of the tags could use a single one. Let such flows
+  share half of the asynchronous depth.
+- Synchronous writes cost four reads instead of 28, and go past writeback
+  throttling.
+- Metadata of the idle class waited up to ten seconds, and on Btrfs the
+  fsync of every other program with it. Serve it as best effort.
+
+The model of the device:
+
+- When a drive pauses, the request that completes next was charged for all of
+  it and the cost learned. Neither charge nor learn that.
+- Drop a slope the samples no longer support, trim the first sample of a line
+  as all others are, and read and publish a fit under the lock.
+- Use a window of 2 ms on SSD and NVMe: 16 ms gave no more throughput, only
+  longer waits. Let it follow twice the lowest latency the device showed, up
+  to four times its size, or a virtual disk that answers in 2 ms has two
+  requests in flight.
+- Some SATA drives take about 100 ms for each command at times but serve many
+  together. Let two requests through whatever they cost, and more once nothing
+  completed for four windows. Rotational disks keep one.
+
+Also order requests when iostats are off, where start_time_ns is that of an
+earlier use, and emit block_rq_insert as the other schedulers do.
+---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -55,6 +55,8 @@
+ #include <linux/timer.h>
+ #include <linux/version.h>
+ 
++#include <trace/events/block.h>
++
+ #include "elevator.h"
+ #include "blk.h"
+ #include "blk-cgroup.h"
+@@ -120,15 +122,30 @@ enum adios_class {
+ 	ADIOS_CLASSES,
+ };
+ 
+-#define ADIOS_FLOW_BITS	6
++#define ADIOS_FLOW_BITS	8
+ #define ADIOS_FLOWS	(1U << ADIOS_FLOW_BITS)
++#define ADIOS_WAYS	8	/* slots a flow may choose from */
+ 
+ /* The latency window: how much predicted device time may be in flight. */
+ static const u64 adios_window_default[2] = {
+-	16 * NSEC_PER_MSEC,		/* non-rotational */
++	2 * NSEC_PER_MSEC,		/* non-rotational */
+ 	22 * NSEC_PER_MSEC,		/* rotational */
+ };
+ 
++/*
++ * A non-rotational device gets this many requests whatever they cost, and more
++ * once it completed nothing for ADIOS_STALL windows: many drives pause, then
++ * serve all they hold at once.
++ */
++#define ADIOS_FLIGHT_MIN		2
++#define ADIOS_STALL		4
++#define ADIOS_STALL_FLIGHT	4
++#define ADIOS_STALL_FLIGHT_URGENT	16
++
++/* The window follows the device's latency up to this many times its size. */
++#define ADIOS_WINDOW_GROW	4
++#define ADIOS_LAT_SAMPLES	64	/* reads that renew the lowest latency */
++
+ /* How long a request that is nobody's immediate concern may be put off. */
+ static const u64 adios_target_default[ADIOS_OPS] = {
+ 	[ADIOS_READ]	=    2ULL * NSEC_PER_MSEC,
+@@ -147,6 +164,8 @@ static const u64 adios_target_default[AD
+  */
+ #define ADIOS_CHARGE_ONE		1024
+ #define ADIOS_READ_PRIORITY	15
++/* A write that goes first costs as much as this many reads. */
++#define ADIOS_SAVE_READS	4
+ 
+ static const u32 adios_prio_to_wmult[40] = {
+  /* -20 */     88761,     71755,     56483,     46273,     36291,
+@@ -200,13 +219,15 @@ struct adios_rq {
+ 	u32 own : 29;		/* predicted device time of its own, ns */
+ 	u32 seek : 3;		/* seek bucket it was predicted for */
+ 	u16 induced;		/* predicted time it costs others */
+-	u8  hash;		/* its flow, as an index into a class's flows */
++	u32 id;			/* the owner of its flow */
++	u8  slot;		/* its flow, as an index into a class's flows */
+ 	u8  cls : 2;
+ 	u8  flags : 6;
+ };
+ 
+ #define ADIOS_RQ_QUEUED	0x1	/* in a flow's tree */
+ #define ADIOS_RQ_FLIGHT	0x2	/* counted in the window */
++#define ADIOS_RQ_SHALLOW	0x4	/* issued with at most one other in flight */
+ 
+ struct adios_flow {
+ 	struct rb_root_cached rqs;	/* queued requests, by deadline */
+@@ -223,7 +244,7 @@ struct adios_flow {
+ 	u16 flight;
+ 	u16 weight;		/* 1..8 from the ioprio, times the cgroup's / 100 */
+ 	u8  cls;
+-	u8  last_op;
++	u32 last_rate;		/* what its last request was charged at */
+ 	bool active;
+ };
+ 
+@@ -265,6 +286,10 @@ struct adios_data {
+ 	u64 flight_cost;
+ 	u32 flight;
+ 	u64 last_done;			/* completion time of the last request */
++	u64 progress;			/* last completion, or when it became busy */
++	u64 latency;			/* lowest time a read took */
++	u64 latency_next;		/* ... among the samples since */
++	u32 latency_samples;
+ 	u64 last_busy[ADIOS_CLASSES];	/* last completion per class */
+ 
+ 	struct adios_flow *wait_for;	/* flow we may hold the device for */
+@@ -289,10 +314,12 @@ struct adios_data {
+ 	s64 induced[2];			/* by a read, by anything else; ns */
+ 	struct adios_flow *prev;		/* whose request completed last, */
+ 	u32 prev_induced;		/* what it was charged for costing others, */
++	u32 prev_rate;			/* the rate, */
+ 	u8 prev_op;			/* and what it was */
+ 	struct timer_list fit_timer;
+ 
+ 	struct adios_stats stats;
++	u32 owner[ADIOS_CLASSES][ADIOS_FLOWS];	/* ids of the flows below */
+ 	struct adios_flow flows[ADIOS_CLASSES][ADIOS_FLOWS];
+ };
+ 
+@@ -327,16 +354,66 @@ static inline bool adios_urgent(blk_opf_
+ static inline struct adios_flow *adios_flow(struct adios_data *ad,
+ 					    struct request *rq)
+ {
+-	return &ad->flows[adios_rq(rq)->cls][adios_rq(rq)->hash];
++	return &ad->flows[adios_rq(rq)->cls][adios_rq(rq)->slot];
+ }
+ 
+ /*
+  * A flow is the I/O of one process in one cgroup: @cgid is the cgroup's id,
+  * 0 for the root one, whose flows are therefore those of plain processes.
+  */
+-static inline u8 adios_index(pid_t tgid, int cgid)
++static inline u32 adios_flow_id(int cgid)
++{
++	return (u32)task_tgid_nr(current) ^ hash_32(cgid, 32);
++}
++
++/* The @way-th slot to try for @id */
++static inline u8 adios_way(u32 id, unsigned int way)
+ {
+-	return hash_32((u32)tgid ^ hash_32(cgid, 32), ADIOS_FLOW_BITS);
++	u8 home = hash_32(id, ADIOS_FLOW_BITS);
++
++	return (home & ~(ADIOS_WAYS - 1)) | ((home + way) & (ADIOS_WAYS - 1));
++}
++
++/* The slot of @id or, if it has none, the one it shares when all are taken */
++static u8 adios_find_slot(const struct adios_data *ad, int cls, u32 id)
++{
++	for (unsigned int way = 0; way < ADIOS_WAYS; way++) {
++		u8 slot = adios_way(id, way);
++
++		if (READ_ONCE(ad->owner[cls][slot]) == id)
++			return slot;
++	}
++	return adios_way(id, 0);
++}
++
++/*
++ * The slot of @id; without one it takes over the slot idle the longest, but not
++ * the charges of its last owner.
++ */
++static u8 adios_claim_slot(struct adios_data *ad, int cls, u32 id)
++{
++	u8 slot = adios_find_slot(ad, cls, id);
++	struct adios_flow *f = NULL;
++
++	if (ad->owner[cls][slot] == id)
++		return slot;
++	for (unsigned int way = 0; way < ADIOS_WAYS; way++) {
++		struct adios_flow *o = &ad->flows[cls][adios_way(id, way)];
++
++		if (o->queued || o->flight || o == ad->wait_for || o == ad->prev)
++			continue;
++		if (!f || o->idle_since < f->idle_since)
++			f = o;
++	}
++	if (!f)
++		return slot;
++	f->vtime = 0;
++	f->last_sync = 0;
++	f->idle_since = 0;
++	f->think = 0;
++	slot = f - ad->flows[cls];
++	WRITE_ONCE(ad->owner[cls][slot], id);
++	return slot;
+ }
+ 
+ /*
+@@ -389,14 +466,14 @@ static int adios_cgroup(struct cgroup_su
+  * charged to another cgroup than its submitter's (writeback); then this
+  * only guesses, which is all limiting the depth needs.
+  */
+-static u8 adios_submitter(void)
++static u32 adios_submitter(void)
+ {
+ 	int cgid;
+ 
+ 	rcu_read_lock();
+ 	cgid = adios_cgroup(task_css(current, io_cgrp_id), NULL);
+ 	rcu_read_unlock();
+-	return adios_index(task_tgid_nr(current), cgid);
++	return adios_flow_id(cgid);
+ }
+ 
+ static inline struct cgroup_subsys_state *adios_bio_css(struct bio *bio)
+@@ -472,9 +549,9 @@ static inline int adios_cgroup(struct cg
+ 	return 0;
+ }
+ 
+-static inline u8 adios_submitter(void)
++static inline u32 adios_submitter(void)
+ {
+-	return adios_index(task_tgid_nr(current), 0);
++	return adios_flow_id(0);
+ }
+ 
+ static inline struct cgroup_subsys_state *adios_bio_css(struct bio *bio)
+@@ -623,13 +700,15 @@ static void adios_sample(struct adios_da
+ }
+ 
+ /* Refit one line with the samples since the last time. */
+-static void adios_fit(struct adios_model *m)
++static void adios_fit(struct adios_data *ad, struct adios_model *m)
+ {
+ 	struct adios_sums *s = &m->sums, d = {};
++	unsigned long flags;
+ 	u64 mx, my, vxx, exy, slope;
+ 	int cpu;
+ 
+-	/* The other CPUs keep adding: read, and remember what was read. */
++	/* The CPUs keep adding: read, and remember what was read. */
++	spin_lock_irqsave(&ad->lock, flags);
+ 	for_each_possible_cpu(cpu) {
+ 		struct adios_sums t = *per_cpu_ptr(m->total, cpu);
+ 		struct adios_sums *o = per_cpu_ptr(m->seen, cpu);
+@@ -642,6 +721,7 @@ static void adios_fit(struct adios_model
+ 		d.clean += t.clean - o->clean;
+ 		*o = t;
+ 	}
++	spin_unlock_irqrestore(&ad->lock, flags);
+ 	if (d.clean) {
+ 		m->dry = 0;
+ 		WRITE_ONCE(m->lenient, false);
+@@ -668,14 +748,17 @@ static void adios_fit(struct adios_model
+ 	 * The slope is only identifiable when sizes vary; otherwise keep
+ 	 * the old one and let the base absorb the mean.
+ 	 */
+-	if (vxx > mx * mx + (mx * mx >> 6) && exy > mx * my)
+-		slope = mul_u64_u64_div_u64(exy - mx * my, 1 << 16,
+-					    vxx - mx * mx);
++	if (vxx > mx * mx + (mx * mx >> 6))
++		slope = exy > mx * my ?
++			mul_u64_u64_div_u64(exy - mx * my, 1 << 16,
++					    vxx - mx * mx) : 0;
+ 	if (((slope * mx) >> 16) > my)
+ 		slope = div64_u64(my << 16, max_t(u64, mx, 1));
+ 
++	spin_lock_irqsave(&ad->lock, flags);
+ 	WRITE_ONCE(m->slope, slope);
+ 	WRITE_ONCE(m->base, my - ((slope * mx) >> 16));
++	spin_unlock_irqrestore(&ad->lock, flags);
+ }
+ 
+ static void adios_fit_timer(struct timer_list *t)
+@@ -683,8 +766,8 @@ static void adios_fit_timer(struct timer
+ 	struct adios_data *ad = timer_container_of(ad, t, fit_timer);
+ 
+ 	for (int op = 0; op < ADIOS_OPS; op++) {
+-		adios_fit(&ad->model[op][0]);
+-		adios_fit(&ad->model[op][1]);
++		adios_fit(ad, &ad->model[op][0]);
++		adios_fit(ad, &ad->model[op][1]);
+ 	}
+ }
+ 
+@@ -735,17 +818,29 @@ static inline struct request *adios_flow
+ 	return n ? rb_entry(n, struct request, rb_node) : NULL;
+ }
+ 
++/* How much a unit of device time costs the flow of @rq. */
++static inline u32 adios_rate(const struct adios_data *ad,
++			     const struct request *rq)
++{
++	enum adios_op op = adios_op(rq->cmd_flags);
++
++	if (op == ADIOS_READ)
++		return ad->read_charge;
++	if (op == ADIOS_WRITE && op_writes_first(rq->cmd_flags))
++		return min_t(u32, ADIOS_SAVE_READS * ad->read_charge,
++			     ADIOS_CHARGE_ONE);
++	return ADIOS_CHARGE_ONE;
++}
++
+ /*
+- * Charge @f for @ns of device time spent on an operation of type @op.
++ * Charge @f for @ns of device time at @rate.
+  * @ns is negative when an earlier charge turned out too high. An active
+  * flow keeps its place until adios_flow_settle() moves it.
+  */
+ static inline void adios_charge(struct adios_data *ad, struct adios_flow *f,
+-				enum adios_op op, s64 ns)
++				u32 rate, s64 ns)
+ {
+-	s64 charge = op == ADIOS_READ ? ad->read_charge : ADIOS_CHARGE_ONE;
+-
+-	f->vtime += div_s64(ns * charge, f->weight);
++	f->vtime += div_s64(ns * rate, f->weight);
+ }
+ 
+ /* Put an active flow where its charges say it belongs. */
+@@ -758,10 +853,14 @@ static inline void adios_flow_settle(str
+ 	}
+ }
+ 
+-/* How far behind the class's clock a returning flow may start. */
+-static inline u64 adios_credit(struct adios_data *ad, struct adios_flow *f)
++/*
++ * How far behind the class's clock a returning flow may start: one window of
++ * device time, at the rate its request is charged.
++ */
++static inline u64 adios_credit(struct adios_data *ad, struct adios_flow *f,
++			       u32 rate)
+ {
+-	return div_u64(ad->window * ADIOS_CHARGE_ONE, f->weight);
++	return div_u64(ad->window * rate, f->weight);
+ }
+ 
+ static void adios_add(struct adios_data *ad, struct request *rq, u64 now)
+@@ -811,7 +910,7 @@ static void adios_add(struct adios_data
+ 	}
+ 
+ 	if (!f->active) {
+-		u64 floor = ad->vclock[f->cls] - adios_credit(ad, f);
++		u64 floor = ad->vclock[f->cls] - adios_credit(ad, f, adios_rate(ad, rq));
+ 
+ 		if ((s64)(f->vtime - floor) < 0)
+ 			f->vtime = floor;
+@@ -856,9 +955,11 @@ static void adios_landed(struct adios_da
+ 
+ 	if (!(adios_rq(rq)->flags & ADIOS_RQ_FLIGHT))
+ 		return;
+-	adios_rq(rq)->flags &= ~ADIOS_RQ_FLIGHT;
++	adios_rq(rq)->flags &= ~(ADIOS_RQ_FLIGHT | ADIOS_RQ_SHALLOW);
+ 
+ 	ad->flight--;
++	if (completed)
++		ad->progress = max(ad->progress, now);
+ 	ad->flight_cost -= adios_cost(adios_rq(rq));
+ 	f->flight--;
+ 	if (!f->flight && !f->queued)
+@@ -869,8 +970,11 @@ static void adios_landed(struct adios_da
+ 	ad->last_busy[f->cls] = now;
+ 	if (!f->flight && !f->queued) {
+ 		f->idle_since = now;
+-		/* An issuer that waited for this is likely to follow up. */
+-		if (op_is_sync(rq->cmd_flags))
++		/*
++		 * An issuer that waited for this is likely to follow up. A hold
++		 * stays with the flow that pays for it.
++		 */
++		if (op_is_sync(rq->cmd_flags) && !ad->waiting)
+ 			ad->wait_for = f;
+ 	}
+ }
+@@ -948,16 +1052,59 @@ static u64 adios_wait(struct adios_data
+ 	return waited < limit ? limit - waited : 0;
+ }
+ 
++/*
++ * Track the lowest latency of the device. Only reads issued to a nearly idle one
++ * may raise it: the others also waited in its queue.
++ */
++static void adios_latency(struct adios_data *ad, struct request *rq, u64 now)
++{
++	u64 ns = now - rq->io_start_time_ns;
++
++	if (!rq->io_start_time_ns || now <= rq->io_start_time_ns ||
++	    adios_op(rq->cmd_flags) != ADIOS_READ)
++		return;
++	ad->latency = min(ad->latency, ns);
++	if (!(adios_rq(rq)->flags & ADIOS_RQ_SHALLOW))
++		return;
++	if (!ad->latency_samples || ns < ad->latency_next)
++		ad->latency_next = ns;
++	if (++ad->latency_samples == ADIOS_LAT_SAMPLES) {
++		ad->latency = ad->latency_next;
++		ad->latency_samples = 0;
++	}
++}
++
++/* A window shorter than one request would keep a parallel device at two. */
++static u64 adios_window(const struct adios_data *ad)
++{
++	if (ad->rotational)
++		return ad->window;
++	return max(ad->window, min(ADIOS_WINDOW_GROW * ad->window,
++				   2 * ad->latency));
++}
++
++/* How many requests may be in flight although @rq does not fit the window */
++static u32 adios_flight_min(struct adios_data *ad, struct adios_flow *f,
++			    struct request *rq, u64 now)
++{
++	if (ad->rotational || f->cls == ADIOS_IDLE)
++		return 1;
++	if (now < ad->progress + ADIOS_STALL * ad->window)
++		return ADIOS_FLIGHT_MIN;
++	return adios_urgent(rq->cmd_flags) ? ADIOS_STALL_FLIGHT_URGENT :
++					     ADIOS_STALL_FLIGHT;
++}
++
+ static struct request *adios_dispatch_request(struct blk_mq_hw_ctx *hctx)
+ {
+ 	struct adios_data *ad = hctx->queue->elevator->elevator_data;
+ 	struct adios_flow *f, *w;
+ 	struct request *rq;
+ 	unsigned long flags;
+-	u64 now = ktime_get_ns(), left, window;
+-	enum adios_op op;
++	u64 now, left, window;
+ 
+ 	spin_lock_irqsave(&ad->lock, flags);
++	now = ktime_get_ns();
+ 
+ 	rq = list_first_entry_or_null(&ad->head, struct request, queuelist);
+ 	if (rq) {
+@@ -992,7 +1139,7 @@ static struct request *adios_dispatch_re
+ 			 * @w's, whether or not it came back, and @w pays for
+ 			 * it as for the work it was kept free for.
+ 			 */
+-			adios_charge(ad, w, w->last_op, now - ad->wait_since);
++			adios_charge(ad, w, w->last_rate, now - ad->wait_since);
+ 			adios_flow_settle(ad, w);
+ 			ad->waiting = false;
+ 			if (w == f)
+@@ -1012,7 +1159,7 @@ static struct request *adios_dispatch_re
+ 	 * part of the window, and only once the others have been quiet for
+ 	 * a whole window.
+ 	 */
+-	window = ad->window;
++	window = adios_window(ad);
+ 	if (f->cls == ADIOS_IDLE &&
+ 	    (s64)(now - (rq->start_time_ns + ADIOS_AGING)) < 0) {
+ 		u64 busy = max(ad->last_busy[ADIOS_RT], ad->last_busy[ADIOS_BE]);
+@@ -1028,21 +1175,23 @@ static struct request *adios_dispatch_re
+ 		}
+ 	}
+ 
+-	if (ad->flight && ad->flight_cost + adios_cost(adios_rq(rq)) > window) {
++	if (ad->flight_cost + adios_cost(adios_rq(rq)) > window &&
++	    ad->flight >= adios_flight_min(ad, f, rq, now)) {
+ 		ad->stats.held_window++;
+ 		ad->held = true;
+ 		rq = NULL;
+ 		goto out;
+ 	}
+ 
+-	op = adios_op(rq->cmd_flags);
+-	if ((s64)(f->vtime - ad->vclock[f->cls]) > 0)
+-		ad->vclock[f->cls] = f->vtime;
++	/* Not by its vtime, which later charges have moved on. */
++	if ((s64)(f->vkey - ad->vclock[f->cls]) > 0)
++		ad->vclock[f->cls] = f->vkey;
+ 	adios_unlink(ad, f, rq);
+ 	if (!f->queued)
+ 		adios_flow_dequeue(ad, f);
+-	adios_charge(ad, f, op, max_t(u32, adios_cost(adios_rq(rq)), ADIOS_COST_MIN));
+-	f->last_op = op;
++	f->last_rate = adios_rate(ad, rq);
++	adios_charge(ad, f, f->last_rate,
++		     max_t(u32, adios_cost(adios_rq(rq)), ADIOS_COST_MIN));
+ 	/*
+ 	 * A flow keeps its turn for a small part of the window before it is
+ 	 * moved back in line: on a fast device that is hundreds of requests
+@@ -1052,8 +1201,10 @@ static struct request *adios_dispatch_re
+ 	if (f->turn >= ad->window >> ADIOS_TURN_SHIFT)
+ 		adios_flow_settle(ad, f);
+ 
+-	adios_rq(rq)->flags |= ADIOS_RQ_FLIGHT;
+-	ad->flight++;
++	adios_rq(rq)->flags |= ADIOS_RQ_FLIGHT |
++			       (ad->flight < ADIOS_FLIGHT_MIN ? ADIOS_RQ_SHALLOW : 0);
++	if (!ad->flight++)
++		ad->progress = now;
+ 	ad->flight_cost += adios_cost(adios_rq(rq));
+ 	f->flight++;
+ 	ad->stats.dispatched++;
+@@ -1076,13 +1227,14 @@ static bool adios_has_work(struct blk_mq
+ /*
+  * Arrival
+  */
+-static inline enum adios_class adios_class(unsigned int ioprio)
++static inline enum adios_class adios_class(blk_opf_t opf, unsigned int ioprio)
+ {
+ 	switch (IOPRIO_PRIO_CLASS(ioprio)) {
+ 	case IOPRIO_CLASS_RT:
+ 		return ADIOS_RT;
+ 	case IOPRIO_CLASS_IDLE:
+-		return ADIOS_IDLE;
++		/* Its issuer may hold a filesystem lock others wait for. */
++		return opf & REQ_META ? ADIOS_BE : ADIOS_IDLE;
+ 	default:
+ 		return ADIOS_BE;
+ 	}
+@@ -1094,14 +1246,24 @@ static inline enum adios_class adios_cla
+  * here than its part of the tags, counting one part more than there are
+  * busy flows so that a newcomer finds one free; the idle class gets an
+  * eighth of a part while anyone else is busy. A flow whose requests go
+- * straight through is not held back by this. Beyond that, synchronous
+- * reads may use every tag and everything else stops a quarter short.
++ * straight through is not held back by this. Flows over their part share
++ * half of the asynchronous depth, so that the threads of one do not line up
++ * for a single tag. Beyond that, synchronous reads may use every tag and
++ * everything else stops a quarter short.
+  */
++static inline unsigned int adios_over_depth(const struct adios_data *ad)
++{
++	return max(1U, ad->async_depth / 2);
++}
++
+ static void adios_limit_depth(blk_opf_t opf, struct blk_mq_alloc_data *data)
+ {
+ 	struct adios_data *ad = data->q->elevator->elevator_data;
+-	enum adios_class cls = adios_class(get_current_ioprio());
+-	const struct adios_flow *f = &ad->flows[cls][adios_submitter()];
++	enum adios_class cls = adios_class(opf, get_current_ioprio());
++	u32 id = adios_submitter();
++	u8 slot = adios_find_slot(ad, cls, id);
++	unsigned int queued = READ_ONCE(ad->owner[cls][slot]) == id ?
++			      READ_ONCE(ad->flows[cls][slot].queued) : 0;
+ 	unsigned int others = READ_ONCE(ad->busy[ADIOS_RT]) +
+ 			      READ_ONCE(ad->busy[ADIOS_BE]);
+ 	unsigned int part = data->q->nr_requests /
+@@ -1109,8 +1271,8 @@ static void adios_limit_depth(blk_opf_t
+ 
+ 	if (cls == ADIOS_IDLE && others)
+ 		part >>= 3;
+-	if (READ_ONCE(f->queued) >= max(part, 1U))
+-		data->shallow_depth = 1;
++	if (queued >= max(part, 1U))
++		data->shallow_depth = adios_over_depth(ad);
+ 	else if (!(op_is_sync(opf) && !op_is_write(opf)))
+ 		data->shallow_depth = ad->async_depth;
+ }
+@@ -1136,7 +1298,7 @@ static void adios_set_depth(struct reque
+ #else
+ 	ad->async_depth = adios_default_async_depth(q);
+ #endif
+-	blk_mq_set_min_shallow_depth(q, 1);
++	blk_mq_set_min_shallow_depth(q, adios_over_depth(ad));
+ }
+ 
+ /* The queue's size, or its async_depth, changed. */
+@@ -1159,7 +1321,8 @@ static void adios_prepare_request(struct
+ 	BUILD_BUG_ON(sizeof(*ar) > sizeof(rq->elv.priv));
+ 	ar->own = 0;
+ 	ar->induced = 0;
+-	ar->hash = adios_index(task_tgid_nr(current), 0);
++	ar->id = adios_flow_id(0);
++	ar->slot = 0;
+ 	ar->cls = ADIOS_BE;
+ 	ar->flags = 0;
+ }
+@@ -1172,8 +1335,9 @@ static void adios_classify(struct adios_
+ 	int cgid = 0;
+ 	struct adios_flow *f;
+ 
+-	ar->cls = adios_class(prio);
+-	if (IOPRIO_PRIO_CLASS(prio) == IOPRIO_CLASS_NONE)
++	ar->cls = adios_class(rq->cmd_flags, prio);
++	if (IOPRIO_PRIO_CLASS(prio) == IOPRIO_CLASS_NONE ||
++	    IOPRIO_PRIO_CLASS(prio) == IOPRIO_CLASS_IDLE)
+ 		level = IOPRIO_BE_NORM;
+ 	weight = IOPRIO_NR_LEVELS - level;
+ 	if (rq->bio)
+@@ -1181,12 +1345,20 @@ static void adios_classify(struct adios_
+ 	if (cgid)
+ 		weight = max(1U, weight * cg_weight / ADIOS_CG_WEIGHT_DFL);
+ 	/* Requests are inserted by the task that issued them. */
+-	ar->hash = adios_index(task_tgid_nr(current), cgid);
++	ar->id = adios_flow_id(cgid);
++	ar->slot = adios_claim_slot(ad, ar->cls, ar->id);
+ 	f = adios_flow(ad, rq);
+ 	f->cls = ar->cls;
+ 	f->weight = weight;
+ }
+ 
++/* The block layer does not ask adios_allow_merge() about a request. */
++static bool adios_insert_merge(struct request *rq)
++{
++	return !op_writes_first(rq->cmd_flags) &&
++	       IOPRIO_PRIO_CLASS(req_get_ioprio(rq)) != IOPRIO_CLASS_IDLE;
++}
++
+ static void adios_insert_requests(struct blk_mq_hw_ctx *hctx,
+ 				  struct list_head *list, blk_insert_t insert_flags)
+ {
+@@ -1194,22 +1366,29 @@ static void adios_insert_requests(struct
+ 	struct adios_data *ad = q->elevator->elevator_data;
+ 	unsigned long flags;
+ 	LIST_HEAD(free);
+-	u64 now = ktime_get_ns();
++	u64 now;
+ 
+ 	spin_lock_irqsave(&ad->lock, flags);
++	now = ktime_get_ns();
+ 	while (!list_empty(list)) {
+ 		struct request *rq =
+ 			list_first_entry(list, struct request, queuelist);
+ 
+ 		list_del_init(&rq->queuelist);
++		/* Without accounting it is that of an earlier use. */
++		if (!(rq->rq_flags & RQF_IO_STAT))
++			rq->start_time_ns = now;
+ 
+ 		if (insert_flags & BLK_MQ_INSERT_AT_HEAD) {
++			trace_block_rq_insert(rq);
+ 			list_add_tail(&rq->queuelist, &ad->head);
+ 			continue;
+ 		}
+-		if (blk_mq_sched_try_insert_merge(q, rq, &free))
++		if (adios_insert_merge(rq) &&
++		    blk_mq_sched_try_insert_merge(q, rq, &free))
+ 			continue;
+ 
++		trace_block_rq_insert(rq);
+ 		adios_predict(ad, rq, false);
+ 		adios_classify(ad, rq);
+ 		adios_add(ad, rq, now);
+@@ -1226,15 +1405,19 @@ static void adios_insert_requests(struct
+ }
+ 
+ /*
+- * Merging. A bio joins a request only of its own flow, so that the charge
+- * goes to whoever caused the work.
++ * Merging. A bio joins a request only of its own flow and class, so that the
++ * charge goes to whoever caused the work. A write that goes first does not join
++ * one that may be put off for seconds.
+  */
+ static bool adios_allow_merge(struct request_queue *q, struct request *rq,
+ 			      struct bio *bio)
+ {
+ 	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
+ 
+-	return adios_rq(rq)->hash == adios_index(task_tgid_nr(current), cgid);
++	if (op_writes_first(bio->bi_opf) && !op_writes_first(rq->cmd_flags))
++		return false;
++	return adios_rq(rq)->id == adios_flow_id(cgid) &&
++	       adios_rq(rq)->cls == adios_class(bio->bi_opf, bio->bi_ioprio);
+ }
+ 
+ static bool adios_bio_merge(struct request_queue *q, struct bio *bio,
+@@ -1282,7 +1465,8 @@ static void adios_requests_merged(struct
+  * flow was charged a prediction when the request was dispatched, and now
+  * pays the difference to what it really took. If it followed a request of
+  * another flow, the time beyond its own line is that request's doing, as
+- * far as the mean says, and is not its to pay.
++ * far as the mean says, and is not its to pay. Past one window, more than four
++ * times the line is a pause of the device: neither charged nor learned.
+  */
+ static void adios_settle(struct adios_data *ad, struct request *rq, u64 ns,
+ 			 bool among)
+@@ -1294,7 +1478,8 @@ static void adios_settle(struct adios_da
+ 	u32 line = adios_line_time(ad, op, among, bytes);
+ 	s64 *seek = &ad->seek[op][ar->seek], *level = &ad->level[op];
+ 	bool clean = !p || p == f;
+-	s64 t = ns, excess = 0, blame = 0, pred;
++	s64 t = min_t(u64, ns, max(4ULL * line, ad->window));
++	s64 excess = 0, blame = 0, pred;
+ 
+ 	if (!clean) {
+ 		unsigned int before = adios_kind(ad->prev_op);
+@@ -1306,12 +1491,17 @@ static void adios_settle(struct adios_da
+ 		*induced += (*cell - *induced) >> 3;
+ 		/* The flow before pays for it, in place of what it paid ahead. */
+ 		blame = clamp_t(s64, excess, 0, t);
+-		adios_charge(ad, p, ad->prev_op, blame - ad->prev_induced);
++		adios_charge(ad, p, ad->prev_rate, blame - ad->prev_induced);
+ 	} else if (p) {
+ 		/* It followed one of its own: that one cost nobody anything. */
+-		adios_charge(ad, p, ad->prev_op, -(s64)ad->prev_induced);
++		adios_charge(ad, p, ad->prev_rate, -(s64)ad->prev_induced);
+ 	}
+-	adios_charge(ad, f, op, t - blame - ar->own);
++	adios_charge(ad, f, adios_rate(ad, rq), t - blame - ar->own);
++
++	/* An old place would pull the class's clock past readers that return. */
++	adios_flow_settle(ad, f);
++	if (!clean)
++		adios_flow_settle(ad, p);
+ 
+ 	/* What the model expected, before it learns from this one. */
+ 	pred = line + excess + *seek + *level;
+@@ -1323,9 +1513,10 @@ static void adios_settle(struct adios_da
+ 
+ 	ad->prev = f;
+ 	ad->prev_op = op;
++	ad->prev_rate = adios_rate(ad, rq);
+ 	ad->prev_induced = (u32)ar->induced << ADIOS_INDUCED_UNIT;
+ 
+-	adios_sample(ad, op, among, bytes, ns, line, clean);
++	adios_sample(ad, op, among, bytes, line ? ns : t, line, clean);
+ }
+ 
+ static void adios_completed_request(struct request *rq, u64 now)
+@@ -1338,12 +1529,14 @@ static void adios_completed_request(stru
+ 		return;
+ 
+ 	spin_lock_irqsave(&ad->lock, flags);
++	adios_latency(ad, rq, now);
+ 	since = max(rq->io_start_time_ns, ad->last_done);
+ 	if (adios_op(rq->cmd_flags) != ADIOS_OTHER && rq->io_start_time_ns &&
+ 	    now > since && now - since <= ADIOS_COST_MAX)
+ 		adios_settle(ad, rq, now - since,
+ 			     ad->last_done > rq->io_start_time_ns);
+-	ad->last_done = now;
++	/* @now was read before the lock, maybe after that of a later one. */
++	ad->last_done = max(ad->last_done, now);
+ 	adios_landed(ad, rq, now, true);
+ 	adios_kick(ad);
+ 	spin_unlock_irqrestore(&ad->lock, flags);
+@@ -1441,6 +1634,7 @@ static int adios_init_sched(struct reque
+ 	blk_stat_enable_accounting(q);
+ 
+ 	eq->elevator_data = ad;
++	set_bit(ELEVATOR_FLAG_SYNC_WRITES, &eq->flags);
+ 	q->elevator = eq;
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+ 	q->async_depth = adios_default_async_depth(q);

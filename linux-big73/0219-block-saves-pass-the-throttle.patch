@@ -1,0 +1,91 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Thu, 24 Dec 2026 13:50:00 -0300
+Subject: [PATCH] block: let the scheduler take the writes that go first past wbt
+
+Writeback throttling lets few writes in at a time. While the scheduler puts
+those of a big writer behind reads, they keep every place, and a 4 KiB save
+with fdatasync waited about 9 s without ever reaching the scheduler.
+
+Let a scheduler that tells such writes apart ask for them with
+ELEVATOR_FLAG_SYNC_WRITES; the others are throttled as before. A queued one
+does not merge into a write that may be put off either.
+---
+--- a/block/blk-wbt.c
++++ b/block/blk-wbt.c
+@@ -598,7 +598,20 @@ static void __wbt_wait(struct rq_wb *rwb
+ 	rq_qos_wait(rqw, &data, wbt_inflight_cb, wbt_cleanup_cb);
+ }
+ 
+-static inline bool wbt_should_throttle(struct bio *bio)
++/*
++ * The scheduler tells writes that go first apart from those it puts off, which
++ * keep their places here. It changes only while the queue is frozen, so the
++ * inflight counts stay balanced.
++ */
++static inline bool wbt_scheduler_takes(struct rq_wb *rwb, struct bio *bio)
++{
++	struct elevator_queue *e = rwb->rqos.disk->queue->elevator;
++
++	return op_writes_first(bio->bi_opf) && e &&
++	       test_bit(ELEVATOR_FLAG_SYNC_WRITES, &e->flags);
++}
++
++static inline bool wbt_should_throttle(struct rq_wb *rwb, struct bio *bio)
+ {
+ 	switch (bio_op(bio)) {
+ 	case REQ_OP_WRITE:
+@@ -608,7 +621,7 @@ static inline bool wbt_should_throttle(s
+ 		if ((bio->bi_opf & (REQ_SYNC | REQ_IDLE)) ==
+ 		    (REQ_SYNC | REQ_IDLE))
+ 			return false;
+-		fallthrough;
++		return !wbt_scheduler_takes(rwb, bio);
+ 	case REQ_OP_DISCARD:
+ 		return true;
+ 	default:
+@@ -625,7 +638,7 @@ static enum wbt_flags bio_to_wbt_flags(s
+ 
+ 	if (bio_op(bio) == REQ_OP_READ) {
+ 		flags = WBT_READ;
+-	} else if (wbt_should_throttle(bio)) {
++	} else if (wbt_should_throttle(rwb, bio)) {
+ 		if (bio->bi_opf & REQ_SWAP)
+ 			flags |= WBT_SWAP;
+ 		if (bio_op(bio) == REQ_OP_DISCARD)
+--- a/block/elevator.c
++++ b/block/elevator.c
+@@ -362,6 +362,9 @@ bool elv_attempt_insert_merge(struct req
+ 		 */
+ 		if (blk_discard_mergable(rq))
+ 			break;
++		/* Nor may a write that goes first join one that is put off. */
++		if (op_writes_first(rq->cmd_flags))
++			break;
+ 	}
+ 
+ 	return ret;
+--- a/block/elevator.h
++++ b/block/elevator.h
+@@ -156,6 +156,7 @@ struct elevator_queue
+ 
+ #define ELEVATOR_FLAG_REGISTERED	0
+ #define ELEVATOR_FLAG_DYING		1
++#define ELEVATOR_FLAG_SYNC_WRITES	2	/* takes op_writes_first() past throttling */
+ 
+ /*
+  * block elevator interface
+--- a/include/linux/blk_types.h
++++ b/include/linux/blk_types.h
+@@ -482,6 +482,12 @@ static inline bool op_is_sync(blk_opf_t
+ 		(op & (REQ_SYNC | REQ_FUA | REQ_PREFLUSH));
+ }
+ 
++/* A write that goes ahead of the others, because somebody waits for it. */
++static inline bool op_writes_first(blk_opf_t op)
++{
++	return op_is_write(op) && op_is_sync(op);
++}
++
+ static inline bool op_is_discard(blk_opf_t op)
+ {
+ 	return (op & REQ_OP_MASK) == REQ_OP_DISCARD;
