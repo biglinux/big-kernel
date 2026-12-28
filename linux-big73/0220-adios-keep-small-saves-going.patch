@@ -8,7 +8,8 @@ waited about 9 s without ever reaching the scheduler.
 
 Let ADIOS take synchronous writes past the throttling and charge them four times
 what a read costs, instead of 28. Other writes are throttled as before. A
-save does not merge into a write nobody waits for, which may be put off.
+save does not merge into a write nobody waits for, which may be put off, nor
+does one that is queued when a later write joins it.
 ---
 --- a/block/adios.c
 +++ b/block/adios.c
@@ -256,6 +257,18 @@ save does not merge into a write nobody waits for, which may be put off.
  		if (bio->bi_opf & REQ_SWAP)
  			flags |= WBT_SWAP;
  		if (bio_op(bio) == REQ_OP_DISCARD)
+--- a/block/elevator.c
++++ b/block/elevator.c
+@@ -362,6 +362,9 @@
+ 		 */
+ 		if (blk_discard_mergable(rq))
+ 			break;
++		/* A write that is waited for stays out of one that may be put off. */
++		if (op_is_write(rq->cmd_flags) && op_is_sync(rq->cmd_flags))
++			break;
+ 	}
+ 
+ 	return ret;
 --- a/block/elevator.h
 +++ b/block/elevator.h
 @@ -156,6 +156,7 @@
