@@ -1,0 +1,46 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sat, 26 Dec 2026 12:00:00 -0300
+Subject: [PATCH] mm/page-writeback: do not flush light writers for the heavy ones
+
+While the dirty pages of the system are over the background threshold, every
+wb with a dirty page is flushed again and again, whoever filled the domain. A
+program that updates a few pages of a mapped file next to a linker had each
+64 KB folio written as soon as it was touched, and its next store waited for
+that write: on an NVMe drive with Btrfs it stood still 35 % of the time.
+
+Leave a light wb to the periodic flush, which writes its pages after
+dirty_expire_centisecs as on an idle system, and do not wake its flusher for
+nothing. It counts as light here up to a quarter of the share that keeps its
+dirtiers running, so that they are not paused for pages nobody writes, and
+never above the background threshold.
+---
+--- a/mm/page-writeback.c
++++ b/mm/page-writeback.c
+@@ -1865,7 +1865,7 @@
+ 		}
+ 
+ 		if (!writeback_in_progress(wb) &&
+-		    (nr_dirty > gdtc->bg_thresh ||
++		    ((nr_dirty > gdtc->bg_thresh && wb_over_bg_thresh(wb)) ||
+ 		     (strictlimit && gdtc->wb_dirty > gdtc->wb_bg_thresh)))
+ 			wb_start_background_writeback(wb);
+ 
+@@ -2171,6 +2171,18 @@
+ {
+ 	domain_dirty_avail(dtc, false);
+ 	domain_dirty_limits(dtc);
++
++	/*
++	 * Flushing a light wb makes its dirtiers wait for pages under writeback.
++	 * Leave it to the periodic flush up to a quarter of the share at which
++	 * they are paused.
++	 */
++	if (dtc_is_global(dtc) && dirty_writeback_interval &&
++	    !(dtc->wb->bdi->capabilities & BDI_CAP_STRICTLIMIT) &&
++	    wb_stat_sum(dtc->wb, WB_RECLAIMABLE) <
++	    min(light_wb_pages(dtc) / 4, dtc->bg_thresh))
++		return false;
++
+ 	if (dtc->dirty > dtc->bg_thresh)
+ 		return true;
+ 

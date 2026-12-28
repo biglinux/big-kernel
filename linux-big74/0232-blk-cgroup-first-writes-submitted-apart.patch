@@ -1,0 +1,142 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sun, 27 Dec 2026 08:10:00 -0300
+Subject: [PATCH] blk-cgroup: submit the writes that go first apart
+
+Btrfs hands the writes of its compression workers to one work item per
+cgroup, which submits them in order and sleeps in the writeback throttle
+for each. When one program writes much and also saves something small, a
+browser that downloads or an editor that builds, the save waits there
+behind all the background writes, before the I/O scheduler can see it.
+Beside a copy in the same cgroup, a 64 KB save with fsync took 0.6 to
+1.9 s in the median and up to 11 s on a SATA SSD, nearly all of it in
+that list.
+
+Give the writes of op_writes_first() a list and a work item of their
+own. Without the io controller the workers submit the writes themselves,
+as before.
+---
+--- a/block/blk-cgroup.c
++++ b/block/blk-cgroup.c
+@@ -122,8 +122,9 @@ static void blkg_free_workfn(struct work
+ 	int i;
+ 
+ #ifdef CONFIG_BLK_CGROUP_PUNT_BIO
+-	/* It may have been queued for bios which an earlier run has taken */
+-	cancel_work_sync(&blkg->async_bio_work);
++	/* They may have been queued for bios which an earlier run has taken */
++	for (i = 0; i < ARRAY_SIZE(blkg->async_bios); i++)
++		cancel_work_sync(&blkg->async_bios[i].work);
+ #endif
+ 
+ 	/*
+@@ -179,7 +180,8 @@ static void __blkg_release(struct rcu_he
+ 	struct blkcg_gq *blkg = container_of(rcu, struct blkcg_gq, rcu_head);
+ 
+ #ifdef CONFIG_BLK_CGROUP_PUNT_BIO
+-	WARN_ON(!bio_list_empty(&blkg->async_bios));
++	WARN_ON(!bio_list_empty(&blkg->async_bios[0].bios) ||
++		!bio_list_empty(&blkg->async_bios[1].bios));
+ #endif
+ 
+ 	blkg_free(blkg);
+@@ -216,17 +218,17 @@ static struct workqueue_struct *blkcg_pu
+ 
+ static void blkg_async_bio_workfn(struct work_struct *work)
+ {
+-	struct blkcg_gq *blkg = container_of(work, struct blkcg_gq,
+-					     async_bio_work);
++	struct blkg_async_bios *async = container_of(work,
++						     struct blkg_async_bios, work);
+ 	struct bio_list bios = BIO_EMPTY_LIST;
+ 	struct bio *bio;
+ 	struct blk_plug plug;
+ 	bool need_plug = false;
+ 
+ 	/* blkg_free_workfn() waits for us */
+-	spin_lock(&blkg->async_bio_lock);
+-	bio_list_merge_init(&bios, &blkg->async_bios);
+-	spin_unlock(&blkg->async_bio_lock);
++	spin_lock(&async->lock);
++	bio_list_merge_init(&bios, &async->bios);
++	spin_unlock(&async->lock);
+ 
+ 	/* start plug only when bio_list contains at least 2 bios */
+ 	if (bios.head && bios.head->bi_next) {
+@@ -243,22 +245,27 @@ static void blkg_async_bio_workfn(struct
+  * When a shared kthread issues a bio for a cgroup, doing so synchronously can
+  * lead to priority inversions as the kthread can be trapped waiting for that
+  * cgroup.  Use this helper instead of submit_bio to punt the actual issuing to
+- * a dedicated per-blkcg work item to avoid such priority inversions.
++ * a dedicated per-blkcg work item to avoid such priority inversions.  Writes
++ * that go first have one of their own, or they would wait for the throttling of
++ * the others.
+  */
+ void blkcg_punt_bio_submit(struct bio *bio)
+ {
+ 	struct blkcg_gq *blkg = bio->bi_blkg;
+ 
+ 	if (blkg->parent) {
++		struct blkg_async_bios *async =
++			&blkg->async_bios[op_writes_first(bio->bi_opf)];
++
+ 		/*
+ 		 * Once it is on the list, a run which is under way can submit
+ 		 * @bio, and its reference goes when it completes.
+ 		 */
+ 		blkg_get(blkg);
+-		spin_lock(&blkg->async_bio_lock);
+-		bio_list_add(&blkg->async_bios, bio);
+-		spin_unlock(&blkg->async_bio_lock);
+-		queue_work(blkcg_punt_bio_wq, &blkg->async_bio_work);
++		spin_lock(&async->lock);
++		bio_list_add(&async->bios, bio);
++		spin_unlock(&async->lock);
++		queue_work(blkcg_punt_bio_wq, &async->work);
+ 		blkg_put(blkg);
+ 	} else {
+ 		/* never bounce for the root cgroup */
+@@ -340,9 +347,11 @@ static struct blkcg_gq *blkg_alloc(struc
+ 	blkg->blkcg = blkcg;
+ 	blkg->iostat.blkg = blkg;
+ #ifdef CONFIG_BLK_CGROUP_PUNT_BIO
+-	spin_lock_init(&blkg->async_bio_lock);
+-	bio_list_init(&blkg->async_bios);
+-	INIT_WORK(&blkg->async_bio_work, blkg_async_bio_workfn);
++	for (i = 0; i < ARRAY_SIZE(blkg->async_bios); i++) {
++		spin_lock_init(&blkg->async_bios[i].lock);
++		bio_list_init(&blkg->async_bios[i].bios);
++		INIT_WORK(&blkg->async_bios[i].work, blkg_async_bio_workfn);
++	}
+ #endif
+ 
+ 	u64_stats_init(&blkg->iostat.sync);
+--- a/block/blk-cgroup.h
++++ b/block/blk-cgroup.h
+@@ -52,6 +52,15 @@ struct blkg_iostat_set {
+ 	struct blkg_iostat		last;
+ };
+ 
++#ifdef CONFIG_BLK_CGROUP_PUNT_BIO
++/* Writes that a worker submits for a cgroup, and may sleep in throttling for. */
++struct blkg_async_bios {
++	spinlock_t			lock;
++	struct bio_list			bios;
++	struct work_struct		work;
++};
++#endif
++
+ /* association between a blk cgroup and a request queue */
+ struct blkcg_gq {
+ 	/* Pointer to the associated request_queue */
+@@ -74,9 +83,8 @@ struct blkcg_gq {
+ 
+ 	struct blkg_policy_data		*pd[BLKCG_MAX_POLS];
+ #ifdef CONFIG_BLK_CGROUP_PUNT_BIO
+-	spinlock_t			async_bio_lock;
+-	struct bio_list			async_bios;
+-	struct work_struct		async_bio_work;
++	/* [1]: op_writes_first(), which do not wait for the others */
++	struct blkg_async_bios		async_bios[2];
+ #endif
+ 	struct work_struct		free_work;
+ 

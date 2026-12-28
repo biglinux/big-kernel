@@ -19,7 +19,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.11
-pkgrel=39
+pkgrel=40
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -141,6 +141,14 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # linux-mm), and keep a cgroup with nothing to give from making it give up
         0224-kswapd-comes-back-after-progress.patch
         0225-mglru-move-past-a-barren-cgroup.patch
+        # BigLinux: one program's writes do not hold back the others
+        0226-dirty-limit-spares-light-writers.patch
+        0227-background-flush-spares-light-writers.patch
+        0228-light-writers-flush-goes-first.patch
+        0229-dm-crypt-background-writes-queue-apart.patch
+        0230-btrfs-rewrite-waits-do-not-write-first.patch
+        0231-btrfs-uncompressed-data-keeps-its-urgency.patch
+        0232-blk-cgroup-first-writes-submitted-apart.patch
         # BigLinux: writes of a cgroup that is gone could wait forever under BFQ
         0236-bfq-leave-the-bio-with-its-cgroup.patch
         # BigLinux: TLB invalidation timeout diagnostics, as merged in 7.4
@@ -257,6 +265,13 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '4ba6d4e3a2008bd9e45a7945f407aa6b4f0ae4b891c67001353ba0c8e084b052'
             '8d2b99822c0dc6c033177df1810e99972775cd7975e79be0c3ed489f9bda1d59'
             '47e2004fef1d7a2c000cc172b0dcf2d0eaa9e6233e2a3c417ed0376eaef0dd45'
+            'ca050570547eb978482399f1752273ddec352584d965f0f4b6609cce20544052'
+            '19d54bee975fe8bde2aef44c12c81158affad2bb75f085a276cffcb8ebee570a'
+            'd76f64b193b9c0b2d7f409e643f058812d0c64f4d27be6f334d54f1a3b6bed77'
+            'fb3d4e99a5f89437bcd5f3b2a735b6174db23a31fe68757c53c52d47ba27144d'
+            'f3522c92aa68836920ad8518472aacde184b91a0c19ad07b3b7ea6da900291ab'
+            'ee9f3037a0a5738e0df367feccb0dae1e682fef0624e4f7b5446133d801d2586'
+            'd5f02d7095397e134d105fc6be04cc24794066544e29b231a8572d16b4a8cb7b'
             'acb9bf089528dc264bd2b63dc64780688e93f82f5bd65c523e61fcf3cdfc7870'
             '2be168d368bf9b09e4c0134b1843d404cc90b4d4d6b244680c37e668b86fc520'
             '0e1d28f5faeb8c4fc083f5c8b5c61026f6edf440618786848bdcb65687f4a711'

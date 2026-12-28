@@ -213,7 +213,7 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0236-bfq-leave-the-bio-with-its-cgroup` | under BFQ (hard disks, eMMC and SD cards), the last writes of an application that closed while the desktop was waiting for the disk no longer hang, and with them saves, new mounts and the shutdown (BigLinux) |
 | `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
-**Memory and input**
+**Memory, disk writes and input**
 
 | Patch | What it does |
 |---|---|
@@ -223,6 +223,13 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0209-le9uo-only-for-the-whole-machine` | keeps the floors out of a cgroup's own reclaim: a service with `MemoryMax=` that read a large file was OOM killed while the machine had free memory (BigLinux) |
 | `0224-kswapd-comes-back-after-progress` | kswapd, which frees memory ahead of the programs, works again as soon as memory can be freed; once stopped, it stayed so while programs were busy (David Stevens, posted to linux-mm) |
 | `0225-mglru-move-past-a-barren-cgroup` | one small service whose memory is all in use no longer makes kswapd stop while gigabytes of file cache could be freed (BigLinux) |
+| `0226-dirty-limit-spares-light-writers` | an application that writes little, such as a browser, no longer waits behind another one that writes more than the disk can take, such as a build; its window froze for as long as that lasted. On Btrfs, ext4, XFS and F2FS, between separate applications: two programs of one terminal window count as one (BigLinux) |
+| `0227-background-flush-spares-light-writers` | an application that keeps changing a few pages of a file no longer waits for them to be written each time while another one writes a lot. Without a sync those pages reach the disk after about 35 s, as on an idle system; same file systems (BigLinux) |
+| `0228-light-writers-flush-goes-first` | the pages of an application that writes little no longer wait behind all that another one still has to write; a program that changed one of them again, or saved a file over the old one, stood still for seconds. On a disk with ADIOS; same file systems, between separate applications (BigLinux) |
+| `0229-dm-crypt-background-writes-queue-apart` | on an encrypted disk, opening a file or saving one no longer waits behind everything that is still to be encrypted; beside a build on a SATA SSD a small read took up to 10 s and a small save more than 10 s. The program that saves now encrypts its own data, on one processor core: only one large save at a time, to a drive faster than about 1 GB/s, gets slower (BigLinux) |
+| `0230-btrfs-rewrite-waits-do-not-write-first` | on Btrfs, part of what a linker writes no longer goes level with the small saves of other applications; beside linkers on a SATA SSD nine of ten saves are done within 0.5 s, before within 0.8 to 1.1 s (BigLinux) |
+| `0231-btrfs-uncompressed-data-keeps-its-urgency` | on Btrfs with compression, a copy of files that do not compress no longer goes level with the small saves and reads of other applications; beside it, on an SSD, nine of ten saves are done within 0.2 s, before within 0.4 to 1.1 s (BigLinux) |
+| `0232-blk-cgroup-first-writes-submitted-apart` | on Btrfs with compression, an application that writes a lot no longer waits for all of it when it saves something small, as a browser may during a download (BigLinux) |
 
 **From the Manjaro kernel** — AMD brightness curve check, USB VHCI suspend,
 unprivileged user namespaces sysctl, `simpledrm` with NVIDIA, and handheld
