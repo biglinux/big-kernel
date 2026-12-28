@@ -1,0 +1,252 @@
+From: Masahito Suzuki <firelzrd@gmail.com>
+Date: Mon, 23 Mar 2026 02:11:53 +0900
+Subject: [PATCH] mm: add working set protection for anon and clean file pages
+
+le9uo, after the le9 patch of hakavlad. Under memory pressure the kernel
+drops the code and the files of the running programs, reads them back, and
+the desktop stands still for the disk. Keep a share of each node for clean
+file pages as long as there is something to swap out, and another for
+anonymous pages, so that zram does not thrash.
+
+Signed-off-by: Alexandre Frade <kernel@xanmod.org>
+[Bruno Gonçalves: le9uo 1.15 without vm.clean_min_ratio, the hard floor of
+clean pages: with swap full it left nothing to reclaim, and kswapd gave up.
+The floors are computed for each node on every pass, and do not hold back
+the reclaim of a memcg that hit its own limit, which was OOM killed while
+the machine had free memory.]
+---
+--- a/Documentation/admin-guide/sysctl/vm.rst
++++ b/Documentation/admin-guide/sysctl/vm.rst
+@@ -22,6 +22,8 @@ the writeout of dirty data to disk.
+ Currently, these files are in /proc/sys/vm:
+ 
+ - admin_reserve_kbytes
++- anon_min_ratio
++- clean_low_ratio
+ - compact_memory
+ - compaction_proactiveness
+ - compact_unevictable_allowed
+@@ -76,6 +78,7 @@ Currently, these files are in /proc/sys/
+ - vfs_cache_pressure_denom
+ - watermark_boost_factor
+ - watermark_scale_factor
++- workingset_protection
+ - zone_reclaim_mode
+ 
+ 
+@@ -108,6 +111,27 @@ On x86_64 this is about 128MB.
+ Changing this takes effect whenever an application requests memory.
+ 
+ 
++anon_min_ratio
++==============
++
++Percentage of a node's memory. While the node holds fewer anonymous pages than
++this, reclaim of the whole machine swaps out none of them. It keeps swap, zram in
++particular, from thrashing. A high value brings the OOM killer early.
++
++The default value is 15.
++
++
++clean_low_ratio
++===============
++
++Percentage of a node's memory. While the node holds fewer clean file pages than
++this, reclaim of the whole machine takes anonymous pages first, and file pages only
++when there is nothing to swap out. It keeps programs from reading their own code
++again and again under memory pressure.
++
++The default value is 15.
++
++
+ compact_memory
+ ==============
+ 
+@@ -1197,6 +1221,12 @@ too small for the allocation bursts occu
+ can then be used to tune kswapd aggressiveness accordingly.
+ 
+ 
++workingset_protection
++=====================
++
++Whether reclaim honors anon_min_ratio and clean_low_ratio. Enabled by default.
++
++
+ zone_reclaim_mode
+ =================
+ 
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -148,6 +148,12 @@ struct scan_control {
+ 	/* The file folios on the current node are dangerously low */
+ 	unsigned int file_is_tiny:1;
+ 
++	/* The node holds less anonymous memory than vm.anon_min_ratio */
++	unsigned int anon_below_min:1;
++
++	/* The node holds less clean page cache than vm.clean_low_ratio */
++	unsigned int clean_below_low:1;
++
+ 	/* Always discard instead of demoting to lower tier memory */
+ 	unsigned int no_demotion:1;
+ 
+@@ -220,6 +226,11 @@ static inline void prefetchw_next_lru_fo
+  */
+ int vm_swappiness = 60;
+ 
++/* le9uo: shares of a node, in percent, that global reclaim spares */
++static bool workingset_protection __read_mostly = true;
++static u8 anon_min_ratio __read_mostly = 15;
++static u8 clean_low_ratio __read_mostly = 15;
++
+ static int sc_swappiness(struct scan_control *sc, struct mem_cgroup *memcg)
+ {
+ 	if (sc->proactive && sc->proactive_swappiness)
+@@ -1221,6 +1232,9 @@ retry:
+ 		if (!sc->may_unmap && folio_mapped(folio))
+ 			goto keep_locked;
+ 
++		if (sc->anon_below_min && !folio_is_file_lru(folio))
++			goto keep_locked;
++
+ 		/*
+ 		 * The number of dirty pages determines if a node is marked
+ 		 * reclaim_congested. kswapd will stall and start writing
+@@ -2732,6 +2746,12 @@ static void get_scan_count(struct lruvec
+ 		goto out;
+ 	}
+ 
++	/* The anon floor is hard and wins when both are short. */
++	if (sc->clean_below_low && !sc->anon_below_min) {
++		scan_balance = SCAN_ANON;
++		goto out;
++	}
++
+ 	/*
+ 	 * If there is enough inactive page cache, we do not reclaim
+ 	 * anything from the anonymous working right now to make sure
+@@ -2790,6 +2810,9 @@ out:
+ 			BUG();
+ 		}
+ 
++		if (sc->anon_below_min && !file)
++			scan = 0;
++
+ 		nr[lru] = scan;
+ 	}
+ }
+@@ -2810,6 +2833,35 @@ static bool can_age_anon_pages(struct lr
+ 			  lruvec_memcg(lruvec));
+ }
+ 
++/*
++ * Compare what the node holds with the le9uo floors. A memcg that hit its own
++ * limit has to reclaim its own pages, however little the node holds.
++ */
++static void prepare_workingset_protection(pg_data_t *pgdat, struct scan_control *sc)
++{
++	unsigned long total = 0, anon, file, dirty;
++
++	sc->anon_below_min = 0;
++	sc->clean_below_low = 0;
++	if (!workingset_protection || !root_reclaim(sc))
++		return;
++
++	for (int i = 0; i < MAX_NR_ZONES; i++)
++		total += zone_managed_pages(&pgdat->node_zones[i]);
++
++	anon = node_page_state(pgdat, NR_ACTIVE_ANON) +
++	       node_page_state(pgdat, NR_INACTIVE_ANON) +
++	       node_page_state(pgdat, NR_ISOLATED_ANON);
++	sc->anon_below_min = anon < total * anon_min_ratio / 100;
++
++	file = node_page_state(pgdat, NR_ACTIVE_FILE) +
++	       node_page_state(pgdat, NR_INACTIVE_FILE) +
++	       node_page_state(pgdat, NR_ISOLATED_FILE);
++	dirty = node_page_state(pgdat, NR_FILE_DIRTY);
++	sc->clean_below_low = file - min(file, dirty) <
++			      total * clean_low_ratio / 100;
++}
++
+ #ifdef CONFIG_LRU_GEN
+ 
+ DEFINE_STATIC_KEY_FALSE(lru_switch);
+@@ -4992,11 +5044,18 @@ static int get_tier_idx(struct lruvec *l
+ 	return tier - 1;
+ }
+ 
+-static int get_type_to_scan(struct lruvec *lruvec, int swappiness)
++static int get_type_to_scan(struct lruvec *lruvec, struct scan_control *sc,
++			    int swappiness)
+ {
+ 	struct ctrl_pos sp, pv;
+ 
+-	if (swappiness <= MIN_SWAPPINESS + 1)
++	if (swappiness == MIN_SWAPPINESS || sc->anon_below_min)
++		return LRU_GEN_FILE;
++
++	if (sc->clean_below_low)
++		return LRU_GEN_ANON;
++
++	if (swappiness == MIN_SWAPPINESS + 1)
+ 		return LRU_GEN_FILE;
+ 
+ 	if (swappiness >= MAX_SWAPPINESS)
+@@ -5025,7 +5084,7 @@ static int isolate_folios(unsigned long
+ 			  int *isolate_type, int *isolate_scanned)
+ {
+ 	bool type_fallback_allowed = !is_single_type_reclaim(swappiness);
+-	int type = get_type_to_scan(lruvec, swappiness);
++	int type = get_type_to_scan(lruvec, sc, swappiness);
+ 	int total_scanned = 0, scanned, tier;
+ 	bool tried = false;
+ 
+@@ -5311,6 +5370,8 @@ static int shrink_one(struct lruvec *lru
+ 	if (!current_is_kswapd())
+ 		mem_cgroup_calculate_protection_path(NULL, memcg);
+ 
++	prepare_workingset_protection(pgdat, sc);
++
+ 	if (mem_cgroup_below_min(NULL, memcg))
+ 		return MEMCG_LRU_YOUNG;
+ 
+@@ -6485,6 +6546,7 @@ again:
+ 	nr_scanned = sc->nr_scanned;
+ 
+ 	prepare_scan_control(pgdat, sc);
++	prepare_workingset_protection(pgdat, sc);
+ 
+ 	shrink_node_memcgs(pgdat, sc);
+ 
+@@ -7894,6 +7956,31 @@ static const struct ctl_table vmscan_sys
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_TWO_HUNDRED,
+ 	},
++	{
++		.procname	= "workingset_protection",
++		.data		= &workingset_protection,
++		.maxlen		= sizeof(workingset_protection),
++		.mode		= 0644,
++		.proc_handler	= proc_dobool,
++	},
++	{
++		.procname	= "anon_min_ratio",
++		.data		= &anon_min_ratio,
++		.maxlen		= sizeof(anon_min_ratio),
++		.mode		= 0644,
++		.proc_handler	= proc_dou8vec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
++	{
++		.procname	= "clean_low_ratio",
++		.data		= &clean_low_ratio,
++		.maxlen		= sizeof(clean_low_ratio),
++		.mode		= 0644,
++		.proc_handler	= proc_dou8vec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
+ #ifdef CONFIG_NUMA
+ 	{
+ 		.procname	= "zone_reclaim_mode",

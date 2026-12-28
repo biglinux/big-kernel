@@ -217,10 +217,8 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 
 | Patch | What it does |
 |---|---|
-| `0205-le9uo-working-set-protection` | keeps clean page cache and anonymous memory from reclaim under their floors (XanMod) |
+| `0205-le9uo-working-set-protection` | keeps clean page cache and anonymous memory from reclaim under their floors, 15% of each node, and leaves a cgroup that hit its own limit alone (le9uo, without the hard floor of clean pages) |
 | `0206-evdev-call-rcu-detach` | frees a closed input-device client after the RCU grace period instead of waiting for it: closing 1000 evdev handles takes 0.013 s instead of 4.1 s (Zen) |
-| `0208-le9uo-compute-floors-per-node` | computes le9uo's floors from each node's own RAM on every reclaim pass, so concurrent reclaim on two NUMA nodes never uses the other node's floors (BigLinux) |
-| `0209-le9uo-only-for-the-whole-machine` | keeps the floors out of a cgroup's own reclaim: a service with `MemoryMax=` that read a large file was OOM killed while the machine had free memory (BigLinux) |
 | `0224-kswapd-comes-back-after-progress` | kswapd, which frees memory ahead of the programs, works again as soon as memory can be freed; once stopped, it stayed so while programs were busy (David Stevens, posted to linux-mm) |
 | `0225-mglru-move-past-a-barren-cgroup` | one small service whose memory is all in use no longer makes kswapd stop while gigabytes of file cache could be freed (BigLinux) |
 | `0226-dirty-limit-spares-light-writers` | an application that writes little, such as a browser, no longer waits behind another one that writes more than the disk can take, such as a build; its window froze for as long as that lasted. On Btrfs, ext4, XFS and F2FS, between separate applications: two programs of one terminal window count as one (BigLinux) |

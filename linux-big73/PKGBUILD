@@ -19,7 +19,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.11
-pkgrel=40
+pkgrel=41
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -129,14 +129,10 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # Memory: keep clean page cache and anonymous memory from reclaim while
         # each is under its floor (le9uo, as XanMod carries it;
         # vm.workingset_protection)
-        0205-le9uo-working-set-protection-xanmod.patch
+        0205-le9uo-working-set-protection.patch
         # Input: free a closed evdev client after the RCU grace period instead
         # of waiting for it (as Zen carries it)
         0206-evdev-call-rcu-detach-zen.patch
-        # BigLinux: le9uo computes its floors for each node
-        0208-le9uo-compute-floors-per-node.patch
-        # BigLinux: le9uo leaves the reclaim of a cgroup over its limit alone
-        0209-le9uo-only-for-the-whole-machine.patch
         # Memory: bring kswapd back after it gave up (by David Stevens, posted to
         # linux-mm), and keep a cgroup with nothing to give from making it give up
         0224-kswapd-comes-back-after-progress.patch
@@ -259,10 +255,8 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '1c88ea62da96d09af49eab3f248b8f4c5577d97ccc12cbdddcdf5f0edfcc6558'
             '4f42374958fb7dda2d35f1fbd95ee85bf1c281358b858f3b8b2cce569f16f6d0'
             'c22730f2c67d86ed8bf20a2873652140eef60a87303678b20da0091b2a5f4658'
-            '9f77303c6225bd5de75b9ea18999f4b0bb95eb6070f90e8d20af816c5eb0719e'
+            '0dc6e528dfaba4d42eb516a6b4ac2bd7d8fe307375285eb4c8575e7aea435b07'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
-            '5e93b1ba993f825ac06b14c77cd88b312e0b622f52a21aaf49c33018f1125555'
-            '4ba6d4e3a2008bd9e45a7945f407aa6b4f0ae4b891c67001353ba0c8e084b052'
             '8d2b99822c0dc6c033177df1810e99972775cd7975e79be0c3ed489f9bda1d59'
             '47e2004fef1d7a2c000cc172b0dcf2d0eaa9e6233e2a3c417ed0376eaef0dd45'
             'ca050570547eb978482399f1752273ddec352584d965f0f4b6609cce20544052'
@@ -328,8 +322,6 @@ _required_options=(
   CONFIG_SCHED_POC_SELECTOR=y
   CONFIG_MQ_IOSCHED_ADIOS=y
   CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
-  CONFIG_ANON_MIN_RATIO=15
-  CONFIG_CLEAN_LOW_RATIO=15
   CONFIG_HZ_1000=y
   CONFIG_PREEMPT_DYNAMIC=y
   CONFIG_SCHED_CLASS_EXT=y
