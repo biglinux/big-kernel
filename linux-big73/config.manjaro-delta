@@ -78,3 +78,6 @@ CONFIG_X86_X32_ABI	y	n	needs GNU objcopy; linux-big builds with LLVM
 
 CONFIG_ZOTAC_ZONE_HID	n	m	handheld driver from the patches carried here (Zotac Zone)
 CONFIG_ZOTAC_ZONE_PLATFORM	n	m	handheld driver from the patches carried here (Zotac Zone)
+
+CONFIG_ZRAM_BACKEND_842	y	n	zram compressors no program here selects: three modules less loaded at every boot
+CONFIG_ZRAM_BACKEND_LZ4HC	y	n	zram compressors no program here selects: three modules less loaded at every boot
