@@ -157,6 +157,7 @@ changes only this:
 | Default I/O scheduler | — | **ADIOS** (`CONFIG_MQ_IOSCHED_DEFAULT_ADIOS`) |
 | Working-set protection | no | **le9uo** (`vm.workingset_protection`) |
 | Slab hardening | caches merged | **kmalloc split by type, no merging** (`CONFIG_KMALLOC_PARTITION_TYPED`, `CONFIG_SLAB_MERGE_DEFAULT` off) |
+| Memory kept for devices limited to 32 bits | 64 MB | **32 MB**, more only where a device needs it (`CONFIG_SWIOTLB_DEFAULT_SIZE_MB`) |
 | Intel Xe TLB workaround | no | **yes** (`Wa_22016122933`) |
 | Kernel name | `-MANJARO` | `-big` |
 

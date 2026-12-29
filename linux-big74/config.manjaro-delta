@@ -195,6 +195,8 @@ CONFIG_REGULATOR_DA903X	m	n	GCC only (depends on !CC_IS_CLANG)
 
 CONFIG_RUST_FW_LOADER_ABSTRACTIONS	y	n	Rust abstraction no driver here uses
 
+CONFIG_SWIOTLB_DEFAULT_SIZE_MB	64	32	bounce buffer of devices limited to 32 bits: 32 MB less of RAM, and SWIOTLB_DYNAMIC adds more where a device needs it
+
 CONFIG_SYSTEM_TRUSTED_KEYS	""	"certs/biglinux-secureboot-signing.pem"	BigLinux's Secure Boot key, trusted for out-of-tree modules
 
 CONFIG_USE_X86_SEG_SUPPORT	y	n	GCC only (named address spaces); linux-big builds with Clang

@@ -64,6 +64,8 @@ CONFIG_RUST_SERIAL_DEV_BUS_ABSTRACTIONS	y	n	follows from CONFIG_RUST off
 
 CONFIG_SERIAL_8250_MOXA_PCIE	m	y	built in, as in Manjaro's linux74: the Kconfig default with SERIAL_8250 built in
 
+CONFIG_SWIOTLB_DEFAULT_SIZE_MB	64	32	bounce buffer of devices limited to 32 bits: 32 MB less of RAM, and SWIOTLB_DYNAMIC adds more where a device needs it
+
 CONFIG_SYSTEM_TRUSTED_KEYS	""	"certs/biglinux-secureboot-signing.pem"	BigLinux's Secure Boot key, trusted for out-of-tree modules
 
 CONFIG_USE_X86_SEG_SUPPORT	y	n	GCC only (named address spaces); linux-big builds with Clang
