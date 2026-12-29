@@ -50,7 +50,7 @@ gaming or not, on the hardware our users actually have.
 | **Base configuration** | the Manjaro kernel configuration used by BigLinux |
 | **Hardware patches** | Manjaro's set: AMD display fixes, USB suspend, handhelds |
 | **BORE CPU scheduler**, 7.2 only | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
-| **POC idle CPU selector** | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
+| **POC idle CPU selector**, 7.2 only | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
 | **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, as [XanMod](https://xanmod.org) carries it |
 | **evdev close without waiting** | [Zen kernel](https://github.com/zen-kernel/zen-kernel), by Kenny Levinsen |
@@ -62,22 +62,15 @@ gaming or not, on the hardware our users actually have.
 
 BigLinux runs the sched_ext scheduler `scx_cosmos` (`scx-scheds-biglinux`),
 which replaces the fair scheduler while it is loaded; the kernel's own EEVDF
-takes over if it stops. 7.3 and 7.4 leave out BORE, the
-**B**urst-**O**riented **R**esponse **E**nhancer that 7.2 still carries and
-BigLinux switches off (`kernel.sched_bore=0`, set by `scx-scheds-biglinux`).
-Measured on a Ryzen laptop with `cargo build -j16` beside a fullscreen
+takes over if it stops. 7.3 and 7.4 leave out two patches that 7.2 still
+carries: BORE, the **B**urst-**O**riented **R**esponse **E**nhancer, which
+BigLinux switches off (`kernel.sched_bore=0`, set by `scx-scheds-biglinux`),
+and the POC idle CPU selector, which stands down while a sched_ext scheduler
+runs. Measured on a Ryzen laptop with `cargo build -j16` beside a fullscreen
 1080p60 video decoded in software, the video dropped 227-310 frames a minute
 with BORE, 77-93 with plain EEVDF and 7-12 with `scx_cosmos`, and no BORE
-setting brought it near EEVDF.
-
-### POC — finding a free CPU faster
-
-Every time a task wakes up — a game thread, an audio buffer, an input event —
-the scheduler has to find an idle CPU to run it on, and the kernel does that by
-scanning. The **P**iece-**O**f-**C**ake selector keeps a bitmap of idle CPUs and
-answers in constant time instead. It does not change which task runs or how
-fairly; it only shortens the path to getting it running, which matters most on
-machines with many cores and workloads with many threads.
+setting brought it near EEVDF. With EEVDF alone, waking a task took as long with
+POC as on a kernel without it.
 
 ### ADIOS — adaptive I/O latency
 
@@ -160,7 +153,6 @@ changes only this:
 |---|---|---|
 | Compiler | GCC | **Clang/LLVM** |
 | Link-time optimization | none | **ThinLTO** (`CONFIG_LTO_CLANG_THIN`) |
-| Idle CPU selection | linear scan | **POC** (`CONFIG_SCHED_POC_SELECTOR`) |
 | Profile-guided optimization | no | **ready** (`CONFIG_AUTOFDO_CLANG`) |
 | Default I/O scheduler | — | **ADIOS** (`CONFIG_MQ_IOSCHED_DEFAULT_ADIOS`) |
 | Working-set protection | no | **le9uo** (`vm.workingset_protection`) |
@@ -201,7 +193,6 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0219-block-saves-pass-the-throttle` | a small save no longer waits behind a big writer for a place in the block layer's writeback throttle, on a disk with ADIOS (BigLinux) |
 | `0220-adios-light-programs-beside-heavy-io` | ADIOS: a light program is no longer queued behind heavy readers and writers, pays only for its own I/O, and an idle-priority one does not stop the saves of others on Btrfs; 2 ms of work in flight on SSD and NVMe instead of 16, more on a disk that answers slowly or pauses (BigLinux) |
 | `0236-bfq-leave-the-bio-with-its-cgroup` | under BFQ (hard disks, eMMC and SD cards), the last writes of an application that closed while the desktop was waiting for the disk no longer hang, and with them saves, new mounts and the shutdown (BigLinux) |
-| `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
 
 **Memory, disk writes and input**
 
@@ -392,14 +383,10 @@ does that by itself for testing.
 ```bash
 uname -r                                  # 7.3.x-N-big
 cat /sys/kernel/sched_ext/root/ops       # the sched_ext scheduler loaded, if any
-sysctl kernel.sched_poc_selector          # 1 = enabled
 sysctl vm.workingset_protection           # 1 = le9uo enabled
 cat /sys/block/*/queue/scheduler          # adios is listed, the active one in [brackets]
 zgrep LTO_CLANG_THIN /proc/config.gz      # CONFIG_LTO_CLANG_THIN=y
 ```
-
-POC can be switched off at runtime, for comparison, with
-`sudo sysctl kernel.sched_poc_selector=0`.
 
 ---
 
@@ -422,7 +409,7 @@ every `linux-bigNN` directory, and when a new release of a series is out
    applies in reverse is already in the kernel;
 3. runs the package's own `prepare()`, in the same container the packages are
    built in: every patch must apply and every option linux-big exists for
-   (ADIOS, POC, Clang ThinLTO, AutoFDO, …) must survive the configuration;
+   (ADIOS, Clang ThinLTO, AutoFDO, …) must survive the configuration;
 4. commits the update. The module watcher, which compares the PKGBUILD with
    what is published every 30 minutes, then sends the kernel to be built for
    **testing**, and the modules once it is published. Building is decided from

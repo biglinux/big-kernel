@@ -4,7 +4,6 @@
 #
 # kernel.org sources, Manjaro's configuration and hardware patches, and on top:
 #   - the ADIOS I/O scheduler (Masahito Suzuki, firelzrd/adios)
-#   - the POC idle CPU selector (Masahito Suzuki, firelzrd/poc-selector)
 #   - BigLinux's Intel Xe fixes, sent upstream
 #   - a Clang/LLVM build with ThinLTO, ready for AutoFDO
 #
@@ -93,7 +92,6 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # BigLinux: light programs keep going beside heavy I/O
         0219-block-saves-pass-the-throttle.patch
         0220-adios-light-programs-beside-heavy-io.patch
-        0202-sched-poc-selector-v3.0.2.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
         # each is under its floor (le9uo, as XanMod carries it;
         # vm.workingset_protection)
@@ -183,7 +181,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         pahole-0003-dwarf_loader-excluded-CU-types.diff
 )
 sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
-            '6cac71715e575b5e7daf64789b54af0c95d530ce78a19ab263ddd8309fa5cf13'
+            '12b045ac2c71809dfa6229f866eb4b4d3b28adee843744945a5eee97acad8c14'
             '0813fbcb07ad1c69b585f1dba9b910854fad35dc3b7e25343e58c05786e45352'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
@@ -200,7 +198,6 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '0d3e98ef88a8a50ad40366da58e416b589020becce4c7f9d461ff2f94582c04f'
             '664a2fb9584162f092db2430830cfc11a2e77de35096217ce7bdfbfca064436f'
             '559b2d2a41dad98231f2e1c263afcf9da954c2915cff4c1b5e5ac802360f3ad7'
-            '5e11dcc1a24ec5be23640ae23179a78c4a798130119e8b5175120c4cb1f31841'
             '8f854d0783d552e54884fcd0c5204210560d93d7b76b474977418d655222ac93'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             '42bde06a37f2042f4483d98d36365ec3d6ada9dff787fe9ee7e5dc0c69903c41'
@@ -269,7 +266,6 @@ _required_options=(
   CONFIG_CC_IS_CLANG=y
   CONFIG_LTO_CLANG_THIN=y
   CONFIG_AUTOFDO_CLANG=y
-  CONFIG_SCHED_POC_SELECTOR=y
   CONFIG_MQ_IOSCHED_ADIOS=y
   CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
   CONFIG_HZ_1000=y
@@ -388,7 +384,7 @@ check() {
 }
 
 _package() {
-  pkgdesc="The BigLinux kernel and modules: ADIOS, POC, Clang ThinLTO and Intel Xe fixes"
+  pkgdesc="The BigLinux kernel and modules: ADIOS, Clang ThinLTO and Intel Xe fixes"
   depends=(
     'coreutils'
     'initramfs'
