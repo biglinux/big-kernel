@@ -101,7 +101,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0206-evdev-call-rcu-detach-zen.patch
         # Memory: bring kswapd back after it gave up (by David Stevens, posted to
         # linux-mm), and keep a cgroup with nothing to give from making it give up
-        0224-kswapd-comes-back-after-progress.patch
+        0224-kswapd-comes-back-after-pressure.patch
         0225-mglru-move-past-a-barren-cgroup.patch
         # BigLinux: one program's writes do not hold back the others
         0226-dirty-limit-spares-light-writers.patch
@@ -200,7 +200,7 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '559b2d2a41dad98231f2e1c263afcf9da954c2915cff4c1b5e5ac802360f3ad7'
             '8f854d0783d552e54884fcd0c5204210560d93d7b76b474977418d655222ac93'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
-            '42bde06a37f2042f4483d98d36365ec3d6ada9dff787fe9ee7e5dc0c69903c41'
+            'a0ede79b0c314f383787047a32918dce8b8683a870a6fa80232e3f96e00eae5b'
             '227c2d1e71957c466b42be051105396fed47a1cf9ff65f45def1dd99bfd9db02'
             '23f45f7a9bb48f87428cdfc7dffbd5756fd0c3ff00d3bd15781f3e6fb3d1182e'
             '19d54bee975fe8bde2aef44c12c81158affad2bb75f085a276cffcb8ebee570a'
