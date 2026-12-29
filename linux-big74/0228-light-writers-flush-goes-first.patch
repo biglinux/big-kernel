@@ -81,7 +81,7 @@ to pass.
  }
 --- a/mm/page-writeback.c
 +++ b/mm/page-writeback.c
-@@ -2614,6 +2614,27 @@ done:
+@@ -2656,6 +2656,27 @@ done:
  }
  EXPORT_SYMBOL_GPL(writeback_iter);
  
@@ -109,7 +109,7 @@ to pass.
  int do_writepages(struct address_space *mapping, struct writeback_control *wbc)
  {
  	int ret;
-@@ -2623,6 +2644,7 @@ int do_writepages(struct address_space *
+@@ -2665,6 +2686,7 @@ int do_writepages(struct address_space *
  		return 0;
  	wb = inode_to_wb_wbc(mapping->host, wbc);
  	wb_bandwidth_estimate_start(wb);

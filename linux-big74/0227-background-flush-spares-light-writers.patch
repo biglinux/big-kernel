@@ -16,7 +16,7 @@ never above the background threshold.
 ---
 --- a/mm/page-writeback.c
 +++ b/mm/page-writeback.c
-@@ -1865,7 +1865,7 @@
+@@ -1900,7 +1900,7 @@ static int balance_dirty_pages(struct bd
  		}
  
  		if (!writeback_in_progress(wb) &&
@@ -25,7 +25,7 @@ never above the background threshold.
  		     (strictlimit && gdtc->wb_dirty > gdtc->wb_bg_thresh)))
  			wb_start_background_writeback(wb);
  
-@@ -2171,6 +2171,18 @@
+@@ -2220,6 +2220,18 @@ static bool domain_over_bg_thresh(struct
  {
  	domain_dirty_avail(dtc, false);
  	domain_dirty_limits(dtc);

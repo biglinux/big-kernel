@@ -24,7 +24,7 @@ Devices with strictlimit and the limits of a memory cgroup work as before.
 ---
 --- a/mm/page-writeback.c
 +++ b/mm/page-writeback.c
-@@ -1784,13 +1784,46 @@ static void balance_wb_limits(struct dir
+@@ -1818,6 +1818,39 @@ static unsigned long flush_foreign_owner
  }
  
  /*
@@ -64,19 +64,12 @@ Devices with strictlimit and the limits of a memory cgroup work as before.
   * balance_dirty_pages() must be called by processes which are generating dirty
   * data.  It looks at the number of dirty pages in the machine and will force
   * the caller to wait once crossing the (background_thresh + dirty_thresh) / 2.
-  * If we're over `background_thresh' then the writeback threads are woken to
-  * perform some writeout.
-  */
--static int balance_dirty_pages(struct bdi_writeback *wb,
-+static int balance_dirty_pages(struct bdi_writeback *wb, struct inode *inode,
- 			       unsigned long pages_dirtied, unsigned int flags)
- {
- 	struct dirty_throttle_control gdtc_stor = { GDTC_INIT(wb) };
-@@ -1814,10 +1847,15 @@ static int balance_dirty_pages(struct bd
+@@ -1848,11 +1881,16 @@ static int balance_dirty_pages(struct bd
  
  	for (;;) {
  		unsigned long now = jiffies;
 +		unsigned long light_room = 0;
+ 		unsigned long wb_dirty;
  
  		nr_dirty = global_node_page_state(NR_FILE_DIRTY);
  
@@ -88,7 +81,7 @@ Devices with strictlimit and the limits of a memory cgroup work as before.
  		if (mdtc) {
  			/*
  			 * If @wb belongs to !root memcg, repeat the same
-@@ -1840,7 +1878,8 @@ static int balance_dirty_pages(struct bd
+@@ -1875,7 +1913,8 @@ static int balance_dirty_pages(struct bd
  			unsigned long m_intv;
  
  free_running:
@@ -98,10 +91,10 @@ Devices with strictlimit and the limits of a memory cgroup work as before.
  			m_intv = ULONG_MAX;
  
  			current->dirty_paused_when = now;
-@@ -1902,6 +1941,20 @@ free_running:
- 		task_ratelimit = ((u64)dirty_ratelimit * sdtc->pos_ratio) >>
- 							RATELIMIT_CALC_SHIFT;
- 		max_pause = wb_max_pause(wb, sdtc->wb_dirty);
+@@ -1945,6 +1984,20 @@ free_running:
+ 		if (sdtc == gdtc)
+ 			wb_dirty = max(wb_dirty, flush_foreign_owner(wb, inode));
+ 		max_pause = wb_max_pause(wb, wb_dirty);
 +		/*
 +		 * Metadata belongs to no cgroup, so its wb does not tell who
 +		 * filled the domain. Let every task dirty as much in a second as
@@ -119,12 +112,3 @@ Devices with strictlimit and the limits of a memory cgroup work as before.
  		min_pause = wb_min_pause(wb, max_pause,
  					 task_ratelimit, dirty_ratelimit,
  					 &nr_dirtied_pause);
-@@ -2080,7 +2133,7 @@ int balance_dirty_pages_ratelimited_flag
- 	preempt_enable();
- 
- 	if (unlikely(current->nr_dirtied >= ratelimit))
--		ret = balance_dirty_pages(wb, current->nr_dirtied, flags);
-+		ret = balance_dirty_pages(wb, inode, current->nr_dirtied, flags);
- 
- 	wb_put(wb);
- 	return ret;
