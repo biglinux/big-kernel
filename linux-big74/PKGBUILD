@@ -92,6 +92,9 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # BigLinux: light programs keep going beside heavy I/O
         0219-block-saves-pass-the-throttle.patch
         0220-adios-light-programs-beside-heavy-io.patch
+        # Memory: min_ttl_ms killed programs that fit in swap, as small memcgs did
+        # not count (by Xiang Liu, posted to linux-mm)
+        0122-mglru-min-ttl-counts-small-memcgs.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
         # each is under its floor (le9uo, as XanMod carries it;
         # vm.workingset_protection)
@@ -200,10 +203,11 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             '0d3e98ef88a8a50ad40366da58e416b589020becce4c7f9d461ff2f94582c04f'
             '664a2fb9584162f092db2430830cfc11a2e77de35096217ce7bdfbfca064436f'
             '559b2d2a41dad98231f2e1c263afcf9da954c2915cff4c1b5e5ac802360f3ad7'
+            'dd1c6ff3d3c76094b4ff32074f2794392c5abd3e08c68282756bae6dbf918107'
             '8f854d0783d552e54884fcd0c5204210560d93d7b76b474977418d655222ac93'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             'a0ede79b0c314f383787047a32918dce8b8683a870a6fa80232e3f96e00eae5b'
-            '227c2d1e71957c466b42be051105396fed47a1cf9ff65f45def1dd99bfd9db02'
+            '4d6d181a29060a9e33368b24e1540e455d75b1c9122be181714832ac87012a0e'
             'b860a5566a681e321d0d026db4042e81015e4649914191749d5f0cad3476c53e'
             'eb7333775391ef42fc50929561bfa9b7ce9102aa7ef3a82c3676c02bf036f18a'
             '0047e4afa19ac0dc8fd70562c4b1cc2e5c4dda0f66864f4fe555b7e2f2f0c18d'

@@ -19,13 +19,13 @@ a pass there looks at a few pages, which says nothing about the rest.
  	if (need_rotate && mem_cgroup_online(memcg))
  		return MEMCG_LRU_YOUNG;
  
--	if (!need_rotate && lruvec_is_sizable(lruvec, sc))
+-	if (!need_rotate && lruvec_is_sizable(lruvec, sc, sc->priority))
 +	/*
 +	 * The walk does not reach the younger memcgs while an older one stays,
 +	 * so a memcg that gave nothing stays only at DEF_PRIORITY, which scans
 +	 * too few pages to tell.
 +	 */
-+	if (!need_rotate && lruvec_is_sizable(lruvec, sc) &&
++	if (!need_rotate && lruvec_is_sizable(lruvec, sc, sc->priority) &&
 +	    (sc->nr_reclaimed > reclaimed || sc->priority == DEF_PRIORITY))
  		return 0;
  

@@ -275,7 +275,7 @@ the faulty one and fell back to one that is 30 times slower to read.
 kernel, removes a search that took most of the time to load a large module:
 `amdgpu` took 4 s of the boot of that same Ryzen 7, and 20 s on an old Core i3.
 
-`0110` to `0121` are fixes that the stable releases do not have yet; drop each one
+`0110` to `0122` are fixes that the stable releases do not have yet; drop each one
 when a stable release fixes the same fault. `0114` and `0119` come from CachyOS,
 `0113`, `0120` and `0121` are ours:
 
@@ -293,6 +293,7 @@ when a stable release fixes the same fault. `0114` and `0119` come from CachyOS,
 | `0119-acer-nitro-v15-profile` | 7.4 only. The performance profile of the Acer Nitro V 15 (ANV15-51) failed and took the processor's setting with it |
 | `0120-btrfs-unlink-orphan-reloc-root` | mounting a Btrfs disk after an interrupted balance could write to memory already freed |
 | `0121-btrfs-killed-balance-stays-writable` | a balance that was killed while it waited for metadata space, or did not get it there, turned a nearly full Btrfs disk read-only |
+| `0122-mglru-min-ttl-counts-small-memcgs` | an application that used more memory than the machine has could be killed while swap still had room (Xiang Liu, posted to linux-mm) |
 
 ---
 
