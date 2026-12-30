@@ -91,7 +91,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # not count (by Xiang Liu, posted to linux-mm)
         0122-mglru-min-ttl-counts-small-memcgs.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
-        # each is under its floor (le9uo, as XanMod carries it;
+        # each is under its floor (le9uo without vm.clean_min_ratio;
         # vm.workingset_protection)
         0205-le9uo-working-set-protection.patch
         # Input: free a closed evdev client after the RCU grace period instead

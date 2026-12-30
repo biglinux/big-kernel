@@ -7,10 +7,10 @@
 **linux-big** is the kernel of [BigLinux](https://www.biglinux.com.br). It is
 built from the official [kernel.org](https://www.kernel.org) sources, keeps the
 configuration and hardware patches of the Manjaro kernel BigLinux already
-ships, and adds what can only be gained at compile time: a faster idle CPU
-selector, an adaptive I/O scheduler, working-set protection under memory
-pressure, a Clang/LLVM ThinLTO build ready for profile-guided optimization, and
-BigLinux's own fixes for Intel graphics.
+ships, and adds what can only be gained at compile time: an adaptive I/O
+scheduler, working-set protection under memory pressure, a Clang/LLVM ThinLTO
+build ready for profile-guided optimization, and BigLinux's own fixes for Intel
+graphics.
 
 The goal is simple: a kernel that feels faster under load, whether you are
 gaming or not, on the hardware our users actually have.
@@ -52,7 +52,7 @@ gaming or not, on the hardware our users actually have.
 | **BORE CPU scheduler**, 7.2 only | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
 | **POC idle CPU selector**, 7.2 only | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
-| **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, as [XanMod](https://xanmod.org) carries it |
+| **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, from the copy in [XanMod](https://xanmod.org), without `vm.clean_min_ratio` |
 | **evdev close without waiting** | [Zen kernel](https://github.com/zen-kernel/zen-kernel), by Kenny Levinsen |
 | **Intel Xe / i915 fixes** | BigLinux, sent upstream and reviewed on the kernel mailing lists |
 | **Handheld and gaming laptop support** | [Open Gaming Collective](https://github.com/OpenGamingCollective/linux): patches posted to the kernel mailing lists, not yet merged |
@@ -361,8 +361,8 @@ pacman's transaction ends, and again at boot until it succeeds.
 A series in the repository but in no `_series` (one in testing) reaches only
 who installs it by name. `linux-big` moves to a series only once every module
 in its `_modules` builds for it: a machine with ZFS or an older NVIDIA card
-would otherwise boot the new series without its driver. 7.4 builds 20 of the
-21; ZFS waits for a release that supports 7.4 (OpenZFS supports up to 7.3).
+would otherwise boot the new series without its driver. 7.4 builds 19 of the
+20; ZFS waits for a release that supports 7.4 (OpenZFS supports up to 7.3).
 
 `linux-big72` is 7.2.15-**2**, the same 7.2.15 as the old package: with the
 old release, `/usr/lib/modules/7.2.15-1-big` would only change owner, and
