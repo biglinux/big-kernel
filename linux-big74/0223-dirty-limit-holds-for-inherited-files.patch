@@ -22,8 +22,8 @@ ext4, over a limit of 512 MB. A program that changed 64 KB of its own ten
 times a second beside them waited for up to 3.9 s on Btrfs. On a desktop
 the OOM killer then went through the session.
 
-Over the global limit, start the flusher of the owner too, and take the
-exit only if its wb is as good as clean as well. Both wbs write to the
+When the global limit paces the task, start the flusher of the owner too,
+and take the exit only if its wb is as good as clean as well. Both wbs write to the
 same bdi, so a server that does not respond still holds back nobody but
 its own writers. With this the VM stays at 518 MB. The other program waits
 0.14 s at most, but up to 2.1 s when its own file was left by a cgroup
@@ -94,9 +94,9 @@ which is gone too: the parent then owns all of them.
  							RATELIMIT_CALC_SHIFT;
 -		max_pause = wb_max_pause(wb, sdtc->wb_dirty);
 +		/*
-+		 * Over the global limit the flusher of the owner does clean, and
-+		 * it writes to the same bdi. The limit of a memcg does not start
-+		 * it, so there the task must not wait for it.
++		 * When the global limit paces the task, the flusher of the owner
++		 * has work, and it writes to the same bdi. The limit of a memcg
++		 * does not start it, so there the task must not wait for it.
 +		 */
 +		wb_dirty = sdtc->wb_dirty;
 +		if (sdtc == gdtc)

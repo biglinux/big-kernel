@@ -19,13 +19,25 @@ Link: https://github.com/CachyOS/linux-cachyos/issues/1263
 ---
 --- a/drivers/nvme/host/pci.c
 +++ b/drivers/nvme/host/pci.c
-@@ -596,7 +596,8 @@
+@@ -596,7 +596,6 @@
  nvme_setup_descriptor_pools(struct nvme_dev *dev, int numa_node)
  {
  	struct nvme_descriptor_pools *pools;
 -	size_t small_align = NVME_SMALL_POOL_SIZE;
-+	/* Many drives read past a full list: none may end a page. */
-+	size_t small_align = 512;
  
  	if (numa_node == NUMA_NO_NODE)
  		numa_node = 0;
+@@ -611,11 +610,9 @@
+ 	if (!pools->large)
+ 		return ERR_PTR(-ENOMEM);
+ 
+-	if (dev->ctrl.quirks & NVME_QUIRK_DMAPOOL_ALIGN_512)
+-		small_align = 512;
+-
++	/* Some drives read past a full list: keep it off the end of a page. */
+ 	pools->small = dma_pool_create_node("nvme descriptor small", dev->dev,
+-			NVME_SMALL_POOL_SIZE, small_align, 0, numa_node);
++			NVME_SMALL_POOL_SIZE, 512, 0, numa_node);
+ 	if (!pools->small) {
+ 		dma_pool_destroy(pools->large);
+ 		pools->large = NULL;

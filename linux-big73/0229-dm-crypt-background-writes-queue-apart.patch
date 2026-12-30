@@ -109,6 +109,15 @@ its NVMe drive.
  		dm_submit_bio_remap(io->base_bio, clone);
  		return;
  	}
+@@ -2077,7 +2100,7 @@ static void kcryptd_crypt_write_convert(
+ 	 */
+ 	if (r == BLK_STS_DEV_RESOURCE) {
+ 		INIT_WORK(&io->work, kcryptd_crypt_write_continue);
+-		queue_work(cc->crypt_queue, &io->work);
++		queue_work(cc->write_queue, &io->work);
+ 		return;
+ 	}
+ 	if (r)
 @@ -2235,7 +2258,7 @@ static void kcryptd_queue_crypt(struct d
  	struct crypt_config *cc = io->cc;
  

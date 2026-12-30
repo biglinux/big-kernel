@@ -74,7 +74,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0001-iio-imu-bmi270-Match-PNP-ID-found-on-newer-OrangePi-NEO-firmware.patch
         0001-zotac-zone.patch
         0001-steam-deck.patch
-        # Open Gaming Collective: a stick does not wake the ROG Xbox Ally X
+        # Open Gaming Collective: a stick does not wake the ROG Ally and Xbox Ally X
         0024-FOR-UPSTREAM-USB-quirks-ignore-remote-wakeup-on-the-ROG.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
@@ -195,12 +195,12 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             'a0ede79b0c314f383787047a32918dce8b8683a870a6fa80232e3f96e00eae5b'
             '6615d2d0fbcfb89963e27ff36ac6ea00873f7a7e93445b1981d14a8be4bc74c2'
-            'b860a5566a681e321d0d026db4042e81015e4649914191749d5f0cad3476c53e'
+            'be3c249cf59fd5cbfad402f22524557cf4e7531397482cea52549b2eca7ba2f7'
             'eb7333775391ef42fc50929561bfa9b7ce9102aa7ef3a82c3676c02bf036f18a'
             '0047e4afa19ac0dc8fd70562c4b1cc2e5c4dda0f66864f4fe555b7e2f2f0c18d'
             '24085f1c8b5d03156dac7364c4992cc7d8d39a87763cb7f9af9f0b838ebfd6a6'
-            'eca2baa31dceecc8d60c4140262d8aff6eeb57a2c46720f9986ffb6b1d5967cd'
-            'f3522c92aa68836920ad8518472aacde184b91a0c19ad07b3b7ea6da900291ab'
+            '2764a2d2541d6a3504648021bab23f0a8476f10f420a6cf385c4667a73ddb7cf'
+            'a262cd5dc7d42a3ef8bfc5aeccd167681121dcb1af93b9320a247b2f4bbef78d'
             'ee9f3037a0a5738e0df367feccb0dae1e682fef0624e4f7b5446133d801d2586'
             'd5f02d7095397e134d105fc6be04cc24794066544e29b231a8572d16b4a8cb7b'
             'acb9bf089528dc264bd2b63dc64780688e93f82f5bd65c523e61fcf3cdfc7870'
@@ -270,6 +270,9 @@ _required_options=(
   CONFIG_SYSTEM_TRUSTED_KEYS='"certs/biglinux-secureboot-signing.pem"'
   CONFIG_KMALLOC_PARTITION_TYPED=y
   '# CONFIG_SLAB_MERGE_DEFAULT is not set'
+  CONFIG_NR_CPUS=512
+  '# CONFIG_XEN_PV is not set'
+  CONFIG_SWIOTLB_DEFAULT_SIZE_MB=32
 )
 
 prepare() {

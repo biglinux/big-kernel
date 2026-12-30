@@ -209,7 +209,7 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | `0226-dirty-limit-spares-light-writers` | an application that writes little, such as a browser, no longer waits behind another one that writes more than the disk can take, such as a build; its window froze for as long as that lasted. On Btrfs, ext4, XFS and F2FS, between separate applications: two programs of one terminal window count as one (BigLinux) |
 | `0227-background-flush-spares-light-writers` | an application that keeps changing a few pages of a file no longer waits for them to be written each time while another one writes a lot. Without a sync those pages reach the disk after about 35 s, as on an idle system; same file systems (BigLinux) |
 | `0228-light-writers-flush-goes-first` | the pages of an application that writes little no longer wait behind all that another one still has to write; a program that changed one of them again, or saved a file over the old one, stood still for seconds. On a disk with ADIOS; same file systems, between separate applications (BigLinux) |
-| `0229-dm-crypt-background-writes-queue-apart` | on an encrypted disk, opening a file or saving one no longer waits behind everything that is still to be encrypted; beside a build on a SATA SSD a small read took up to 10 s and a small save more than 10 s. The program that saves now encrypts its own data, on one processor core: only one large save at a time, to a drive faster than about 1 GB/s, gets slower (BigLinux) |
+| `0229-dm-crypt-background-writes-queue-apart` | on an encrypted disk, opening a file or saving one no longer waits behind everything that is still to be encrypted; beside a build on a SATA SSD a small read took up to 10 s and a small save more than 10 s. The program that saves now encrypts its own data, on one processor core: one large save at a time to a drive faster than about 1 GB/s gets slower, and on a processor without AES instructions it takes about a third longer (BigLinux) |
 | `0230-btrfs-rewrite-waits-do-not-write-first` | on Btrfs, part of what a linker writes no longer goes level with the small saves of other applications; beside linkers on a SATA SSD nine of ten saves are done within 0.5 s, before within 0.8 to 1.1 s (BigLinux) |
 | `0231-btrfs-uncompressed-data-keeps-its-urgency` | on Btrfs with compression, a copy of files that do not compress no longer goes level with the small saves and reads of other applications; beside it, on an SSD, nine of ten saves are done within 0.2 s, before within 0.4 to 1.1 s (BigLinux) |
 | `0232-blk-cgroup-first-writes-submitted-apart` | on Btrfs with compression, an application that writes a lot no longer waits for all of it when it saves something small, as a browser may during a download (BigLinux) |
@@ -220,8 +220,8 @@ support: ASUS ROG Ally and Ally X, Zotac Zone, Steam Deck and OrangePi NEO.
 Each handheld driver is one patch with our corrections in it, listed in its
 header: the Ally's button names, stick curves and saved LED color, the Zone's
 LEDs, fan curve and removal, the Steam Deck's charge limit and USB role. None of
-them was tried on the device. `0024` (Open Gaming Collective) keeps the ROG Xbox
-Ally X asleep when a stick moves.
+them was tried on the device. `0024` (Open Gaming Collective, and BigLinux for the
+first Ally) keeps the ROG Ally and the ROG Xbox Ally X asleep when a stick moves.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
