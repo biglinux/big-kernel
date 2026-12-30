@@ -186,7 +186,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         pahole-0003-dwarf_loader-excluded-CU-types.diff
 )
 sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
-            '62b3f75b70860e10882c3d9a686afb9e2bc5988d1a5e7d87257cf0476a58532b'
+            '1b296582ec5374937f3b51df16ee8cb91ef9beb025b72f334fdf5750aaf824ad'
             '0813fbcb07ad1c69b585f1dba9b910854fad35dc3b7e25343e58c05786e45352'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'

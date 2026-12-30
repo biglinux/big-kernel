@@ -171,7 +171,7 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '7a7aae6b19978e8131960787c1d12beaede28143abb5885ecef5bc9e9104a7ee'
-            '8e918972ecbd8f319cd312909520de2c981d1ef679a73ae412965c4a79a44d07'
+            '8eea28e3d4978bcab21da3123b8717d86effd4a6bdc4d798651461751b4749bd'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'

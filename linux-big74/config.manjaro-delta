@@ -162,6 +162,23 @@ CONFIG_VIDEO_IMX678	n	m	Manjaro's linux73 sets it; its linux74 config does not
 
 CONFIG_ANDROID_BINDER_DEVICES	""	"binder,hwbinder,vndbinder"	the binder devices Waydroid opens
 
+CONFIG_ARCH_HAS_LAZY_MMU_MODE	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_PARAVIRT_XXL	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_SWIOTLB_XEN	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_X86_DISABLED_FEATURE_XENPV	n	y	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_X86_REQUIRED_FEATURE_PGE	n	y	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_X86_REQUIRED_FEATURE_PSE	n	y	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_512GB	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_HAVE_PVMMU	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_HAVE_VPMU	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_MCE_LOG	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_MEMORY_HOTPLUG_LIMIT	512	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PCIDEV_FRONTEND	m	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PV	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PV_DOM0	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PV_MSR_SAFE	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PV_SMP	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+
 CONFIG_ARCH_SUPPORTS_KMAP_LOCAL_FORCE_MAP	n	y	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
 CONFIG_CPUMASK_OFFSTACK	y	n	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
 CONFIG_MAXSMP	y	n	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables

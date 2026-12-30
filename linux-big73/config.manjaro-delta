@@ -23,6 +23,23 @@ CONFIG_ANDROID_BINDER_DEVICES	""	"binder,hwbinder,vndbinder"	the binder devices 
 CONFIG_ANDROID_BINDER_IPC_RUST	y	n	upstream allows no Rust with BTF and ThinLTO; 7.3 builds the C binder instead
 CONFIG_RUST	y	n	upstream allows no Rust with BTF and ThinLTO; 7.3 builds the C binder instead
 
+CONFIG_ARCH_HAS_LAZY_MMU_MODE	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_PARAVIRT_XXL	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_SWIOTLB_XEN	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_X86_DISABLED_FEATURE_XENPV	n	y	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_X86_REQUIRED_FEATURE_PGE	n	y	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_X86_REQUIRED_FEATURE_PSE	n	y	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_512GB	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_HAVE_PVMMU	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_HAVE_VPMU	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_MCE_LOG	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_MEMORY_HOTPLUG_LIMIT	512	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PCIDEV_FRONTEND	m	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PV	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PV_DOM0	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PV_MSR_SAFE	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+CONFIG_XEN_PV_SMP	y	n	no Xen paravirtual mode, which every page table update of a PC pays for: fork of a 1 GiB process 21 % faster on a Ryzen 7 5700U
+
 CONFIG_BLK_ERROR_INJECTION	y	n	debug option, kept off
 CONFIG_NTFS_DEBUG	y	n	debug option, kept off
 
