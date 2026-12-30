@@ -278,9 +278,9 @@ the faulty one and fell back to one that is 30 times slower to read.
 kernel, removes a search that took most of the time to load a large module:
 `amdgpu` took 4 s of the boot of that same Ryzen 7, and 20 s on an old Core i3.
 
-`0110` to `0122` are fixes that the stable releases do not have yet; drop each one
+`0110` to `0123` are fixes that the stable releases do not have yet; drop each one
 when a stable release fixes the same fault. `0114` and `0119` come from CachyOS,
-`0113`, `0120` and `0121` are ours:
+`0113`, `0120`, `0121` and `0123` are ours:
 
 | Patch | What it fixes |
 |---|---|
@@ -297,6 +297,7 @@ when a stable release fixes the same fault. `0114` and `0119` come from CachyOS,
 | `0120-btrfs-unlink-orphan-reloc-root` | mounting a Btrfs disk after an interrupted balance could write to memory already freed |
 | `0121-btrfs-killed-balance-stays-writable` | a balance that was killed while it waited for metadata space, or did not get it there, turned a nearly full Btrfs disk read-only |
 | `0122-mglru-min-ttl-counts-small-memcgs` | an application that used more memory than the machine has could be killed while swap still had room (Xiang Liu, posted to linux-mm) |
+| `0123-acpi-thermal-no-limit-without-reduction` | an AMD laptop suspended in the power-saver profile stayed at the processor's base frequency after leaving the profile, until the next suspend |
 
 ---
 
