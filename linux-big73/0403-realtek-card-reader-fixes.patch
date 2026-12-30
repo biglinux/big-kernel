@@ -358,18 +358,21 @@ that patch, so keeping it in D0 would cost idle power.
  
  	err = rtsx_pci_write_register(pcr, CARD_OE, SD_OUTPUT_EN, SD_OUTPUT_EN);
  	if (err < 0)
-@@ -1370,6 +1478,10 @@
+@@ -1370,6 +1478,13 @@
  		RTS5261_MCU_BUS_SEL_MASK | RTS5261_MCU_CLOCK_SEL_MASK
  		| RTS5261_DRIVER_ENABLE_FW,
  		RTS5261_MCU_CLOCK_SEL_16M | RTS5261_DRIVER_ENABLE_FW);
 +
 +	/* Release the D0 hold so the function can delink for the NVMe handoff. */
-+	rtsx_pci_sd_express_handoff(pcr);
++	if (ios)
++		rtsx_pci_sd_express_handoff(pcr);
++	else
++		pcr->sd_express = true;	/* the factory test holds pcr_mutex */
 +
  	host->eject = true;
  	return 0;
  }
-@@ -1414,6 +1526,12 @@
+@@ -1414,6 +1529,12 @@
  {
  	struct mmc_host *mmc = host->mmc;
  	struct rtsx_pcr *pcr = host->pcr;
@@ -382,7 +385,7 @@ that patch, so keeping it in D0 would cost idle power.
  
  	mmc->f_min = 250000;
  	mmc->f_max = 208000000;
-@@ -1421,8 +1539,16 @@
+@@ -1421,8 +1542,16 @@
  	mmc->caps = MMC_CAP_4_BIT_DATA | MMC_CAP_SD_HIGHSPEED |
  		MMC_CAP_MMC_HIGHSPEED | MMC_CAP_BUS_WIDTH_TEST |
  		MMC_CAP_UHS_SDR12 | MMC_CAP_UHS_SDR25;
@@ -400,7 +403,7 @@ that patch, so keeping it in D0 would cost idle power.
  	mmc->caps2 = MMC_CAP2_NO_PRESCAN_POWERUP | MMC_CAP2_FULL_PWR_CYCLE |
  		MMC_CAP2_NO_SDIO;
  
-@@ -1497,6 +1623,7 @@
+@@ -1497,6 +1626,7 @@
  
  	ret = mmc_add_host(mmc);
  	if (ret) {
@@ -408,7 +411,7 @@ that patch, so keeping it in D0 would cost idle power.
  		pm_runtime_dont_use_autosuspend(&pdev->dev);
  		pm_runtime_disable(&pdev->dev);
  		return ret;
-@@ -1512,6 +1639,8 @@
+@@ -1512,6 +1642,8 @@
  	struct mmc_host *mmc;
  
  	pcr = host->pcr;

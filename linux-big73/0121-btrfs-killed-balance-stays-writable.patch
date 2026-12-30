@@ -1,0 +1,55 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Mon, 28 Dec 2026 04:10:00 -0300
+Subject: [PATCH] btrfs: do not turn read-only when a balance is killed
+
+A balance that is killed on a nearly full disk can turn it read-only, and
+so can one that finds no metadata space:
+
+  BTRFS: error (device vdb) in merge_reloc_roots:2014: errno=-4 unknown
+  BTRFS info (device vdb state E): forced readonly
+
+A transaction start may wait for metadata space, and the wait fails with
+-EINTR after a fatal signal or with -ENOSPC. Two callers take that for a
+damaged file system.
+
+merge_reloc_root() asks for no items, yet btrfs_start_transaction() then
+refills the reservation for delayed refs. Join the transaction, which
+reserves nothing, as f3e3d9cc3525 ("btrfs: avoid possible signal
+interruption of btrfs_drop_snapshot() on relocation tree") did for the
+step after this one. The refill of its own reserve just before can still
+fail when a merge needs more than was reserved for it.
+
+btrfs_relocate_chunk_finish() starts the removal of a block group that is
+empty by then. Leave it to the cleaner, as btrfs_delete_unused_bgs() does.
+---
+--- a/fs/btrfs/relocation.c
++++ b/fs/btrfs/relocation.c
+@@ -1681,7 +1681,11 @@ static noinline_for_stack int merge_relo
+ 					     BTRFS_RESERVE_FLUSH_LIMIT);
+ 		if (ret)
+ 			goto out;
+-		trans = btrfs_start_transaction(root, 0);
++		/*
++		 * A start may wait for metadata space for the delayed refs, and fail
++		 * or be killed there: an error here turns the file system read-only.
++		 */
++		trans = btrfs_join_transaction(root);
+ 		if (IS_ERR(trans)) {
+ 			ret = PTR_ERR(trans);
+ 			trans = NULL;
+--- a/fs/btrfs/volumes.c
++++ b/fs/btrfs/volumes.c
+@@ -3728,9 +3728,10 @@ static int btrfs_relocate_chunk_finish(s
+ 
+ 	trans = btrfs_start_trans_remove_block_group(root->fs_info, bg->start);
+ 	if (IS_ERR(trans)) {
+-		ret = PTR_ERR(trans);
+-		btrfs_handle_fs_error(root->fs_info, ret, NULL);
+-		return ret;
++		/* Nothing is removed yet: leave the empty block group to the cleaner. */
++		btrfs_dec_block_group_ro(bg);
++		btrfs_mark_bg_unused(bg);
++		return PTR_ERR(trans);
+ 	}
+ 
+ 	/* Step two, delete the device extents and the chunk tree entries. */

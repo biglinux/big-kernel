@@ -1,0 +1,126 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Tue, 29 Dec 2026 10:00:00 -0300
+Subject: [PATCH] mm/page-writeback: count the wb of the inode in the throttle
+
+With cgroup writeback the dirty pages of a file count on the wb which
+owns its inode, most often that of the cgroup which wrote it first. A
+task is paced by the wb of its own cgroup. When the two differ, the
+limit does not hold: the current wb has next to nothing dirty, so the
+task sleeps for a jiffy and takes the exit meant for unresponsive NFS
+servers, no matter how far the system is over the limit. The flusher it
+starts has nothing to write either.
+
+The foreign writeback of memcg does not help. It acts on pages charged
+to one cgroup in an inode of another, while cached pages of such a file
+are still charged to its owner, and it does not find the wb of a cgroup
+which is gone. wbc_detach_inode() passes the inode to its writer only
+after several rounds of writeback.
+
+Five programs that rewrite the files of a cgroup which is gone took a VM
+with 3.7 GB of memory to 3.2 GB of dirty pages on Btrfs and to 2 GB on
+ext4, over a limit of 512 MB. A program that changed 64 KB of its own ten
+times a second beside them waited for up to 3.9 s on Btrfs. On a desktop
+the OOM killer then went through the session.
+
+When the global limit paces the task, start the flusher of the owner
+too, and take the exit only if its wb is nearly clean as well. Both wbs
+write to the same bdi, so a server that does not respond still holds
+back nobody but its own writers. With this the VM stays at 518 MB. The
+other program waits 0.14 s at most, but up to 2.1 s when its own file
+was left by a cgroup which is gone too: the parent then owns all of
+them.
+---
+--- a/mm/page-writeback.c
++++ b/mm/page-writeback.c
+@@ -1784,13 +1784,47 @@ static void balance_wb_limits(struct dir
+ }
+ 
+ /*
++ * Pages dirtied through @inode count on the wb which owns it. That may be the
++ * wb of a cgroup which is gone or idle, whose flusher nobody else starts, while
++ * @wb, that of the current task, looks as if it had dirtied nothing. Start that
++ * flusher and return about how many pages its wb holds.
++ */
++static unsigned long flush_foreign_owner(struct bdi_writeback *wb,
++					 struct inode *inode)
++{
++	struct wb_lock_cookie cookie = {};
++	struct bdi_writeback *owner;
++	unsigned long dirty;
++
++	/* the metadata of Btrfs belongs to the root, whoever dirties it */
++	if (test_bit(AS_KERNEL_FILE, &inode->i_mapping->flags))
++		return 0;
++
++	owner = unlocked_inode_to_wb_begin(inode, &cookie);
++	if (owner == wb)
++		owner = NULL;
++	if (owner)
++		wb_get(owner);
++	unlocked_inode_to_wb_end(inode, &cookie);
++	if (!owner)
++		return 0;
++
++	if (!writeback_in_progress(owner))
++		wb_start_background_writeback(owner);
++	dirty = wb_stat(owner, WB_RECLAIMABLE) + wb_stat(owner, WB_WRITEBACK);
++	wb_put(owner);
++
++	return dirty;
++}
++
++/*
+  * balance_dirty_pages() must be called by processes which are generating dirty
+  * data.  It looks at the number of dirty pages in the machine and will force
+  * the caller to wait once crossing the (background_thresh + dirty_thresh) / 2.
+  * If we're over `background_thresh' then the writeback threads are woken to
+  * perform some writeout.
+  */
+-static int balance_dirty_pages(struct bdi_writeback *wb,
++static int balance_dirty_pages(struct bdi_writeback *wb, struct inode *inode,
+ 			       unsigned long pages_dirtied, unsigned int flags)
+ {
+ 	struct dirty_throttle_control gdtc_stor = { GDTC_INIT(wb) };
+@@ -1814,6 +1848,7 @@ static int balance_dirty_pages(struct bd
+ 
+ 	for (;;) {
+ 		unsigned long now = jiffies;
++		unsigned long wb_dirty;
+ 
+ 		nr_dirty = global_node_page_state(NR_FILE_DIRTY);
+ 
+@@ -1901,7 +1936,15 @@ free_running:
+ 		dirty_ratelimit = READ_ONCE(wb->dirty_ratelimit);
+ 		task_ratelimit = ((u64)dirty_ratelimit * sdtc->pos_ratio) >>
+ 							RATELIMIT_CALC_SHIFT;
+-		max_pause = wb_max_pause(wb, sdtc->wb_dirty);
++		/*
++		 * When the global limit paces the task, the flusher of the owner
++		 * has work, and it writes to the same bdi. The limit of a memcg
++		 * does not start it, so there the task must not wait for it.
++		 */
++		wb_dirty = sdtc->wb_dirty;
++		if (sdtc == gdtc)
++			wb_dirty = max(wb_dirty, flush_foreign_owner(wb, inode));
++		max_pause = wb_max_pause(wb, wb_dirty);
+ 		min_pause = wb_min_pause(wb, max_pause,
+ 					 task_ratelimit, dirty_ratelimit,
+ 					 &nr_dirtied_pause);
+@@ -1985,7 +2028,7 @@ pause:
+ 		 * more page. However wb_dirty has accounting errors.  So use
+ 		 * the larger and more IO friendly wb_stat_error.
+ 		 */
+-		if (sdtc->wb_dirty <= wb_stat_error())
++		if (wb_dirty <= wb_stat_error())
+ 			break;
+ 
+ 		if (fatal_signal_pending(current))
+@@ -2080,7 +2123,7 @@ int balance_dirty_pages_ratelimited_flag
+ 	preempt_enable();
+ 
+ 	if (unlikely(current->nr_dirtied >= ratelimit))
+-		ret = balance_dirty_pages(wb, current->nr_dirtied, flags);
++		ret = balance_dirty_pages(wb, inode, current->nr_dirtied, flags);
+ 
+ 	wb_put(wb);
+ 	return ret;

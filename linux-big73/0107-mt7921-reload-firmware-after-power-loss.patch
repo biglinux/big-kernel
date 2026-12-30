@@ -1,0 +1,37 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sat, 26 Dec 2026 15:20:00 -0300
+Subject: [PATCH] wifi: mt76: mt7921e: reload the firmware at once after a power loss
+
+Suspend to RAM cuts the power of the card on some laptops. Its firmware is
+gone then, and the resume waited 3 s for the answer to a command before it
+reset the card:
+
+  mt7921e 0000:04:00.0: Message 00020007 (seq 10) timeout
+  mt7921e 0000:04:00.0: PM: failed to resume async: error -110
+
+The whole system waits with it: programs ran again 4.8 s after an Acer with
+an MT7921 woke up, and 1.75 s with this change.
+
+Read the state of the firmware first, and reset the card right away when it
+is not running.
+---
+--- a/drivers/net/wireless/mediatek/mt76/mt7921/pci.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7921/pci.c
+@@ -589,6 +589,17 @@
+ 	napi_schedule(&mdev->tx_napi);
+ 	local_bh_enable();
+ 
++	/*
++	 * Suspend to RAM may cut the power of the card, and the firmware is gone
++	 * with it. No command gets an answer then; the reset loads it again.
++	 */
++	if ((mt76_rr(dev, MT_CONN_ON_MISC) & MT_TOP_MISC2_FW_N9_RDY) !=
++	    MT_TOP_MISC2_FW_N9_RDY) {
++		pm->suspended = false;
++		mt792x_reset(mdev);
++		return 0;
++	}
++
+ 	/* restore previous ds setting */
+ 	if (!pm->ds_enable)
+ 		mt76_connac_mcu_set_deep_sleep(&dev->mt76, false);

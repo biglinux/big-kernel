@@ -56,7 +56,6 @@ MODULES = {
     "nvidia": "nvidia-dkms",
     "nvidia-580xx-open": "nvidia-580xx-open-dkms",
     "nvidia-580xx": "nvidia-580xx-dkms",
-    "nvidia-390xx": "nvidia-390xx-dkms",
     "broadcom-wl": "broadcom-wl-dkms",
     "virtualbox-host-modules": "virtualbox-host-dkms",
     "zfs": "zfs-dkms",

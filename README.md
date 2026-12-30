@@ -7,10 +7,10 @@
 **linux-big** is the kernel of [BigLinux](https://www.biglinux.com.br). It is
 built from the official [kernel.org](https://www.kernel.org) sources, keeps the
 configuration and hardware patches of the Manjaro kernel BigLinux already
-ships, and adds what can only be gained at compile time: a faster idle CPU
-selector, an adaptive I/O scheduler, working-set protection under memory
-pressure, a Clang/LLVM ThinLTO build ready for profile-guided optimization, and
-BigLinux's own fixes for Intel graphics.
+ships, and adds what can only be gained at compile time: an adaptive I/O
+scheduler, working-set protection under memory pressure, a Clang/LLVM ThinLTO
+build ready for profile-guided optimization, and BigLinux's own fixes for Intel
+graphics.
 
 The goal is simple: a kernel that feels faster under load, whether you are
 gaming or not, on the hardware our users actually have.
@@ -50,9 +50,9 @@ gaming or not, on the hardware our users actually have.
 | **Base configuration** | the Manjaro kernel configuration used by BigLinux |
 | **Hardware patches** | Manjaro's set: AMD display fixes, USB suspend, handhelds |
 | **BORE CPU scheduler**, 7.2 only | [firelzrd/bore-scheduler](https://github.com/firelzrd/bore-scheduler), by Masahito Suzuki |
-| **POC idle CPU selector** | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
+| **POC idle CPU selector**, 7.2 only | [firelzrd/poc-selector](https://github.com/firelzrd/poc-selector), by Masahito Suzuki |
 | **ADIOS I/O scheduler** | [firelzrd/adios](https://github.com/firelzrd/adios), by Masahito Suzuki |
-| **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, as [XanMod](https://xanmod.org) carries it |
+| **le9uo working-set protection** | [firelzrd/le9uo](https://github.com/firelzrd/le9uo), by Masahito Suzuki, from the copy in [XanMod](https://xanmod.org), without `vm.clean_min_ratio` |
 | **evdev close without waiting** | [Zen kernel](https://github.com/zen-kernel/zen-kernel), by Kenny Levinsen |
 | **Intel Xe / i915 fixes** | BigLinux, sent upstream and reviewed on the kernel mailing lists |
 | **Handheld and gaming laptop support** | [Open Gaming Collective](https://github.com/OpenGamingCollective/linux): patches posted to the kernel mailing lists, not yet merged |
@@ -62,22 +62,15 @@ gaming or not, on the hardware our users actually have.
 
 BigLinux runs the sched_ext scheduler `scx_cosmos` (`scx-scheds-biglinux`),
 which replaces the fair scheduler while it is loaded; the kernel's own EEVDF
-takes over if it stops. 7.3 and 7.4 leave out BORE, the
-**B**urst-**O**riented **R**esponse **E**nhancer that 7.2 still carries and
-BigLinux switches off (`kernel.sched_bore=0`, set by `scx-scheds-biglinux`).
-Measured on a Ryzen laptop with `cargo build -j16` beside a fullscreen
+takes over if it stops. 7.3 and 7.4 leave out two patches that 7.2 still
+carries: BORE, the **B**urst-**O**riented **R**esponse **E**nhancer, which
+BigLinux switches off (`kernel.sched_bore=0`, set by `scx-scheds-biglinux`),
+and the POC idle CPU selector, which stands down while a sched_ext scheduler
+runs. Measured on a Ryzen laptop with `cargo build -j16` beside a fullscreen
 1080p60 video decoded in software, the video dropped 227-310 frames a minute
 with BORE, 77-93 with plain EEVDF and 7-12 with `scx_cosmos`, and no BORE
-setting brought it near EEVDF.
-
-### POC — finding a free CPU faster
-
-Every time a task wakes up — a game thread, an audio buffer, an input event —
-the scheduler has to find an idle CPU to run it on, and the kernel does that by
-scanning. The **P**iece-**O**f-**C**ake selector keeps a bitmap of idle CPUs and
-answers in constant time instead. It does not change which task runs or how
-fairly; it only shortens the path to getting it running, which matters most on
-machines with many cores and workloads with many threads.
+setting brought it near EEVDF. With EEVDF alone, waking a task took as long with
+POC as on a kernel without it.
 
 ### ADIOS — adaptive I/O latency
 
@@ -99,22 +92,17 @@ libraries, the compositor's pages, the file cache of the app in front. le9uo
 spares clean page cache while it is under 15% of the node's RAM and other memory
 can still be freed (`vm.clean_low_ratio`), and keeps anonymous memory under its
 own 15% floor (`vm.anon_min_ratio`), so a build or a large download pays for its
-own memory instead of the desktop's. Upstream's default is a hard floor instead
-(`vm.clean_min_ratio`): once swap is full it leaves nothing to reclaim, kswapd
-gives up, and it can stay stopped long after the memory is free again, with every
-program reclaiming for itself. Measured on a 4-core laptop with 4 GB, a video
-beside six compilers waited for the disk about half as long as without le9uo,
-and the desktop's own programs about a third as long; the build did about 16%
-less work in the same minute. On a 34 GB machine, protecting only the page cache
-took file refaults nearly to zero at no cost to the build.
+own memory instead of the desktop's. Upstream's hard floor
+(`vm.clean_min_ratio`) is left out: once swap is full it leaves nothing to
+reclaim, kswapd gives up, and every program reclaims for itself. Measured on a
+4-core laptop with 4 GB, a video beside six compilers waited for the disk about
+half as long as without le9uo, and the desktop's own programs about a third as
+long; the build did about 16% less work in the same minute. On a 34 GB machine,
+protecting only the page cache took file refaults nearly to zero at no cost to
+the build.
 
-linux-big also keeps shrinking the slab caches while le9uo protects the rest,
-which XanMod's version stops doing once swap is off or full. Without swap, the
-OOM killer still ends a runaway job at the same point: on the same laptop it
-ended one at about 2.9 GB with le9uo on and off alike, and with it on, about
-590 MB of dentry cache built up for the test had been shrunk to 20-40 MB first.
-With XanMod's version on, nearly all of that cache stayed in memory and the OOM
-killer ended the job at about 2.1 GB.
+Without swap, the OOM killer still ends a runaway job at the same point: on the
+same laptop, at about 2.9 GB with le9uo on and off alike.
 `sudo sysctl vm.workingset_protection=0` turns le9uo off.
 
 ### Clang ThinLTO — a faster binary
@@ -165,11 +153,13 @@ changes only this:
 |---|---|---|
 | Compiler | GCC | **Clang/LLVM** |
 | Link-time optimization | none | **ThinLTO** (`CONFIG_LTO_CLANG_THIN`) |
-| Idle CPU selection | linear scan | **POC** (`CONFIG_SCHED_POC_SELECTOR`) |
 | Profile-guided optimization | no | **ready** (`CONFIG_AUTOFDO_CLANG`) |
 | Default I/O scheduler | — | **ADIOS** (`CONFIG_MQ_IOSCHED_DEFAULT_ADIOS`) |
 | Working-set protection | no | **le9uo** (`vm.workingset_protection`) |
 | Slab hardening | caches merged | **kmalloc split by type, no merging** (`CONFIG_KMALLOC_PARTITION_TYPED`, `CONFIG_SLAB_MERGE_DEFAULT` off) |
+| Processors supported | 8192 | **512** (`CONFIG_NR_CPUS`): smaller threads and tables |
+| Xen | every mode | **no paravirtual (PV) mode**, HVM and PVH guests still run (`CONFIG_XEN_PV`): faster page tables |
+| Memory kept for devices limited to 32 bits | 64 MB | **32 MB**, more only where a device needs it (`CONFIG_SWIOTLB_DEFAULT_SIZE_MB`) |
 | Intel Xe TLB workaround | no | **yes** (`Wa_22016122933`) |
 | Kernel name | `-MANJARO` | `-big` |
 
@@ -202,43 +192,36 @@ The tables describe the current series, 7.4; where 7.3 differs, it says so.
 | Patch | Version |
 |---|---|
 | `0201-block-adios` | ADIOS 4.0.0-rc1 (3.3.0r2 on 7.2) |
-| `0210-adios-credit-readers-at-the-read-rate` | a program that starts reading does not hold back all the others (BigLinux) |
-| `0211-adios-do-not-charge-device-pauses` | a pause of the drive is not charged to the program whose request completes next (BigLinux) |
-| `0212-adios-keep-flows-in-order` | light readers are not queued behind heavy ones, and a busy program's threads do not line up for a single request slot (BigLinux) |
-| `0213-adios-two-millisecond-window` | 2 ms of work in flight on SSD and NVMe instead of 16 (BigLinux) |
-| `0214-adios-give-each-flow-its-own-slot` | each program has a slot of its own, so it does not pay for the writes of another (BigLinux) |
-| `0215-adios-keep-a-paused-drive-supplied` | an SSD that pauses still gets several requests at once, which it serves together (BigLinux) |
-| `0216-adios-learn-from-sound-samples` | one odd request no longer distorts how long ADIOS expects the next ones to take (BigLinux) |
-| `0217-adios-window-follows-latency` | a virtual or network disk that takes more than about 1 ms per request keeps its throughput (BigLinux) |
 | `0218-block-keep-queued-discards-in-the-scheduler` | adjacent TRIM requests no longer crash or hang the kernel under `mq-deadline`, BFQ or ADIOS (BigLinux) |
-| `0219-adios-order-without-statistics` | ADIOS keeps its order when I/O statistics are off (BigLinux) |
-| `0220-adios-keep-small-saves-going` | a small save beside a big writer and readers no longer hangs for seconds on SSD and NVMe (BigLinux) |
-| `0221-adios-follow-io-weight-on-hard-disks` | on a hard disk the program in use gets the larger share its `io.weight` asks for (BigLinux) |
-| `0222-adios-trace-insertion` | `blktrace` and `bpftrace` see how long a request waits in ADIOS (BigLinux) |
-| `0223-adios-do-not-hold-back-idle-metadata` | a program with idle I/O priority no longer stops the saves of all others for up to 10 seconds on Btrfs (BigLinux) |
-| `0202-sched-poc-selector` | POC 3.0.2 (2.6.3 on 7.2) |
+| `0219-block-saves-pass-the-throttle` | a small save no longer waits behind a big writer for a place in the block layer's writeback throttle, on a disk with ADIOS (BigLinux) |
+| `0220-adios-light-programs-beside-heavy-io` | ADIOS: a light program is no longer queued behind heavy readers and writers, pays only for its own I/O, and an idle-priority one does not stop the saves of others on Btrfs; 2 ms of work in flight on SSD and NVMe instead of 16, more on a disk that answers slowly or pauses (BigLinux) |
+| `0236-bfq-leave-the-bio-with-its-cgroup` | under BFQ (hard disks, eMMC and SD cards), the last writes of an application that closed while the desktop was waiting for the disk no longer hang, and with them saves, new mounts and the shutdown (BigLinux) |
 
-**Memory and input**
+**Memory, disk writes and input**
 
 | Patch | What it does |
 |---|---|
-| `0205-le9uo-working-set-protection` | keeps clean page cache and anonymous memory from reclaim under their floors (XanMod) |
+| `0205-le9uo-working-set-protection` | keeps clean page cache and anonymous memory from reclaim under their floors, 15% of each node, and leaves a cgroup that hit its own limit alone (le9uo, without the hard floor of clean pages) |
 | `0206-evdev-call-rcu-detach` | frees a closed input-device client after the RCU grace period instead of waiting for it: closing 1000 evdev handles takes 0.013 s instead of 4.1 s (Zen) |
-| `0207-le9uo-keep-shrinking-slab` | keeps le9uo from skipping the slab shrink while it protects the LRU (BigLinux) |
-| `0208-le9uo-compute-floors-per-node` | computes le9uo's floors from each node's own RAM on every reclaim pass, so concurrent reclaim on two NUMA nodes never uses the other node's floors (BigLinux) |
-| `0209-le9uo-only-for-the-whole-machine` | keeps the floors out of a cgroup's own reclaim: a service with `MemoryMax=` that read a large file was OOM killed while the machine had free memory (BigLinux) |
+| `0223-dirty-limit-holds-for-inherited-files` | an application that writes over files left by an earlier one no longer fills the memory with data waiting for the disk. The limit, 512 MB on BigLinux, did not hold there: 3.2 GB piled up in 15 s, other applications waited seconds to save and could be killed for lack of memory. Same file systems as `0226` (BigLinux) |
+| `0224-kswapd-comes-back-after-pressure` | kswapd, which frees memory ahead of the programs, works again once memory is free; after a program had used all of it, kswapd stayed stopped and the others freed memory for themselves (David Stevens, posted to linux-mm) |
+| `0225-mglru-move-past-a-barren-cgroup` | one small service whose memory is all in use no longer makes kswapd stop while gigabytes of file cache could be freed (BigLinux) |
+| `0226-dirty-limit-spares-light-writers` | an application that writes little, such as a browser, no longer waits behind another one that writes more than the disk can take, such as a build; its window froze for as long as that lasted. On Btrfs, ext4, XFS and F2FS, between separate applications: two programs of one terminal window count as one (BigLinux) |
+| `0227-background-flush-spares-light-writers` | an application that keeps changing a few pages of a file no longer waits for them to be written each time while another one writes a lot. Without a sync those pages reach the disk after about 35 s, as on an idle system; same file systems (BigLinux) |
+| `0228-light-writers-flush-goes-first` | the pages of an application that writes little no longer wait behind all that another one still has to write; a program that changed one of them again, or saved a file over the old one, stood still for seconds. On a disk with ADIOS; same file systems, between separate applications (BigLinux) |
+| `0229-dm-crypt-background-writes-queue-apart` | on an encrypted disk, opening a file or saving one no longer waits behind everything that is still to be encrypted; beside a build on a SATA SSD a small read took up to 10 s and a small save more than 10 s. The program that saves now encrypts its own data, on one processor core: one large save at a time to a drive faster than about 1 GB/s gets slower, and on a processor without AES instructions it takes about a third longer (BigLinux) |
+| `0230-btrfs-rewrite-waits-do-not-write-first` | on Btrfs, part of what a linker writes no longer goes level with the small saves of other applications; beside linkers on a SATA SSD nine of ten saves are done within 0.5 s, before within 0.8 to 1.1 s (BigLinux) |
+| `0231-btrfs-uncompressed-data-keeps-its-urgency` | on Btrfs with compression, a copy of files that do not compress no longer goes level with the small saves and reads of other applications; beside it, on an SSD, nine of ten saves are done within 0.2 s, before within 0.4 to 1.1 s (BigLinux) |
+| `0232-blk-cgroup-first-writes-submitted-apart` | on Btrfs with compression, an application that writes a lot no longer waits for all of it when it saves something small, as a browser may during a download (BigLinux) |
 
 **From the Manjaro kernel** — AMD brightness curve check, USB VHCI suspend,
 unprivileged user namespaces sysctl, `simpledrm` with NVIDIA, and handheld
 support: ASUS ROG Ally and Ally X, Zotac Zone, Steam Deck and OrangePi NEO.
-`0022-HID-asus-ally` (BigLinux) makes the Ally driver bind only to USB
-devices, so a virtual HID device with the Ally's IDs cannot crash the
-kernel, and tear down only the interface being removed. `0023` and `0024`
-(Open Gaming Collective) give the Ally's joystick rings every color, not only
-blue, and keep the ROG Xbox Ally X asleep when a stick moves. `0025`
-(BigLinux) fixes the Ally's button names, limits, right stick curve and
-saved LED color; `0026` (BigLinux) fixes the Zotac Zone's LEDs, fan curve and
-driver removal. Neither was tried on the device.
+Each handheld driver is one patch with our corrections in it, listed in its
+header: the Ally's button names, stick curves and saved LED color, the Zone's
+LEDs, fan curve and removal, the Steam Deck's charge limit and USB role. None of
+them was tried on the device. `0024` (Open Gaming Collective, and BigLinux for the
+first Ally) keeps the ROG Ally and the ROG Xbox Ally X asleep when a stick moves.
 
 **From the Open Gaming Collective** — patches for handhelds and gaming
 laptops that were posted to the kernel mailing lists and are not yet merged,
@@ -281,6 +264,40 @@ RTL8922A Wi-Fi 7 cards on USB and PCIe (`RTW89_8922AU`, `RTW89_8922DE`).
 `0105-media-i2c-intel-cvs` (7.3 only) builds the Intel CVS camera bridge, as
 7.4 does: on Lunar Lake, Arrow Lake and Panther Lake laptops whose camera goes
 through a CVS chip, the camera does not stream without it.
+
+`0107-mt7921-reload-firmware-after-power-loss` (BigLinux) is for laptops with a
+MediaTek MT7921 or MT7922 Wi-Fi card that loses its power in suspend: they
+respond about 3 s sooner after waking up.
+
+`0108-tsc-survive-a-reference-clock-stop` (BigLinux) keeps the processor's own
+clock on a laptop whose reference clock stops for some milliseconds during boot,
+as an Acer with a Ryzen 7 5700U does. The kernel took the processor's clock for
+the faulty one and fell back to one that is 30 times slower to read.
+
+`0109-ftrace-speed-up-module-enable`, from the maintainer's queue for the next
+kernel, removes a search that took most of the time to load a large module:
+`amdgpu` took 4 s of the boot of that same Ryzen 7, and 20 s on an old Core i3.
+
+`0110` to `0123` are fixes that the stable releases do not have yet; drop each one
+when a stable release fixes the same fault. `0114` and `0119` come from CachyOS,
+`0113`, `0120`, `0121` and `0123` are ours:
+
+| Patch | What it fixes |
+|---|---|
+| `0110-amd-display-phantom-streams` | a kernel crash when the refresh rate changes on a Radeon RX 9000 |
+| `0111-bluetooth-intel-hfp` | the microphone of Bluetooth headsets on Intel 7265, 3165, 8260, 8265 and 3168 cards |
+| `0112-rtsx-let-the-machine-suspend` | Plasma could not suspend a machine with a Realtek PCIe card reader |
+| `0113-nvme-keep-lists-from-the-page-end` | 7.4 only. Some NVMe drives, among them Kingston NV2 and NV3 and Intel 670p, read past their transfer lists: IOMMU faults, and checksum errors on Btrfs. Applied to every drive, as the list of models keeps growing |
+| `0114-iommu-amd-renoir-page-tables` | 7.4 only. No picture from some graphics cards on Ryzen 4000 desktops |
+| `0115-ath10k-reconnect-after-firmware-restart` | Qualcomm Atheros Wi-Fi (QCA6174, QCA9377 and others) stayed connected without data after the card's firmware restarted |
+| `0116-r8152-link-detection` | USB network adapters with a Realtek RTL8156B (2.5 Gbit/s) showed no connection |
+| `0117-ntfs-partial-last-cluster` | some Windows volumes could be read but not written |
+| `0118-rtw89-rx-frequency` | 7.4 only. Realtek RTL8922AE and RTL8922DE Wi-Fi stayed connected without receiving data |
+| `0119-acer-nitro-v15-profile` | 7.4 only. The performance profile of the Acer Nitro V 15 (ANV15-51) failed and took the processor's setting with it |
+| `0120-btrfs-unlink-orphan-reloc-root` | mounting a Btrfs disk after an interrupted balance could write to memory already freed |
+| `0121-btrfs-killed-balance-stays-writable` | a balance that was killed while it waited for metadata space, or did not get it there, turned a nearly full Btrfs disk read-only |
+| `0122-mglru-min-ttl-counts-small-memcgs` | an application that used more memory than the machine has could be killed while swap still had room (Xiang Liu, posted to linux-mm) |
+| `0123-acpi-thermal-no-limit-without-reduction` | an AMD laptop suspended in the power-saver profile stayed at the processor's base frequency after leaving the profile, until the next suspend |
 
 ---
 
@@ -344,8 +361,8 @@ pacman's transaction ends, and again at boot until it succeeds.
 A series in the repository but in no `_series` (one in testing) reaches only
 who installs it by name. `linux-big` moves to a series only once every module
 in its `_modules` builds for it: a machine with ZFS or an older NVIDIA card
-would otherwise boot the new series without its driver. 7.4 builds 20 of the
-21; ZFS waits for a release that supports 7.4 (OpenZFS supports up to 7.3).
+would otherwise boot the new series without its driver. 7.4 builds 19 of the
+20; ZFS waits for a release that supports 7.4 (OpenZFS supports up to 7.3).
 
 `linux-big72` is 7.2.15-**2**, the same 7.2.15 as the old package: with the
 old release, `/usr/lib/modules/7.2.15-1-big` would only change owner, and
@@ -372,14 +389,10 @@ does that by itself for testing.
 ```bash
 uname -r                                  # 7.3.x-N-big
 cat /sys/kernel/sched_ext/root/ops       # the sched_ext scheduler loaded, if any
-sysctl kernel.sched_poc_selector          # 1 = enabled
 sysctl vm.workingset_protection           # 1 = le9uo enabled
 cat /sys/block/*/queue/scheduler          # adios is listed, the active one in [brackets]
 zgrep LTO_CLANG_THIN /proc/config.gz      # CONFIG_LTO_CLANG_THIN=y
 ```
-
-POC can be switched off at runtime, for comparison, with
-`sudo sysctl kernel.sched_poc_selector=0`.
 
 ---
 
@@ -402,7 +415,7 @@ every `linux-bigNN` directory, and when a new release of a series is out
    applies in reverse is already in the kernel;
 3. runs the package's own `prepare()`, in the same container the packages are
    built in: every patch must apply and every option linux-big exists for
-   (ADIOS, POC, Clang ThinLTO, AutoFDO, …) must survive the configuration;
+   (ADIOS, Clang ThinLTO, AutoFDO, …) must survive the configuration;
 4. commits the update. The module watcher, which compares the PKGBUILD with
    what is published every 30 minutes, then sends the kernel to be built for
    **testing**, and the modules once it is published. Building is decided from
@@ -507,7 +520,6 @@ Every series has the same set; the table names the modules of 7.3.
 | `linux-big73-nvidia-open` | NVIDIA, Turing (GTX 16xx, RTX 20) and newer, open modules |
 | `linux-big73-nvidia` | NVIDIA, Turing and newer, proprietary modules |
 | `linux-big73-nvidia-580xx-open`, `linux-big73-nvidia-580xx` | NVIDIA 580xx: Maxwell, Pascal and Volta (GTX 750, 900, 10xx) |
-| `linux-big73-nvidia-390xx` | NVIDIA 390xx: Fermi (GTX 400, 500) |
 | `linux-big73-virtualbox-host-modules` | running VirtualBox virtual machines |
 | `linux-big73-zfs` | the ZFS file system |
 | `linux-big73-vhba-module` | virtual CD/DVD drives (CDEmu) |
@@ -533,6 +545,9 @@ Down to `tp_smapi`, this is the set Manjaro builds for each of its kernels, less
   and out of NVIDIA's support since 2024. Those cards stay on nouveau, or take
   `nvidia-470xx-dkms` from the Big Driver Manager interface.
 
+There is no `nvidia-390xx`, for Fermi (GTX 400 and 500): the driver does not
+support X.Org 26.1, and Manjaro dropped it. Those cards use nouveau.
+
 `linux-big-bbswitch` and `linux-big-nvidia-470xx` were published before they
 were dropped. Each depends on one exact linux-big, so on a machine that has
 either one installed it holds every later linux-big back: remove it (on a
@@ -553,15 +568,13 @@ A few of the modules need something more:
   (`displaylink` from the AUR) brings the rest.
 - **nct6687d** and **hid-tmff2** blacklist the in-kernel driver they replace
   (`nct6683`, `hid_thrustmaster`).
-- **nvidia-390xx** does not load on a processor with Indirect Branch Tracking
-  (IBT: Intel 11th generation and newer) unless the kernel starts with
-  `ibt=off`. NVIDIA's closed code predates IBT, so the kernel stops it and logs
-  `Missing ENDBR`. `grep -w ibt /proc/cpuinfo` prints something when the
-  processor has it. In that case add `ibt=off` to `GRUB_CMDLINE_LINUX_DEFAULT`
-  in `/etc/default/grub`, run `sudo update-grub` and restart. This turns that
-  protection off for the whole kernel, so do not add `ibt=off` on other machines.
-  **broadcom-wl** also carries closed code from before IBT and may need the
-  same; that has not been tested on a Broadcom card.
+- **broadcom-wl** carries closed code from before Indirect Branch Tracking (IBT:
+  Intel 11th generation and newer) and may not load on a processor that has it;
+  that has not been tested on a Broadcom card. The kernel then logs
+  `Missing ENDBR`, and `grep -w ibt /proc/cpuinfo` prints something. In that case
+  add `ibt=off` to `GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub`, run
+  `sudo update-grub` and restart. This turns that protection off for the whole
+  kernel, so do not add `ibt=off` on other machines.
 
 They are built with dkms from the driver packages in Manjaro's repositories —
 no driver code lives here — and each one depends on one exact kernel and
@@ -801,7 +814,7 @@ big-kernel/
 - [x] Built ready for AutoFDO
 - [ ] Validation on Intel (Arrow Lake) and AMD (Zen 2) machines, and with NVIDIA DKMS
 - [x] **linux-big-lts**: the long-term series, kept for a year (7.3), tested in a Secure Boot VM and promoted to stable automatically
-- [x] The 15 kernel modules Manjaro builds for its kernels, kept in step automatically
+- [x] 13 of the 15 kernel modules Manjaro builds for its kernels, kept in step automatically
 - [x] Handheld and gaming laptop patches from the Open Gaming Collective, and seven more modules: OpenRazer, TUXEDO, xone, xpadneo, evdi, nct6687d, hid-tmff2
 - [x] HDMI 2.1 VRR and FRL (merged in 7.4, with the Open Gaming Collective's fixes), in the current series only, never in the long-term one
 - [ ] The Open Gaming Collective's VRR through DisplayPort-to-HDMI adapters, once ported to 7.4
