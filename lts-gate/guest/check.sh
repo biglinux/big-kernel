@@ -62,13 +62,6 @@ test_set() {
   done <<<"$out"
   dmesg --clear
   for module in "${modules[@]}"; do
-    # The 390xx blob has no IBT landing pads (ENDBR): on a CPU that enforces
-    # them, as linux-big's config asks, its init oopses with no GPU at all.
-    # Its users boot with ibt=off; here it gets the checks above alone.
-    if [[ $name == "$kernel_pkg-nvidia-390xx" ]]; then
-      say "module $name ${dir##*/} $module not loaded"
-      continue
-    fi
     if out=$(modprobe "$module" 2>&1); then
       result=ok
       accepted=$(modinfo -F signer "$module")

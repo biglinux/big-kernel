@@ -27,7 +27,6 @@ _modules=(
   hid-tmff2
   nct6687d
   nvidia
-  nvidia-390xx
   nvidia-580xx
   nvidia-580xx-open
   nvidia-open
@@ -49,7 +48,7 @@ pkgbase=linux-big-lts
 pkgver=7.3
 # linux-big/keep-series and the files beside it ship here too: a change to
 # them raises pkgrel in both PKGBUILDs.
-pkgrel=3
+pkgrel=4
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=('GPL-2.0-only')
@@ -65,6 +64,9 @@ _each_series() {
 _package() {
   pkgdesc="The BigLinux kernel, long-term series ($pkgver)"
   depends=($(_each_series ""))
+  # Manjaro dropped the 390xx driver.
+  replaces=("$pkgbase-nvidia-390xx")
+  conflicts=("${replaces[@]}")
   install -Dm755 "$startdir/../linux-big/keep-series" "$pkgdir/usr/lib/linux-big-lts/keep-series"
   install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$startdir/linux-big-lts.hook"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$startdir/linux-big-lts-keep-series.service"

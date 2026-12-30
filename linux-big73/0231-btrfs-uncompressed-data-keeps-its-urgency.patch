@@ -1,0 +1,59 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sun, 27 Dec 2026 07:20:00 -0300
+Subject: [PATCH] btrfs: keep the urgency of data that does not compress
+
+With compression, workers write the data. A range that does not get
+smaller is written uncompressed by submit_uncompressed_range(), whose
+writeback_control says WB_SYNC_ALL whatever the writeback that found the
+range was. So background writes of all that is compressed already, a
+video, a disk image, a package, went out with REQ_SYNC: past or at the
+top of the writeback throttle and level with the saves that programs
+wait for. With compress-force that is every byte of such a copy.
+
+Take it from the flags kept for the compressed case. Without the io
+controller the worker submits both kinds itself, and now waits in the
+throttle for this one too.
+---
+--- a/fs/btrfs/inode.c
++++ b/fs/btrfs/inode.c
+@@ -982,15 +982,20 @@ cleanup_and_bail_uncompressed:
+ 		cleanup_compressed_bio(cb);
+ }
+ 
+-static void submit_uncompressed_range(struct btrfs_inode *inode,
++static void submit_uncompressed_range(const struct async_chunk *async_chunk,
+ 				      struct async_extent *async_extent,
+ 				      struct folio *locked_folio)
+ {
++	struct btrfs_inode *inode = async_chunk->inode;
++	const blk_opf_t opf = async_chunk->write_flags;
+ 	u64 start = async_extent->start;
+ 	u64 end = async_extent->start + async_extent->ram_size - 1;
+ 	int ret;
+ 	struct writeback_control wbc = {
+-		.sync_mode		= WB_SYNC_ALL,
++		/* As urgent as the writeback that found the range. */
++		.sync_mode		= (opf & REQ_SYNC) ? WB_SYNC_ALL : WB_SYNC_NONE,
++		.for_background		= !!(opf & REQ_BACKGROUND),
++		.light_wb		= !!(opf & REQ_PRIO),
+ 		.range_start		= start,
+ 		.range_end		= end,
+ 		.no_cgroup_owner	= 1,
+@@ -1047,7 +1052,7 @@ static void submit_one_async_extent(stru
+ 	}
+ 
+ 	if (!async_extent->cb) {
+-		submit_uncompressed_range(inode, async_extent, locked_folio);
++		submit_uncompressed_range(async_chunk, async_extent, locked_folio);
+ 		goto done;
+ 	}
+ 
+@@ -1062,7 +1067,7 @@ static void submit_one_async_extent(stru
+ 		 * non-contiguous space for the uncompressed size instead.  So
+ 		 * fall back to uncompressed.
+ 		 */
+-		submit_uncompressed_range(inode, async_extent, locked_folio);
++		submit_uncompressed_range(async_chunk, async_extent, locked_folio);
+ 		cleanup_compressed_bio(async_extent->cb);
+ 		async_extent->cb = NULL;
+ 		goto done;

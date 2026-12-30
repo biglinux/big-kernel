@@ -1,0 +1,195 @@
+From: Chaitanya Tata <chaitanya@dotstarsystems.com>
+Date: Tue, 8 Dec 2026 23:47:17 +0530
+Subject: [PATCH] wifi: ath10k: disconnect stations on every firmware restart
+
+The firmware assigns the 802.11 sequence numbers of the data frames a
+station sends and, outside raw mode, their CCMP/GCMP packet numbers.
+Both start over when the firmware restarts, but the AP still has the
+old values. Its block-ack reorder window drops the frames as out of
+date and its replay check drops them as replays, so the station looks
+connected while no data gets through until it reconnects or the
+pairwise key is rekeyed.
+
+Commit 2c3fc50591ff ("ath10k: Trigger sta disconnect on hardware
+restart") works around this by disconnecting station vdevs after a
+restart, but only on hardware with hw_restart_disconnect set: WCN3990,
+and since commit 13781efe819f ("ath10: set 'hw_restart_disconnect' for
+qca6174 hw3.2") QCA6174 hw3.2. Nothing about the problem is specific
+to those chips, and the PN reset has been confirmed as the cause in the
+discussion of the latter.
+
+Disconnect station vdevs after every successful restart and remove the
+hw_params flag. Other vdev types, AP included, are not affected.
+
+Suggested-by: Linus Torvalds <torvalds@linux-foundation.org>
+Link: https://lore.kernel.org/all/gmail-patch-mxdgikns.j83zarqvktvr@linux-foundation.org/
+Signed-off-by: Chaitanya Tata <chaitanya@dotstarsystems.com>
+Reviewed-by: Loic Poulain <loic.poulain@oss.qualcomm.com>
+Tested-by: Florian Maurer <fmaurer@disroot.org>
+Link: https://patch.msgid.link/20261208181717.710199-1-chaitanya.mgit@gmail.com
+Signed-off-by: Jeff Johnson <jeff.johnson@oss.qualcomm.com>
+(cherry picked from commit eff7ba2cb5fbeb88de54159dadcebd686a956b80)
+---
+--- a/drivers/net/wireless/ath/ath10k/core.c
++++ b/drivers/net/wireless/ath/ath10k/core.c
+@@ -100,7 +100,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = true,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -141,7 +140,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = true,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -183,7 +181,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -220,7 +217,6 @@ static const struct ath10k_hw_params ath
+ 		.bmi_large_size_download = true,
+ 		.supports_peer_stats_info = true,
+ 		.dynamic_sar_support = true,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -261,7 +257,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -302,7 +297,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -343,7 +337,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -388,7 +381,6 @@ static const struct ath10k_hw_params ath
+ 		.tx_stats_over_pktlog = false,
+ 		.supports_peer_stats_info = true,
+ 		.dynamic_sar_support = true,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = true,
+@@ -435,7 +427,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -488,7 +479,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -539,7 +529,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -580,7 +569,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -623,7 +611,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -657,7 +644,6 @@ static const struct ath10k_hw_params ath
+ 		.uart_pin_workaround = true,
+ 		.credit_size_workaround = true,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -705,7 +691,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = false,
+-		.hw_restart_disconnect = false,
+ 		.use_fw_tx_credits = true,
+ 		.delay_unmap_buffer = false,
+ 		.mcast_frame_registration = false,
+@@ -742,7 +727,6 @@ static const struct ath10k_hw_params ath
+ 		.credit_size_workaround = false,
+ 		.tx_stats_over_pktlog = false,
+ 		.dynamic_sar_support = true,
+-		.hw_restart_disconnect = true,
+ 		.use_fw_tx_credits = false,
+ 		.delay_unmap_buffer = true,
+ 		.mcast_frame_registration = false,
+--- a/drivers/net/wireless/ath/ath10k/hw.h
++++ b/drivers/net/wireless/ath/ath10k/hw.h
+@@ -630,8 +630,6 @@ struct ath10k_hw_params {
+ 
+ 	bool dynamic_sar_support;
+ 
+-	bool hw_restart_disconnect;
+-
+ 	bool use_fw_tx_credits;
+ 
+ 	bool delay_unmap_buffer;
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -8175,11 +8175,14 @@ static void ath10k_reconfig_complete(str
+ 		atomic_set(&ar->fail_cont_count, 0);
+ 		atomic_set(&ar->pending_recovery, 0);
+ 
+-		if (ar->hw_params.hw_restart_disconnect) {
+-			list_for_each_entry(arvif, &ar->arvifs, list) {
+-				if (arvif->is_up && arvif->vdev_type == WMI_VDEV_TYPE_STA)
+-					ieee80211_hw_restart_disconnect(arvif->vif);
+-				}
++		/* The firmware sets the sequence numbers and, outside raw
++		 * mode, the PN of the data frames it sends, and both start
++		 * over when it restarts. The AP then drops those frames as
++		 * old or replayed, so make every connected station reconnect.
++		 */
++		list_for_each_entry(arvif, &ar->arvifs, list) {
++			if (arvif->is_up && arvif->vdev_type == WMI_VDEV_TYPE_STA)
++				ieee80211_hw_restart_disconnect(arvif->vif);
+ 		}
+ 	}
+ 

@@ -1,0 +1,27 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Mon, 28 Dec 2026 02:20:00 -0300
+Subject: [PATCH] btrfs: unlink an orphan reloc root before dropping it
+
+After an interrupted balance the mount cleans up the relocation trees that
+were left. btrfs_drop_snapshot() frees the root of an orphan one while it is
+still in rc->dirty_subvol_roots, and removing the next root of the list
+reads and writes the freed memory:
+
+  BUG: KASAN: slab-use-after-free in __list_del_entry_valid_or_report
+   clean_dirty_subvols
+   btrfs_recover_relocation
+   btrfs_start_pre_rw_mount
+   open_ctree
+
+Take it off the list first, as is done for the merged ones.
+---
+--- a/fs/btrfs/relocation.c
++++ b/fs/btrfs/relocation.c
+@@ -1596,6 +1596,7 @@ static int clean_dirty_subvols(struct re
+ 			btrfs_put_root(root);
+ 		} else {
+ 			/* Orphan reloc tree, just clean it up */
++			list_del_init(&root->reloc_dirty_list);
+ 			ret2 = btrfs_drop_snapshot(root, false, true);
+ 			if (ret2 < 0) {
+ 				btrfs_put_root(root);

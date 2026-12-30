@@ -1,0 +1,63 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sun, 27 Dec 2026 06:40:00 -0300
+Subject: [PATCH] btrfs: flush in the background before waiting to rewrite an extent
+
+A program that writes to a page whose extent is still on its way to the
+disk waits for the whole extent, and first starts the writeback of what
+is left of it, up to 128 MB. That went out as an integrity write, with
+REQ_SYNC: past or at the top of the writeback throttle and level with
+the saves other programs wait for. Linkers fill their output through a
+mapping and do this all the time: three of them sent 1.5 of 5 GB that
+way in 48 s, and on a workstation during builds it was a quarter of all
+data written. Beside them, one of ten small saves with fsync took over
+0.8 to 1.1 s on a SATA SSD, now 0.41 to 0.49 s, and as many links get
+done.
+
+Start it without REQ_SYNC, as WB_SYNC_NONE, where a write or a page
+fault waits. btrfs_start_ordered_extent() still starts whatever that
+left dirty, so nothing waits for pages that nobody writes. The price is
+for a program that rewrites such data beside another one that writes a
+lot: it waits for its share of the disk, as for the rest of what it
+writes.
+---
+--- a/fs/btrfs/file.c
++++ b/fs/btrfs/file.c
+@@ -874,6 +874,20 @@ again:
+ }
+ 
+ /*
++ * Wait for an extent on its way to the disk, to write to it again. Its writeback
++ * may have stopped halfway: start the rest, up to 128 MB, without REQ_SYNC, so
++ * that it does not pass what other programs wait for.
++ */
++static void btrfs_wait_to_rewrite(struct btrfs_ordered_extent *ordered)
++{
++	if (!test_bit(BTRFS_ORDERED_DIRECT, &ordered->flags))
++		filemap_flush_range(ordered->inode->vfs_inode.i_mapping,
++				    ordered->file_offset,
++				    ordered->file_offset + ordered->num_bytes - 1);
++	btrfs_start_ordered_extent(ordered);
++}
++
++/*
+  * Locks the extent and properly waits for data=ordered extents to finish
+  * before allowing the folios to be modified.
+  *
+@@ -923,7 +937,7 @@ lock_and_cleanup_extent(struct btrfs_ino
+ 		 * btrfs_try_lock_ordered_range() does.
+ 		 */
+ 		if (!nowait)
+-			btrfs_start_ordered_extent(ordered);
++			btrfs_wait_to_rewrite(ordered);
+ 		btrfs_put_ordered_extent(ordered);
+ 		return -EAGAIN;
+ 	}
+@@ -1913,7 +1927,7 @@ again:
+ 		btrfs_unlock_extent(io_tree, page_start, page_end, &cached_state);
+ 		folio_unlock(folio);
+ 		up_read(&inode->i_mmap_lock);
+-		btrfs_start_ordered_extent(ordered);
++		btrfs_wait_to_rewrite(ordered);
+ 		btrfs_put_ordered_extent(ordered);
+ 		goto again;
+ 	}

@@ -1,0 +1,173 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sun, 27 Dec 2026 02:55:00 -0300
+Subject: [PATCH] dm crypt: keep reads and saves out of the queue of background writes
+
+Reads, saves and background writes of an encrypted disk share one
+workqueue. When background writes have taken all the pages dm-crypt may
+use, 2 % of the memory, every worker waits for the disk to complete
+some, and the reads to decrypt wait behind all that is still to be
+encrypted. Then one thread submits the writes, one bio after the other,
+and sleeps in the writeback throttle of the disk below. A save waits
+there too, whatever its flags say.
+
+Beside three linkers on a SATA SSD a 16 KB read took 0.7 s on average
+and up to 10 s, against 15 to 36 ms on the same disk without encryption,
+and a save of 64 KB with fsync 11 to 14 s, against 0.1 to 0.8 s.
+
+Give writes a workqueue of their own. Let the program that submits a
+write that goes first encrypt it, with pages beyond those the others may
+use, and send it, as no_write_workqueue does for all of them; an
+asynchronous cipher still leaves it to the thread. Do the same for
+metadata: a save on Btrfs waited up to 3.6 s for blocks of its log that
+the background writeback had taken. Reads take 8 to 20 ms and saves 0.2
+to 0.6 s then.
+
+One processor encrypts a large synchronous or direct write now. To a RAM
+disk an i3 without AES instructions wrote 90 instead of 119 MB/s with
+fsync, and a Ryzen 5700U 1.1 instead of 1.4 GB/s with direct writes of
+1 MB one at a time, but no less with eight of them. No loss showed on
+its NVMe drive.
+---
+--- a/drivers/md/dm-crypt.c
++++ b/drivers/md/dm-crypt.c
+@@ -164,6 +164,7 @@ struct crypt_config {
+ 
+ 	struct workqueue_struct *io_queue;
+ 	struct workqueue_struct *crypt_queue;
++	struct workqueue_struct *write_queue;
+ 
+ 	spinlock_t write_thread_lock;
+ 	struct task_struct *write_thread;
+@@ -1608,6 +1609,16 @@ static blk_status_t crypt_convert(struct
+ static void crypt_free_buffer_pages(struct crypt_config *cc, struct bio *clone);
+ 
+ /*
++ * Writes that must not wait for the background ones, which hold up the workers
++ * for pages and the write thread in the throttle of the disk. Metadata is among
++ * them: a save may have to wait for a block that the background writeback took.
++ */
++static bool crypt_writes_first(struct bio *bio)
++{
++	return op_writes_first(bio->bi_opf) || (bio->bi_opf & REQ_META);
++}
++
++/*
+  * Generate a new unfragmented bio with the given size
+  * This should never violate the device limitations (but if it did then block
+  * core should split the bio as needed).
+@@ -1635,6 +1646,9 @@ static struct bio *crypt_alloc_buffer(st
+ 	gfp_t gfp_mask = GFP_NOWAIT | __GFP_HIGHMEM;
+ 	unsigned int remaining_size;
+ 	unsigned int order = MAX_PAGE_ORDER;
++	/* Background writes may hold all the pages up to the limit. */
++	bool first = crypt_writes_first(io->base_bio);
++	unsigned long limit = dm_crypt_pages_per_client << first;
+ 
+ retry:
+ 	if (unlikely(gfp_mask & __GFP_DIRECT_RECLAIM))
+@@ -1655,9 +1669,10 @@ retry:
+ 		unsigned remaining_order = __fls((remaining_size + PAGE_SIZE - 1) >> PAGE_SHIFT);
+ 		order = min(order, remaining_order);
+ 
+-		while (order > 0) {
++		/* The mempool holds single pages to the lower limit. */
++		while (order > 0 || first) {
+ 			if (unlikely(percpu_counter_read_positive(&cc->n_allocated_pages) +
+-					(1 << order) > dm_crypt_pages_per_client))
++					(1 << order) > limit))
+ 				goto decrease_order;
+ 			pages = alloc_pages(gfp_mask
+ 				| __GFP_NOMEMALLOC | __GFP_NORETRY | __GFP_NOWARN | __GFP_COMP,
+@@ -1667,6 +1682,8 @@ retry:
+ 				goto have_pages;
+ 			}
+ decrease_order:
++			if (!order)
++				break;
+ 			order--;
+ 		}
+ 
+@@ -1730,6 +1747,12 @@ static void crypt_io_init(struct dm_cryp
+ 	atomic_set(&io->io_pending, 0);
+ }
+ 
++static bool crypt_write_skips_queues(struct crypt_config *cc, struct bio *bio)
++{
++	return test_bit(DM_CRYPT_NO_WRITE_WORKQUEUE, &cc->flags) ||
++	       crypt_writes_first(bio);
++}
++
+ static void crypt_inc_pending(struct dm_crypt_io *io)
+ {
+ 	atomic_inc(&io->io_pending);
+@@ -1966,7 +1989,7 @@ static void kcryptd_crypt_write_io_submi
+ 
+ 	if (likely(!async) &&
+ 	    (test_bit(DM_CRYPT_NO_OFFLOAD, &cc->flags) ||
+-	     test_bit(DM_CRYPT_NO_WRITE_WORKQUEUE, &cc->flags))) {
++	     crypt_write_skips_queues(cc, io->base_bio))) {
+ 		dm_submit_bio_remap(io->base_bio, clone);
+ 		return;
+ 	}
+@@ -2077,7 +2100,7 @@ static void kcryptd_crypt_write_convert(
+ 	 */
+ 	if (r == BLK_STS_DEV_RESOURCE) {
+ 		INIT_WORK(&io->work, kcryptd_crypt_write_continue);
+-		queue_work(cc->crypt_queue, &io->work);
++		queue_work(cc->write_queue, &io->work);
+ 		return;
+ 	}
+ 	if (r)
+@@ -2235,7 +2258,7 @@ static void kcryptd_queue_crypt(struct d
+ 	struct crypt_config *cc = io->cc;
+ 
+ 	if ((bio_data_dir(io->base_bio) == READ && test_bit(DM_CRYPT_NO_READ_WORKQUEUE, &cc->flags)) ||
+-	    (bio_data_dir(io->base_bio) == WRITE && test_bit(DM_CRYPT_NO_WRITE_WORKQUEUE, &cc->flags))) {
++	    (bio_data_dir(io->base_bio) == WRITE && crypt_write_skips_queues(cc, io->base_bio))) {
+ 		/*
+ 		 * in_hardirq(): Crypto API's skcipher_walk_first() refuses to work in hard IRQ context.
+ 		 * irqs_disabled(): the kernel may run some IO completion from the idle thread, but
+@@ -2252,7 +2275,10 @@ static void kcryptd_queue_crypt(struct d
+ 	}
+ 
+ 	INIT_WORK(&io->work, kcryptd_crypt);
+-	queue_work(cc->crypt_queue, &io->work);
++	if (bio_data_dir(io->base_bio) == WRITE)
++		queue_work(cc->write_queue, &io->work);
++	else
++		queue_work(cc->crypt_queue, &io->work);
+ }
+ 
+ static void crypt_free_tfms_aead(struct crypt_config *cc)
+@@ -2707,6 +2733,8 @@ static void crypt_dtr(struct dm_target *
+ 		destroy_workqueue(cc->io_queue);
+ 	if (cc->crypt_queue)
+ 		destroy_workqueue(cc->crypt_queue);
++	if (cc->write_queue)
++		destroy_workqueue(cc->write_queue);
+ 
+ 	if (cc->workqueue_id)
+ 		ida_free(&workqueue_ida, cc->workqueue_id);
+@@ -3386,6 +3414,9 @@ static int crypt_ctr(struct dm_target *t
+ 		cc->crypt_queue = alloc_workqueue("kcryptd-%s-%d",
+ 						  common_wq_flags | WQ_CPU_INTENSIVE | WQ_PERCPU,
+ 						  1, devname, wq_id);
++		cc->write_queue = alloc_workqueue("kcryptd_wr-%s-%d",
++						  common_wq_flags | WQ_CPU_INTENSIVE | WQ_PERCPU,
++						  1, devname, wq_id);
+ 	} else {
+ 		/*
+ 		 * While crypt_queue is certainly CPU intensive, the use of
+@@ -3394,8 +3425,11 @@ static int crypt_ctr(struct dm_target *t
+ 		cc->crypt_queue = alloc_workqueue("kcryptd-%s-%d",
+ 						  common_wq_flags | WQ_UNBOUND,
+ 						  num_online_cpus(), devname, wq_id);
++		cc->write_queue = alloc_workqueue("kcryptd_wr-%s-%d",
++						  common_wq_flags | WQ_UNBOUND,
++						  num_online_cpus(), devname, wq_id);
+ 	}
+-	if (!cc->crypt_queue) {
++	if (!cc->crypt_queue || !cc->write_queue) {
+ 		ti->error = "Couldn't create kcryptd queue";
+ 		goto bad;
+ 	}

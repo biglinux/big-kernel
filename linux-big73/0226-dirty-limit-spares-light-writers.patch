@@ -1,0 +1,114 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sat, 26 Dec 2026 10:30:00 -0300
+Subject: [PATCH] mm/page-writeback: let light writers through a full dirty limit
+
+Once the dirty pages of the system are over the limit, every task that
+dirties a page is paused until the disk catches up, whoever filled it. A
+linker that writes its output through a mapping keeps the system there for
+as long as the disk is slower. A browser that updates a few pages of a
+mapped file is then paused again after every four of them, for 70 to 120 ms
+each time, with less than 1 MB of its own to write: its main thread slept
+960 ms of every second, for 20 seconds.
+
+Let a light wb run free. With cgroup writeback each memory cgroup has a wb
+of its own. A light one holds less than 1/16 of the room left below 5/4 of
+the limit, 8 MB when a limit of 512 MB is just full. The share shrinks to
+nothing there, so light writers together can add a quarter of the limit.
+
+The metadata of Btrfs belongs to no cgroup. Once it held more than 32 MB, a
+program that saved a file was paused in its rename for up to 1.7 s, next to
+linkers and a program that creates many small files. Let every task dirty as
+many pages of metadata in a second as a light wb may hold.
+
+Devices with strictlimit and the limits of a memory cgroup work as before.
+---
+--- a/mm/page-writeback.c
++++ b/mm/page-writeback.c
+@@ -1818,6 +1818,39 @@ static unsigned long flush_foreign_owner
+ }
+ 
+ /*
++ * How much a wb may hold and still count as light, while others fill the global
++ * domain. It shrinks to nothing at 5/4 of the limit, which bounds what the light
++ * ones hold together.
++ */
++static unsigned long light_wb_pages(struct dirty_throttle_control *gdtc)
++{
++	unsigned long dirty = global_node_page_state(NR_FILE_DIRTY) +
++			      global_node_page_state(NR_WRITEBACK);
++	unsigned long room = gdtc->thresh + gdtc->thresh / 4;
++
++	return dirty < room ? (room - dirty) / 16 : 0;
++}
++
++/*
++ * How many more pages the wb of @inode may take and still count as light.
++ * Pausing the dirtiers of a light wb cleans nothing. An inode has no wb before
++ * its first page is dirtied, and gets the one of the current task.
++ */
++static unsigned long light_wb_room(struct dirty_throttle_control *gdtc,
++				   struct inode *inode)
++{
++	unsigned long held, light = light_wb_pages(gdtc);
++	struct wb_lock_cookie cookie = {};
++	struct bdi_writeback *wb;
++
++	wb = unlocked_inode_to_wb_begin(inode, &cookie) ?: gdtc->wb;
++	held = wb_stat_sum(wb, WB_RECLAIMABLE) + wb_stat_sum(wb, WB_WRITEBACK);
++	unlocked_inode_to_wb_end(inode, &cookie);
++
++	return held < light ? light - held : 0;
++}
++
++/*
+  * balance_dirty_pages() must be called by processes which are generating dirty
+  * data.  It looks at the number of dirty pages in the machine and will force
+  * the caller to wait once crossing the (background_thresh + dirty_thresh) / 2.
+@@ -1848,11 +1881,16 @@ static int balance_dirty_pages(struct bd
+ 
+ 	for (;;) {
+ 		unsigned long now = jiffies;
++		unsigned long light_room = 0;
+ 		unsigned long wb_dirty;
+ 
+ 		nr_dirty = global_node_page_state(NR_FILE_DIRTY);
+ 
+ 		balance_domain_limits(gdtc, strictlimit);
++		if (!gdtc->freerun && !strictlimit) {
++			light_room = light_wb_room(gdtc, inode);
++			gdtc->freerun = light_room;
++		}
+ 		if (mdtc) {
+ 			/*
+ 			 * If @wb belongs to !root memcg, repeat the same
+@@ -1875,7 +1913,8 @@ static int balance_dirty_pages(struct bd
+ 			unsigned long m_intv;
+ 
+ free_running:
+-			intv = domain_poll_intv(gdtc, strictlimit);
++			intv = light_room ? dirty_poll_interval(0, light_room) :
++					    domain_poll_intv(gdtc, strictlimit);
+ 			m_intv = ULONG_MAX;
+ 
+ 			current->dirty_paused_when = now;
+@@ -1945,6 +1984,20 @@ free_running:
+ 		if (sdtc == gdtc)
+ 			wb_dirty = max(wb_dirty, flush_foreign_owner(wb, inode));
+ 		max_pause = wb_max_pause(wb, wb_dirty);
++		/*
++		 * Metadata belongs to no cgroup, so its wb does not tell who
++		 * filled the domain. Let every task dirty as much in a second as
++		 * a light wb may hold, with pauses long enough to keep it to that.
++		 */
++		if (sdtc == gdtc && !strictlimit &&
++		    test_bit(AS_KERNEL_FILE, &inode->i_mapping->flags)) {
++			unsigned long light = light_wb_pages(gdtc);
++
++			if (task_ratelimit < light) {
++				task_ratelimit = light;
++				max_pause = MAX_PAUSE;
++			}
++		}
+ 		min_pause = wb_min_pause(wb, max_pause,
+ 					 task_ratelimit, dirty_ratelimit,
+ 					 &nr_dirtied_pause);

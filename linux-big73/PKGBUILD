@@ -4,7 +4,6 @@
 #
 # kernel.org sources, Manjaro's configuration and hardware patches, and on top:
 #   - the ADIOS I/O scheduler (Masahito Suzuki, firelzrd/adios)
-#   - the POC idle CPU selector (Masahito Suzuki, firelzrd/poc-selector)
 #   - BigLinux's Intel Xe fixes, sent upstream
 #   - a Clang/LLVM build with ThinLTO, ready for AutoFDO
 #
@@ -19,7 +18,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.11
-pkgrel=10
+pkgrel=45
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -69,78 +68,51 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0002-drivers-firmware-skip-simpledrm-if-nvidia-drm.modese.patch
         0001-drm-amd-Sanity-check-custom-brightness-curve-data-po.patch
         0000-usb-vhci-hcd-Unconditionally-allow-system-suspend.patch
-        # Manjaro: handhelds (ASUS ROG Ally, Zotac Zone, Steam Deck, OrangePi NEO)
-        0002-FOR-UPSTREAM-hid-asus-ally-Add-joystick-LED-ring-sup.patch
-        0003-FOR-UPSTREAM-hid-asus-ally-do-MCY-FW-validation-in-h.patch
-        0004-FOR-UPSTREAM-hid-asus-ally-initial-Ally-X-gamepad-br.patch
-        0005-FOR-UPSTREAM-hid-asus-ally-initial-gamepad-configura.patch
-        0006-FOR-UPSTREAM-hid-asus-ally-add-button-remap-attribut.patch
-        0007-FOR-UPSTREAM-hid-asus-ally-add-gamepad-mode-selectio.patch
-        0008-FOR-UPSTREAM-hid-asus-ally-Turbo-settings-for-button.patch
-        0009-FOR-UPSTREAM-hid-asus-ally-add-vibration-intensity-s.patch
-        0010-FOR-UPSTREAM-hid-asus-ally-add-JS-deadzones.patch
-        0011-FOR-UPSTREAM-hid-asus-ally-add-trigger-deadzones.patch
-        0012-FOR-UPSTREAM-hid-asus-ally-add-anti-deadzones.patch
-        0013-FOR-UPSTREAM-hid-asus-ally-add-JS-response-curves.patch
-        0014-FOR-UPSTREAM-hid-asus-ally-mcu_version-attribute.patch
-        0015-FOR-UPSTREAM-hid-asus-ally-add-calibrations-wip.patch
-        0017-FOR-UPSTREAM-hid-asus-ally-grab-short-press-QAM-on-R.patch
-        0018-FOR-UPSTREAM-hid-asus-ally-disable-wakeup-attribute-.patch
-        0020-MAINTAINED-EXTERNALLY-hid-asus-ally-Separate-trigger.patch
-        0021-MAINTAINED-EXTERNALLY-hid-asus-ally-add-sleep_animat.patch
+        # Handhelds: ASUS ROG Ally, OrangePi NEO, Zotac Zone and Steam Deck, by the
+        # authors each file names, with BigLinux's corrections
+        0002-hid-asus-ally.patch
         0001-iio-imu-bmi270-Match-PNP-ID-found-on-newer-OrangePi-NEO-firmware.patch
-        0001-zotac-zone-hid-initial-impl.patch
-        0002-xpad-gate-the-zotac-zone-PID-behind-if-IS_REACHABLE-.patch
-        0003-tmp-apply-zotac-screen-quirk.patch
-        0005-zone-fix-6.15-rename-del_timer-to-timer_delete.patch
+        0001-zotac-zone.patch
         0001-steam-deck.patch
-        # BigLinux: the Ally driver probes only USB devices and tears down
-        # only the interface being removed
-        0022-HID-asus-ally-probe-only-USB-devices-and-tear-down-p.patch
-        # Open Gaming Collective: every color on the Ally joystick rings, and no
-        # wakeup from a stick on the ROG Xbox Ally X
-        0023-FOR-UPSTREAM-hid-asus-ally-allow-24-bit-intensity.patch
+        # Open Gaming Collective: a stick does not wake the ROG Ally and Xbox Ally X
         0024-FOR-UPSTREAM-USB-quirks-ignore-remote-wakeup-on-the-ROG.patch
-        # BigLinux: Ally gamepad attributes and Zotac Zone fixes
-        0025-HID-asus-ally-fix-the-gamepad-attributes.patch
-        0026-zotac-zone-fix-LEDs-fan-curve-and-removal.patch
         # BigLinux: Intel display and Xe fixes
         0001-drm-i915-vrr-Check-TRANS_PUSH_SEND-after-DSB-commit.patch
         0002-drm-xe-mcr-Wait-for-steering-semaphore-before-lock.patch
         0003-drm-xe-mcr-Sanitize-steer-semaphore-on-resume.patch
         # Schedulers
         0201-block-adios-4.0.0-rc1.patch
-        # BigLinux: ADIOS keeps light programs going beside heavy I/O
-        0210-adios-credit-readers-at-the-read-rate.patch
-        0211-adios-do-not-charge-device-pauses.patch
-        0212-adios-keep-flows-in-order.patch
-        0213-adios-two-millisecond-window.patch
-        0214-adios-give-each-flow-its-own-slot.patch
-        0215-adios-keep-a-paused-drive-supplied.patch
-        0216-adios-learn-from-sound-samples.patch
-        0217-adios-window-follows-latency.patch
         # BigLinux: adjacent TRIM requests crash the kernel
         0218-block-keep-queued-discards-in-the-scheduler.patch
-        # BigLinux: further ADIOS corrections
-        0219-adios-order-without-statistics.patch
-        0220-adios-keep-small-saves-going.patch
-        0221-adios-follow-io-weight-on-hard-disks.patch
-        0222-adios-trace-insertion.patch
-        0223-adios-do-not-hold-back-idle-metadata.patch
-        0202-sched-poc-selector-v3.0.2.patch
+        # BigLinux: light programs keep going beside heavy I/O
+        0219-block-saves-pass-the-throttle.patch
+        0220-adios-light-programs-beside-heavy-io.patch
+        # Memory: min_ttl_ms killed programs that fit in swap, as small memcgs did
+        # not count (by Xiang Liu, posted to linux-mm)
+        0122-mglru-min-ttl-counts-small-memcgs.patch
         # Memory: keep clean page cache and anonymous memory from reclaim while
-        # each is under its floor (le9uo, as XanMod carries it;
+        # each is under its floor (le9uo without vm.clean_min_ratio;
         # vm.workingset_protection)
-        0205-le9uo-working-set-protection-xanmod.patch
+        0205-le9uo-working-set-protection.patch
         # Input: free a closed evdev client after the RCU grace period instead
         # of waiting for it (as Zen carries it)
         0206-evdev-call-rcu-detach-zen.patch
-        # BigLinux: le9uo still shrinks the slab while it protects the LRU
-        0207-le9uo-keep-shrinking-slab.patch
-        # BigLinux: le9uo computes its floors for each node
-        0208-le9uo-compute-floors-per-node.patch
-        # BigLinux: le9uo leaves the reclaim of a cgroup over its limit alone
-        0209-le9uo-only-for-the-whole-machine.patch
+        # Memory: bring kswapd back after it gave up (by David Stevens, posted to
+        # linux-mm), and keep a cgroup with nothing to give from making it give up
+        0224-kswapd-comes-back-after-pressure.patch
+        0225-mglru-move-past-a-barren-cgroup.patch
+        # BigLinux: the dirty limit holds for files which another cgroup wrote first
+        0223-dirty-limit-holds-for-inherited-files.patch
+        # BigLinux: one program's writes do not hold back the others
+        0226-dirty-limit-spares-light-writers.patch
+        0227-background-flush-spares-light-writers.patch
+        0228-light-writers-flush-goes-first.patch
+        0229-dm-crypt-background-writes-queue-apart.patch
+        0230-btrfs-rewrite-waits-do-not-write-first.patch
+        0231-btrfs-uncompressed-data-keeps-its-urgency.patch
+        0232-blk-cgroup-first-writes-submitted-apart.patch
+        # BigLinux: writes of a cgroup that is gone could wait forever under BFQ
+        0236-bfq-leave-the-bio-with-its-cgroup.patch
         # BigLinux: TLB invalidation timeout diagnostics, as merged in 7.4
         0101-drm-xe-Capture-devcoredump-on-TLB-invalidation-timeo.patch
         0102-drm-xe-Log-when-a-timed-out-TLB-invalidation-ack-fin.patch
@@ -148,6 +120,31 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         # on the CPU (as i915 does), not UC. UC cost ~3 s at boot and ~2.5 s
         # on every resume.
         0104-drm-xe-Map-Wa_22016122933-buffers-WC-on-the-CPU-side.patch
+        # BigLinux: MediaTek MT7921 and MT7922 Wi-Fi come back from suspend at once
+        0107-mt7921-reload-firmware-after-power-loss.patch
+        # BigLinux: laptops whose reference clock stops during boot keep the fast clock
+        0108-tsc-survive-a-reference-clock-stop.patch
+        # A large module (amdgpu) took seconds to load: ftrace searched all its symbols for each function
+        0109-ftrace-speed-up-module-enable.patch
+        # Backports, until a stable release brings them: a Radeon RX 9000 crashed the
+        # kernel when the refresh rate changed
+        0110-amd-display-phantom-streams.patch
+        # the microphone of Bluetooth headsets on Intel 7265, 3165, 8260, 8265 and 3168 cards
+        0111-bluetooth-intel-hfp.patch
+        # Plasma could not suspend a machine with a Realtek PCIe card reader
+        0112-rtsx-let-the-machine-suspend.patch
+        # Qualcomm Atheros Wi-Fi stayed connected without data after its firmware restarted
+        0115-ath10k-reconnect-after-firmware-restart.patch
+        # USB network adapters with an RTL8156B found no link
+        0116-r8152-link-detection.patch
+        # some Windows volumes could be read but not written
+        0117-ntfs-partial-last-cluster.patch
+        # BigLinux: mounting after an interrupted balance wrote to freed memory
+        0120-btrfs-unlink-orphan-reloc-root.patch
+        # a killed balance could turn a nearly full disk read-only
+        0121-btrfs-killed-balance-stays-writable.patch
+        # BigLinux: a laptop suspended in the power-saver profile stayed slow after leaving it
+        0123-acpi-thermal-no-limit-without-reduction.patch
         # BigLinux: build the Intel CVS camera bridge, as 7.4 does
         0105-media-i2c-intel-cvs-build-it-with-the-IPU6-driver.patch
         # Backport from 7.4: wake a sleeping laptop panel before reading it
@@ -176,79 +173,64 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
 )
 sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             '7a7aae6b19978e8131960787c1d12beaede28143abb5885ecef5bc9e9104a7ee'
-            'bad4de7eb10b577904d4a0ba695e802374bf320fb7f3d1c8863edc9ef7758444'
+            '8eea28e3d4978bcab21da3123b8717d86effd4a6bdc4d798651461751b4749bd'
             '36b420493e2467b99d7fa0d08cf9dfcd53c635f7fde249a0dbdd5b5db8c8bf62'
             'c21170eba77438abb8b8ab02aeccf16bfb2467a01303509945aa6b3a0fd16d31'
             'cacb08b2f43a9fd09053bffaacc4b7bdf8381772f26e61825fb696ded100af57'
             '512032c6b93fce24254da6cace7bf101c8f7c824761a0f99deed4b7724ac6f3e'
-            'edc2c201fd4ca430da977c3efead0e1d9e115ddd353c7077c1ed2564c42de53c'
-            '22839a08abd926a9dfb322325f94bc7cbcd9d6b4672068e5c51db54a07a830ba'
-            'dfe559cd8bee858f98019d2ef12b9ed37fb469ee7b2dd9697294b310985bdd97'
-            '942a83338dab5df515f4d5e4ce9af3c4f697b05f71da0854b05f6e97b03945a5'
-            'e5fa674557be8d2b2fc313d6bfdb2bd7813aa6b6daf180ebad94088e91139322'
-            '8cd762d9de47cbd5d94a237ba08e760a8a6b8b661a806f6e96cd78f2e72bac54'
-            'bf93f0405110cd2e5e28c4f157701ad3bfc9238be1816a0aa99eab13aad5b0e3'
-            'afb493a383d7a381b469657da9546bb9f8f229e2b04fe2e01aee66c4ae41fb59'
-            '03989773527c0beebddd6233018b934dd28a0de538f0824d38eab99c1f060b09'
-            '6ff9b5ad433c3237d8c09705cea4ca976482ab5b5855ba5fdd839b73e3ff986a'
-            'a4ddeff5a74797c5c8d36790525c4e6849f795b4bd16af41c0ad4aba1ecd9c94'
-            '2d28bd93775f1d322054c2e3c3131c9fff534708cfdf17e7c862a1345c950bb8'
-            '28669c788cd05e3def6f8903ddc002f642fecfb805cd1e0e9e542841b578167b'
-            '0c12fb9f262bf104a10eef9b6ebda099756d251fdfde6266ea799e72da02704f'
-            '8787aaa51e5559169412793534081944908c3a592e4aea53aa8a7351297314cb'
-            '095dd0051a9bdafb5e39456cf49ae3d12d464e5ea9b03044499fba3cc5cd3ce1'
-            '5d5c16d083be67248679ae4e814131f33b5c3b54ac3d6ae41a97166ed5ff7d4a'
-            '09a2b4c6288dd6f44619abe910511f5cecc26e18eb5417c17279db546acc36e2'
+            '3dc8a2cd5c5d24f20a296c6a98f2c128c3d239e7d38ab37227da34c9585a5a45'
             'fc358dd3b574e4f47d25952417107ca0e743d33125ed93866697a266cde9b76e'
-            '864b75469498859f2fdb192e5353a88ca4644d26f45cce3a500a765f44c2ccd3'
-            '3f1f2d2ea4de8b840fbef5c72ab7738f44a459d411be5d38bd8e33a16859ae46'
-            '138684588665b8f651dffb4e75c265a2b81f6bd7a606f75f8fc6814a4a63d3fd'
-            '3d37e1f54290bad1b7a4c5c45046341dc4c1bfc2f8648b7754bf0bd9705b3a35'
-            '6269f2ee864e657bde91ba54fae977226fd44d4b6ec535b896a32a67dc62e8f8'
-            '964dc1d1b5e2e747a92dc650d7000056edef46663b43646669ab9c096f75d2b2'
-            '8e93a671ebbd4d75663b141b3f1a62e7380eb810111e0f5fa813a80ea7d9d957'
-            '7e5c50e2c37e16728da0ff7cabf78cdd9dd6e1d57afc7c1a6ab1629b90bcf6c9'
-            'b388057d6bc67cbebcd07e6f492a0578cbf000eba871574377f80ced4a0f205b'
-            '6e67be0bdc59466329778794d6b21d92e2d0124c2a74af5c93948c8e1ef7a621'
+            '5cfc96fd525808655144d14d411b9014ec9ab838ebdeca2c12901013a3f25c88'
+            '5cc4e6799b1bc0ea5a6f625e1386a844beb518613a2e15c9631997b99da9fd7c'
+            '1bf2fed7803def050d6e292b21d6be5ffb0ee52619b1ded3ac47cecb4487c862'
             'fe292d2262b5fddc7f1dfd284cd28d16d1c3123f2bf536a08c0e53db87b2195d'
             'bf9844f0b7eb3308eed1ab8ab741fcd7bd0ef2bdc9689ee22b133a218ef33f62'
             'e906f3810ef557e60be6db06c3344c6118aa610db6f22a35c816b77ed0d1aad2'
             '0c90d7647a6222cf8ef3b45defb25cbbcebe9e9898bd6da6919295ef00669271'
-            'd6fedd5da075e53a5392aff426cd7483a65b24e662fae9dbf7707a42e6f972c9'
-            'f991166b7538be77cbe97ed9e6d0c572a0b2e50b0ea515b98ce4088d089e9e67'
-            'c272204e28ff57ec8d88ae3bbc55cfd72bf92e9fdc07e9dfa83e49834acc2ee1'
-            '911037b7f870fb8596ed9e53b9bdab875caddd34a2c415fe7b42be703e233bfd'
-            '55fdcddc38ef64ad030d6815c7345e0ddda39ac03ce9fb28fcd00f68ae7e1a05'
-            '6b3647402d1ab180ba8752f2ff8e13acddf1d9ae3b300d01597830d0d61ce5e5'
-            '70f9270b3a32cc7d3fb5c7cf4574212167b6ed8cc0e3e78d7dfb0d2f4225d16e'
-            'c222c72f21c54d841c4cd722453259ea4ca473fe39b712e3dd20ddf5e1f81b6b'
             '0d3e98ef88a8a50ad40366da58e416b589020becce4c7f9d461ff2f94582c04f'
-            '1bf2f9cbdf2bdd0a8b8fac07773d0e0442f8291f28f3a161efcf36c31293174e'
-            'fef5b38f4c424ab85344f75ae6ca8cee892049555890bc8761719006e51f226f'
-            '0214a9fe218a16f20be8814ae940c9b25e0e93bbd1c2c733f1280902af95e0ae'
-            '1c88ea62da96d09af49eab3f248b8f4c5577d97ccc12cbdddcdf5f0edfcc6558'
-            '4f42374958fb7dda2d35f1fbd95ee85bf1c281358b858f3b8b2cce569f16f6d0'
-            'c22730f2c67d86ed8bf20a2873652140eef60a87303678b20da0091b2a5f4658'
-            'aa29f4aeb9bfd617bd8cc52789151f10d3b7350af54cd564e38a8f2bd6345f8c'
+            'a4f92fffaad9a5c867b7ed3176947458ca472cf03b2cdb844db3fb251f57e7df'
+            '559b2d2a41dad98231f2e1c263afcf9da954c2915cff4c1b5e5ac802360f3ad7'
+            'bcbcdc44cbd7cf86df9cab1a4d665e5f979a3292cfac1da1608efcb3939b2fa7'
+            '8d761f1109560bc889414ed21d24c711bc13993725e864ac770426d6c93bc8d7'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
-            'e99d1aa9b7daccaffd4d106151217e708c714ae81826a3691db5bafbf2efdc9c'
-            'ed476278a53373dead74d03d61c26f9d3618dc4abc70a4c9c95903b7d473c5e5'
-            '4ba6d4e3a2008bd9e45a7945f407aa6b4f0ae4b891c67001353ba0c8e084b052'
+            'a0ede79b0c314f383787047a32918dce8b8683a870a6fa80232e3f96e00eae5b'
+            '6615d2d0fbcfb89963e27ff36ac6ea00873f7a7e93445b1981d14a8be4bc74c2'
+            'c80bea31e79449668d1f302adc18b18b5d4a5f5102d9a402577b32e81f774d65'
+            'eb7333775391ef42fc50929561bfa9b7ce9102aa7ef3a82c3676c02bf036f18a'
+            '0047e4afa19ac0dc8fd70562c4b1cc2e5c4dda0f66864f4fe555b7e2f2f0c18d'
+            '9f28ded6bce38743ab917ed630e4e70151ea64f20f5d96086c92c01400c95702'
+            '2764a2d2541d6a3504648021bab23f0a8476f10f420a6cf385c4667a73ddb7cf'
+            '151e67516deec93b3ac766593eaf567d7f16af24be812c8cd129bfbbe0ad7d26'
+            'ee9f3037a0a5738e0df367feccb0dae1e682fef0624e4f7b5446133d801d2586'
+            'd5f02d7095397e134d105fc6be04cc24794066544e29b231a8572d16b4a8cb7b'
+            'acb9bf089528dc264bd2b63dc64780688e93f82f5bd65c523e61fcf3cdfc7870'
             '2be168d368bf9b09e4c0134b1843d404cc90b4d4d6b244680c37e668b86fc520'
             '0e1d28f5faeb8c4fc083f5c8b5c61026f6edf440618786848bdcb65687f4a711'
             '423c9a165c591b0e8da5851b32253089f3be025b0ab8dfb76cd598af2e07b0e5'
+            '82645328b830057317c065cfc14637b81ce103a610e6c8cdec682ebe944f7d13'
+            '349f1674454348afd014380e4361d25dedd943b9a2772dc828ad5dd3b853a9a4'
+            '5f86c0f1cc7e9e92367333a364fa07b80406cf5c7da982f03f9cebe685648ec3'
+            '5c03988b408352e80431f4e359463629c7572efe2783deb3ee9b6b1799e59219'
+            '93f953920f5a6da9e4c5b9cadd3ab80f18ad5aeba68edfb8edf73e18c544e1af'
+            '6f8badffa4aae4959b96c6a84b809aec3e8b9576a8bda285395a4d58427435f5'
+            'f0cbb23c5f8073439b54a33e2cb2dd7dfb85f33fdbfb03ad3635886d253bc651'
+            'c226c00d5a2e5928f54503129180bc0a638c4f665bd9c12e84e07e201937ad2a'
+            'a9156bf02709e2263e3b0f2e4572be06251dabff5be78e652f4ea606158b0d0b'
+            'fed777b513973a0d5f40379036baca3ace4224e829ce87db76d86ffd5a3b126b'
+            'cc978f1c2b5003050b1233c77514fbbb77288691769e506f9e117f683553d23f'
+            'ad1cd408070048f52128834fe0173b4a81ab4fcca2c2d6fa12e084114d07a772'
             'eee2bb45f78f4cb376087a36c329469ac89ab8feab74154a8a3da3813acdcfed'
             'c87192c66ac36da4ea1d0505c9f94eb25d89ed0cc16444f9e0a298f926952bc8'
             'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
             'b5930bcb47feee11f308d41ff36ac60b93311e000368d7735bd09420f6cb5ee6'
-            '2b13613ab593b6085651859cba84bcb230ea1b6908bf0d0c28bfb2324e47ef46'
-            'c55880bbd4e7580c8c8b469ffa4ab1e57ee1df1809cdcc42731b44d8a91bd946'
+            'a04dadf316f8bad5a36311327965f8f43b551fc5d409ae9b853529aa434ac060'
+            '12d0b522659f4ee0bb60cfbe497f659b47ddc9a39b99b01e012123437671583b'
             '492642df8c4e07919176e4117240b0e22c8add30bca3eca12d5ed10a82394084'
             '1690c1a8f0ef4cdfd728f36bf8b29eefdcd16086b5c8bc3607ab0ef7bca5eed8'
             '8dd1e40204722c47b9f51b3960e77bd6d2d74f8c0d3b6f317aac539477bdb3e9'
             '9c2688ecd5ea87c784ee9634851d1d6ee18e4c19cc6fd1e4298e572682b3b7f3'
-            '955ec2cef0fc7388810de6426dddc0f8e928ca6c8c231c2d76bcb616aed6be95'
+            '57e9210e4f9b60ec2c2f5c2017308627bec3952c1e8426672fdfa5371da81d9c'
             'cfde1fe6679be132404e2871405fd2cc451f7c87b1fc052492015c88c37f1647'
             '5b9b49cc8f9321231c22733d06d76c7f3fcbffb666718f7f09fd66e8e1ec970d'
             'cc9c607fc55af1501e6b32b9ba100e1800789711da029355818c51752f3554ad')
@@ -275,12 +257,8 @@ _required_options=(
   CONFIG_CC_IS_CLANG=y
   CONFIG_LTO_CLANG_THIN=y
   CONFIG_AUTOFDO_CLANG=y
-  CONFIG_SCHED_POC_SELECTOR=y
   CONFIG_MQ_IOSCHED_ADIOS=y
   CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y
-  CONFIG_ANON_MIN_RATIO=15
-  CONFIG_CLEAN_LOW_RATIO=15
-  CONFIG_CLEAN_MIN_RATIO=0
   CONFIG_HZ_1000=y
   CONFIG_PREEMPT_DYNAMIC=y
   CONFIG_SCHED_CLASS_EXT=y
@@ -292,6 +270,9 @@ _required_options=(
   CONFIG_SYSTEM_TRUSTED_KEYS='"certs/biglinux-secureboot-signing.pem"'
   CONFIG_KMALLOC_PARTITION_TYPED=y
   '# CONFIG_SLAB_MERGE_DEFAULT is not set'
+  CONFIG_NR_CPUS=512
+  '# CONFIG_XEN_PV is not set'
+  CONFIG_SWIOTLB_DEFAULT_SIZE_MB=32
 )
 
 prepare() {
@@ -385,7 +366,7 @@ check() {
 }
 
 _package() {
-  pkgdesc="The BigLinux kernel and modules: ADIOS, POC, Clang ThinLTO and Intel Xe fixes"
+  pkgdesc="The BigLinux kernel and modules: ADIOS, Clang ThinLTO and Intel Xe fixes"
   depends=(
     'coreutils'
     'initramfs'
@@ -396,10 +377,13 @@ _package() {
     'scx-scheds: to use sched-ext schedulers'
     'wireless-regdb: to set the correct wireless channels of your country'
   )
+  # Manjaro dropped the 390xx driver: its module, tied to one kernel release,
+  # would hold every update back.
+  replaces=("$pkgbase-nvidia-390xx")
   # Signed with a key the BigLinux CA certified: an older big-secureboot
   # never asks for the CA, and with Secure Boot on shim would refuse this
   # kernel.
-  conflicts=('big-secureboot<1.3.0')
+  conflicts=('big-secureboot<1.3.0' "$pkgbase-nvidia-390xx")
   provides=(
     KSMBD-MODULE
     NTSYNC-MODULE

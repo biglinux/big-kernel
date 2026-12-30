@@ -1,0 +1,51 @@
+From: Linmao Li <lilinmao@kylinos.cn>
+Date: Mon, 21 Dec 2026 10:40:59 +0800
+Subject: [PATCH] Revert "r8152: Use BMSR to detect the link state"
+
+This reverts commit 85b4bc79dde77aadda0929a22f3532b208a3e1f8.
+
+With that commit, the carrier of an RTL8156B never comes up: the link
+partner sees the link, but the interface stays NO-CARRIER. The commit
+turns the carrier on only when BMSR_LSTATUS is set, and PLA_PHYSTATUS
+only triggers a recheck, so the carrier stays off if BMSR keeps
+reporting link down. The reporter confirmed that reverting the commit
+on top of 6.18.68 restores the link.
+
+This brings back the unknown speed that the first query after link up
+can report, which is less severe than losing the link.
+
+Fixes: 85b4bc79dde7 ("r8152: Use BMSR to detect the link state")
+Cc: stable@vger.kernel.org
+Reported-by: Vladimir Timofeenko <vladimir@vtimofeenko.com>
+Closes: https://lore.kernel.org/netdev/7069e172-9bbb-4043-9474-fabb27681101@vtimofeenko.com/
+Signed-off-by: Linmao Li <lilinmao@kylinos.cn>
+---
+diff --git a/drivers/net/usb/r8152.c b/drivers/net/usb/r8152.c
+index d3bb7ee9c9bf..2077ddfa5eb0 100644
+--- a/drivers/net/usb/r8152.c
++++ b/drivers/net/usb/r8152.c
+@@ -6958,8 +6958,11 @@ static void set_carrier(struct r8152 *tp)
+ {
+ 	struct net_device *netdev = tp->netdev;
+ 	struct napi_struct *napi = &tp->napi;
++	u16 speed;
++
++	speed = rtl8152_get_speed(tp);
+ 
+-	if (r8152_mdio_read(tp, MII_BMSR) & BMSR_LSTATUS) {
++	if (speed & LINK_STATUS) {
+ 		if (!netif_carrier_ok(netdev)) {
+ 			tp->rtl_ops.enable(tp);
+ 			netif_stop_queue(netdev);
+@@ -6985,11 +6988,6 @@ static void set_carrier(struct r8152 *tp)
+ 			tasklet_enable(&tp->tx_tl);
+ 			netif_info(tp, link, netdev, "carrier off\n");
+ 		}
+-
+-		if (rtl8152_get_speed(tp) & LINK_STATUS) {
+-			set_bit(RTL8152_LINK_CHG, &tp->flags);
+-			schedule_delayed_work(&tp->schedule, 0);
+-		}
+ 	}
+ }
+ 

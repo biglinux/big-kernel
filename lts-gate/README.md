@@ -32,9 +32,7 @@ with KVM, run by a systemd timer every half hour:
    a module's init only after accepting its signature and symbols. Modules
    that depend on one of those (nvidia-drm on nvidia) are checked by
    `depmod -e` against the headers' `Module.symvers`, and every module's
-   vermagic and signer by `modinfo`. nvidia-390xx gets only these checks:
-   its blob has no IBT landing pads, and on a CPU that enforces them its
-   init oopses even without a GPU (its users boot with `ibt=off`).
+   vermagic and signer by `modinfo`.
 5. When all of it passes, it asks Repo Management, through its promote API,
    to move to stable in one request exactly the versions testing holds of the
    series, with each metapackage whose `linux-big*` dependencies stable holds

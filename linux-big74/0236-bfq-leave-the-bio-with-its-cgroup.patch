@@ -1,0 +1,51 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Mon, 28 Dec 2026 12:20:00 -0300
+Subject: [PATCH] bfq: leave the bio with the cgroup that was charged for it
+
+When the cgroup of a bio is gone, bfq_bio_bfqg() uses the group of the
+nearest ancestor which is online, and moves the bio there as well. When
+the request is inserted, the bio has been through the ->throttle() of
+blk-iolatency, which took a slot in the group it left. Its completion
+looks up the group in bio->bi_blkg, so that slot is never given back.
+Once io.latency has scaled the group down to one request, the writes it
+still has wait forever, and with them sync, umount and every new mount of
+the filesystem: they were found after 50 minutes with nothing in flight
+on the disk.
+
+It takes an application that ends with data yet to be written while a
+target of another cgroup is missed: its group goes away while the bio
+sleeps in ->throttle().
+
+BFQ only needs the group, which it holds a reference on. The blkg of
+the bio pins its ancestors, so leave bio->bi_blkg alone.
+
+Fixes: 075a53b78b81 ("bfq: Make sure bfqg for which we are queueing requests is online")
+---
+--- a/block/bfq-cgroup.c
++++ b/block/bfq-cgroup.c
+@@ -609,20 +609,20 @@ struct bfq_group *bfq_bio_bfqg(struct bf
+ 	struct blkcg_gq *blkg = bio->bi_blkg;
+ 	struct bfq_group *bfqg;
+ 
++	/*
++	 * The bio itself stays with its blkg: blk-iolatency and blk-iocost
++	 * charge that one and settle with bio->bi_blkg when the bio completes.
++	 */
+ 	while (blkg) {
+ 		if (!data_race(blkg->online)) {
+ 			blkg = blkg->parent;
+ 			continue;
+ 		}
+ 		bfqg = blkg_to_bfqg(blkg);
+-		if (bfqg->pd.online) {
+-			bio_associate_blkg_from_css(bio, &blkg->blkcg->css);
++		if (bfqg->pd.online)
+ 			return bfqg;
+-		}
+ 		blkg = blkg->parent;
+ 	}
+-	bio_associate_blkg_from_css(bio,
+-				&bfqg_to_blkg(bfqd->root_group)->blkcg->css);
+ 	return bfqd->root_group;
+ }
+ 

@@ -783,7 +783,7 @@
     <rect x="580" y="408" width="196" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
     <text x="678" y="437" text-anchor="middle">le9uo protection</text>
     <rect x="790" y="408" width="156" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
-    <text x="868" y="437" text-anchor="middle">POC selector</text>
+    <text x="868" y="437" text-anchor="middle">Secure Boot</text>
     <rect x="960" y="408" width="136" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>
     <text x="1028" y="437" text-anchor="middle">ADIOS I/O</text>
     <rect x="580" y="466" width="172" height="44" rx="22" fill="#ffffff" fill-opacity="0.06" stroke="url(#brand)" stroke-width="2"/>

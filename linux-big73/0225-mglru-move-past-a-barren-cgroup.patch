@@ -1,0 +1,36 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Sat, 26 Dec 2026 07:20:00 -0300
+Subject: [PATCH] mm: mglru: move past a memcg that gave nothing
+
+Global reclaim walks the memcgs of the oldest generation, and the others
+are reached only once that generation is empty. shrink_one() left a memcg
+in it even when nothing could be reclaimed from it. When that memcg is the
+last of its generation and all of its pages are in use, every run of kswapd
+meets only it. After 16 such runs, which take a few milliseconds, kswapd
+gives up, and programs have to reclaim for themselves although other memcgs
+hold gigabytes of clean page cache.
+
+Rotate it, as is done for a memcg that is too small, except at DEF_PRIORITY:
+a pass there looks at a few pages, which says nothing about the rest.
+---
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -5296,10 +5296,16 @@
+ 	if (need_rotate && mem_cgroup_online(memcg))
+ 		return MEMCG_LRU_YOUNG;
+ 
+-	if (!need_rotate && lruvec_is_sizable(lruvec, sc, sc->priority))
++	/*
++	 * The walk does not reach the younger memcgs while an older one stays,
++	 * so a memcg that gave nothing stays only at DEF_PRIORITY, which scans
++	 * too few pages to tell.
++	 */
++	if (!need_rotate && lruvec_is_sizable(lruvec, sc, sc->priority) &&
++	    (sc->nr_reclaimed > reclaimed || sc->priority == DEF_PRIORITY))
+ 		return 0;
+ 
+-	/* one retry if offlined or too small */
++	/* one retry if offlined, too small or barren */
+ 	return READ_ONCE(lruvec->lrugen.seg) != MEMCG_LRU_TAIL ?
+ 	       MEMCG_LRU_TAIL : MEMCG_LRU_YOUNG;
+ }
