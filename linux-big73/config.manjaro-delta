@@ -26,6 +26,15 @@ CONFIG_RUST	y	n	upstream allows no Rust with BTF and ThinLTO; 7.3 builds the C b
 CONFIG_BLK_ERROR_INJECTION	y	n	debug option, kept off
 CONFIG_NTFS_DEBUG	y	n	debug option, kept off
 
+CONFIG_ARCH_SUPPORTS_KMAP_LOCAL_FORCE_MAP	n	y	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
+CONFIG_CPUMASK_OFFSTACK	y	n	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
+CONFIG_MAXSMP	y	n	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
+CONFIG_NODES_SHIFT	10	6	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
+CONFIG_NR_CPUS	8192	512	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
+CONFIG_NR_CPUS_DEFAULT	8192	64	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
+CONFIG_NR_CPUS_RANGE_BEGIN	8192	2	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
+CONFIG_NR_CPUS_RANGE_END	8192	512	up to 512 CPUs instead of 8192: 1 KB less in each thread and 1 MB less in tables
+
 CONFIG_DEFAULT_HOSTNAME	"manjaro"	"biglinux"	BigLinux's name
 
 CONFIG_DUMMY_CONSOLE_COLUMNS	160	80	kernel default 80x25; only the console before the first framebuffer
