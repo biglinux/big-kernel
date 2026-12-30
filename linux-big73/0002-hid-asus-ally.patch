@@ -48,7 +48,7 @@ and built, not tried on an Ally.]
  obj-$(CONFIG_HID_BETOP_FF)	+= hid-betopff.o
 --- /dev/null
 +++ b/drivers/hid/hid-asus-ally.c
-@@ -0,0 +1,2239 @@
+@@ -0,0 +1,2242 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + *  HID driver for Asus ROG laptops and Ally
@@ -338,6 +338,7 @@ and built, not tried on an Ally.]
 +	 * index: [mode]
 +	 */
 +	struct btn_mapping key_mapping[xpad_mode_mouse];
++	u16 mapped_pairs[xpad_mode_mouse]; /* sent once, a bit per btn_pair_index */
 +	/*
 +	 * index: left, right
 +	 * max: 100
@@ -1008,8 +1009,10 @@ and built, not tried on an Ally.]
 +
 +	/* The other modes come with keys of their own: leave those nobody mapped. */
 +	if (ally_cfg->mode != xpad_mode_game &&
-+	    !(btn1->button | btn1->macro | btn2->button | btn2->macro))
++	    !(btn1->button | btn1->macro | btn2->button | btn2->macro) &&
++	    !(ally_cfg->mapped_pairs[mode] & BIT(btn_pair)))
 +		goto end;
++	ally_cfg->mapped_pairs[mode] |= BIT(btn_pair);
 +
 +	_btn_pair_to_hid_pkt(ally_cfg, btn_pair, btn1, btn2, hidbuf, FEATURE_ROG_ALLY_REPORT_SIZE);
 +	ret = asus_dev_set_report(hdev, hidbuf, FEATURE_ROG_ALLY_REPORT_SIZE);

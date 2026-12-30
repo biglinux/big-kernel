@@ -23,12 +23,27 @@ with other schedulers they only get their turn in the throttle sooner. A
 synchronous write would not do: BFQ could raise the weight of the
 flusher over that of readers.
 
+Within a program ADIOS still sorts them after what is synchronous, so a
+synchronous write does not merge into one of them.
+
 A wb is light when what it has dirty, has under writeback and wrote in
 the last seconds fits in a sixteenth of the room that is left: 24 MB at
 the background threshold and 8 MB at the limit, for a limit of 512 MB.
 Without the last part each of 48 full-speed streams holds little enough
 to pass.
 ---
+--- a/block/adios.c
++++ b/block/adios.c
+@@ -1385,7 +1385,8 @@ static bool adios_allow_merge(struct req
+ {
+ 	int cgid = adios_cgroup(adios_bio_css(bio), NULL);
+ 
+-	if (op_writes_first(bio->bi_opf) && !op_writes_first(rq->cmd_flags))
++	if ((op_writes_first(bio->bi_opf) && !op_writes_first(rq->cmd_flags)) ||
++	    (op_is_sync(bio->bi_opf) && !op_is_sync(rq->cmd_flags)))
+ 		return false;
+ 	return adios_rq(rq)->id == adios_flow_id(cgid) &&
+ 	       adios_rq(rq)->cls == adios_class(bio->bi_opf, bio->bi_ioprio);
 --- a/fs/ext4/page-io.c
 +++ b/fs/ext4/page-io.c
 @@ -426,6 +426,8 @@ static void io_submit_init_bio(struct ex
