@@ -1,0 +1,37 @@
+From: Bruno Gonçalves <bigbruno@gmail.com>
+Date: Wed, 30 Dec 2026 12:00:00 -0300
+Subject: [PATCH] ACPI: processor: thermal: set no limit when there is no
+ reduction
+
+The limit of the cooling device is a share of cpuinfo.max_freq, which
+amd-pstate and intel_pstate lower to the nominal frequency while boost is
+off. Every resume sets the cooling state again. With boost off at that
+moment, state 0 leaves the nominal frequency as the limit, and it stays
+when boost is back.
+
+A laptop with a Ryzen 7 5700U that is suspended in the power-saver profile
+and goes to balanced after the resume keeps scaling_max_freq at 1801000 of
+4373858, and 41 % of its speed on one core, until the next suspend.
+
+Ask for no limit in state 0, as processor_perflib does for _PPC 0.
+---
+--- a/drivers/acpi/processor_thermal.c
++++ b/drivers/acpi/processor_thermal.c
+@@ -97,8 +97,15 @@ static bool cpufreq_update_thermal_limit
+ 	if (!policy)
+ 		return false;
+ 
+-	max_freq = (policy->cpuinfo.max_freq *
+-		(100 - reduction_step(cpu) * cpufreq_thermal_reduction_pctg)) / 100;
++	/*
++	 * cpuinfo.max_freq is the nominal frequency while boost is off: all of
++	 * it would still be a limit once boost is back.
++	 */
++	if (reduction_step(cpu))
++		max_freq = (policy->cpuinfo.max_freq *
++			(100 - reduction_step(cpu) * cpufreq_thermal_reduction_pctg)) / 100;
++	else
++		max_freq = FREQ_QOS_MAX_DEFAULT_VALUE;
+ 
+ 	ret = freq_qos_update_request(&pr->thermal_req, max_freq);
+ 	if (ret < 0) {

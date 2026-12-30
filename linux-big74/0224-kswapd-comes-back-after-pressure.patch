@@ -1,0 +1,35 @@
+From: David Stevens <stevensd@google.com>
+Date: Wed, 16 Dec 2026 14:46:58 -0800
+Subject: [PATCH] mm/page_alloc: always clear kswapd hopeless when above
+ wmark
+
+When freeing memory pushes a zone above the high watermark, always
+clear kswapd hopeless state (instead of only doing the clear on
+multi-node systems). This allows kswapd to wake up immediately the next
+time the low wmark is breached, instead of needing to wait until the min
+wmark is hit.
+
+Signed-off-by: David Stevens <stevensd@google.com>
+Link: https://github.com/linux-mm/linux-mm/pull/7173
+---
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -2957,14 +2957,11 @@
+ 		clear_bit(ZONE_BELOW_HIGH, &zone->flags);
+ 
+ 		/*
+-		 * Assume that memory pressure on this node is gone and may be
+-		 * in a reclaimable state. If a memory fallback node exists,
+-		 * direct reclaim may not have been triggered, causing a
+-		 * 'hopeless node' to stay in that state for a while.  Let
+-		 * kswapd work again by resetting kswapd_failures.
++		 * Assume that memory pressure is gone and this node may be in
++		 * a reclaimable state. Let kswapd start the next time we fall
++		 * below the low wmark by resetting kswapd_failures.
+ 		 */
+-		if (kswapd_test_hopeless(pgdat) &&
+-		    num_node_state(N_MEMORY) > 1)
++		if (kswapd_test_hopeless(pgdat))
+ 			kswapd_clear_hopeless(pgdat, KSWAPD_CLEAR_HOPELESS_PCP);
+ 	}
+ 	return ret;
