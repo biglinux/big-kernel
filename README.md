@@ -814,7 +814,7 @@ big-kernel/
 - [x] Built ready for AutoFDO
 - [ ] Validation on Intel (Arrow Lake) and AMD (Zen 2) machines, and with NVIDIA DKMS
 - [x] **linux-big-lts**: the long-term series, kept for a year (7.3), tested in a Secure Boot VM and promoted to stable automatically
-- [x] The 15 kernel modules Manjaro builds for its kernels, kept in step automatically
+- [x] 13 of the 15 kernel modules Manjaro builds for its kernels, kept in step automatically
 - [x] Handheld and gaming laptop patches from the Open Gaming Collective, and seven more modules: OpenRazer, TUXEDO, xone, xpadneo, evdi, nct6687d, hid-tmff2
 - [x] HDMI 2.1 VRR and FRL (merged in 7.4, with the Open Gaming Collective's fixes), in the current series only, never in the long-term one
 - [ ] The Open Gaming Collective's VRR through DisplayPort-to-HDMI adapters, once ported to 7.4

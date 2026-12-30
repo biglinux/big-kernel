@@ -195,12 +195,12 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'f408b20529e98d03e43802f3c9e329135824e9330626d8d5b60f481262530db9'
             'a0ede79b0c314f383787047a32918dce8b8683a870a6fa80232e3f96e00eae5b'
             '6615d2d0fbcfb89963e27ff36ac6ea00873f7a7e93445b1981d14a8be4bc74c2'
-            'be3c249cf59fd5cbfad402f22524557cf4e7531397482cea52549b2eca7ba2f7'
+            'c80bea31e79449668d1f302adc18b18b5d4a5f5102d9a402577b32e81f774d65'
             'eb7333775391ef42fc50929561bfa9b7ce9102aa7ef3a82c3676c02bf036f18a'
             '0047e4afa19ac0dc8fd70562c4b1cc2e5c4dda0f66864f4fe555b7e2f2f0c18d'
             '24085f1c8b5d03156dac7364c4992cc7d8d39a87763cb7f9af9f0b838ebfd6a6'
             '2764a2d2541d6a3504648021bab23f0a8476f10f420a6cf385c4667a73ddb7cf'
-            'a262cd5dc7d42a3ef8bfc5aeccd167681121dcb1af93b9320a247b2f4bbef78d'
+            '151e67516deec93b3ac766593eaf567d7f16af24be812c8cd129bfbbe0ad7d26'
             'ee9f3037a0a5738e0df367feccb0dae1e682fef0624e4f7b5446133d801d2586'
             'd5f02d7095397e134d105fc6be04cc24794066544e29b231a8572d16b4a8cb7b'
             'acb9bf089528dc264bd2b63dc64780688e93f82f5bd65c523e61fcf3cdfc7870'
@@ -377,12 +377,12 @@ _package() {
     'scx-scheds: to use sched-ext schedulers'
     'wireless-regdb: to set the correct wireless channels of your country'
   )
-  # Signed with a key the BigLinux CA certified: an older big-secureboot
-  # never asks for the CA, and with Secure Boot on shim would refuse this
-  # kernel.
   # Manjaro dropped the 390xx driver: its module, tied to one kernel release,
   # would hold every update back.
   replaces=("$pkgbase-nvidia-390xx")
+  # Signed with a key the BigLinux CA certified: an older big-secureboot
+  # never asks for the CA, and with Secure Boot on shim would refuse this
+  # kernel.
   conflicts=('big-secureboot<1.3.0' "$pkgbase-nvidia-390xx")
   provides=(
     KSMBD-MODULE

@@ -13,12 +13,12 @@ data written. Beside them, one of ten small saves with fsync took over
 0.8 to 1.1 s on a SATA SSD, now 0.41 to 0.49 s, and as many links get
 done.
 
-Start it without REQ_SYNC, as WB_SYNC_NONE, where a write or a page fault
-waits. btrfs_start_ordered_extent() still starts whatever
-that left dirty, so nothing waits for pages that nobody writes. The
-price is for a program that rewrites such data beside another one that
-writes a lot: it waits for its share of the disk, as for the rest of
-what it writes.
+Start it without REQ_SYNC, as WB_SYNC_NONE, where a write or a page
+fault waits. btrfs_start_ordered_extent() still starts whatever that
+left dirty, so nothing waits for pages that nobody writes. The price is
+for a program that rewrites such data beside another one that writes a
+lot: it waits for its share of the disk, as for the rest of what it
+writes.
 ---
 --- a/fs/btrfs/file.c
 +++ b/fs/btrfs/file.c

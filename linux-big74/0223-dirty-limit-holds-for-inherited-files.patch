@@ -22,12 +22,13 @@ ext4, over a limit of 512 MB. A program that changed 64 KB of its own ten
 times a second beside them waited for up to 3.9 s on Btrfs. On a desktop
 the OOM killer then went through the session.
 
-When the global limit paces the task, start the flusher of the owner too,
-and take the exit only if its wb is as good as clean as well. Both wbs write to the
-same bdi, so a server that does not respond still holds back nobody but
-its own writers. With this the VM stays at 518 MB. The other program waits
-0.14 s at most, but up to 2.1 s when its own file was left by a cgroup
-which is gone too: the parent then owns all of them.
+When the global limit paces the task, start the flusher of the owner
+too, and take the exit only if its wb is nearly clean as well. Both wbs
+write to the same bdi, so a server that does not respond still holds
+back nobody but its own writers. With this the VM stays at 518 MB. The
+other program waits 0.14 s at most, but up to 2.1 s when its own file
+was left by a cgroup which is gone too: the parent then owns all of
+them.
 ---
 --- a/mm/page-writeback.c
 +++ b/mm/page-writeback.c
