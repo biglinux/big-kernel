@@ -519,7 +519,6 @@ Every series has the same set; the table names the modules of 7.3.
 | `linux-big73-nvidia-open` | NVIDIA, Turing (GTX 16xx, RTX 20) and newer, open modules |
 | `linux-big73-nvidia` | NVIDIA, Turing and newer, proprietary modules |
 | `linux-big73-nvidia-580xx-open`, `linux-big73-nvidia-580xx` | NVIDIA 580xx: Maxwell, Pascal and Volta (GTX 750, 900, 10xx) |
-| `linux-big73-nvidia-390xx` | NVIDIA 390xx: Fermi (GTX 400, 500) |
 | `linux-big73-virtualbox-host-modules` | running VirtualBox virtual machines |
 | `linux-big73-zfs` | the ZFS file system |
 | `linux-big73-vhba-module` | virtual CD/DVD drives (CDEmu) |
@@ -545,6 +544,9 @@ Down to `tp_smapi`, this is the set Manjaro builds for each of its kernels, less
   and out of NVIDIA's support since 2024. Those cards stay on nouveau, or take
   `nvidia-470xx-dkms` from the Big Driver Manager interface.
 
+There is no `nvidia-390xx`, for Fermi (GTX 400 and 500): the driver does not
+support X.Org 26.1, and Manjaro dropped it. Those cards use nouveau.
+
 `linux-big-bbswitch` and `linux-big-nvidia-470xx` were published before they
 were dropped. Each depends on one exact linux-big, so on a machine that has
 either one installed it holds every later linux-big back: remove it (on a
@@ -565,15 +567,13 @@ A few of the modules need something more:
   (`displaylink` from the AUR) brings the rest.
 - **nct6687d** and **hid-tmff2** blacklist the in-kernel driver they replace
   (`nct6683`, `hid_thrustmaster`).
-- **nvidia-390xx** does not load on a processor with Indirect Branch Tracking
-  (IBT: Intel 11th generation and newer) unless the kernel starts with
-  `ibt=off`. NVIDIA's closed code predates IBT, so the kernel stops it and logs
-  `Missing ENDBR`. `grep -w ibt /proc/cpuinfo` prints something when the
-  processor has it. In that case add `ibt=off` to `GRUB_CMDLINE_LINUX_DEFAULT`
-  in `/etc/default/grub`, run `sudo update-grub` and restart. This turns that
-  protection off for the whole kernel, so do not add `ibt=off` on other machines.
-  **broadcom-wl** also carries closed code from before IBT and may need the
-  same; that has not been tested on a Broadcom card.
+- **broadcom-wl** carries closed code from before Indirect Branch Tracking (IBT:
+  Intel 11th generation and newer) and may not load on a processor that has it;
+  that has not been tested on a Broadcom card. The kernel then logs
+  `Missing ENDBR`, and `grep -w ibt /proc/cpuinfo` prints something. In that case
+  add `ibt=off` to `GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub`, run
+  `sudo update-grub` and restart. This turns that protection off for the whole
+  kernel, so do not add `ibt=off` on other machines.
 
 They are built with dkms from the driver packages in Manjaro's repositories —
 no driver code lives here — and each one depends on one exact kernel and

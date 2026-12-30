@@ -374,7 +374,10 @@ _package() {
   # Signed with a key the BigLinux CA certified: an older big-secureboot
   # never asks for the CA, and with Secure Boot on shim would refuse this
   # kernel.
-  conflicts=('big-secureboot<1.3.0')
+  # Manjaro dropped the 390xx driver: its module, tied to one kernel release,
+  # would hold every update back.
+  replaces=("$pkgbase-nvidia-390xx")
+  conflicts=('big-secureboot<1.3.0' "$pkgbase-nvidia-390xx")
   provides=(
     KSMBD-MODULE
     NTSYNC-MODULE
