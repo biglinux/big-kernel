@@ -298,7 +298,7 @@ when a stable release fixes the same fault. `0114` and `0119` come from CachyOS,
 | `0121-btrfs-killed-balance-stays-writable` | a balance that was killed while it waited for metadata space, or did not get it there, turned a nearly full Btrfs disk read-only |
 | `0122-mglru-min-ttl-counts-small-memcgs` | an application that used more memory than the machine has could be killed while swap still had room (Xiang Liu, posted to linux-mm) |
 | `0123-acpi-thermal-no-limit-without-reduction` | an AMD laptop suspended in the power-saver profile stayed at the processor's base frequency after leaving the profile, until the next suspend |
-| `0124-i915-lowest-clock-is-rpe` | the graphics of Skylake to Comet Lake processors stayed at their lowest clock in light 3D programs: on an HD 620, 15 to 108 % more frames in six scenes of glmark2, with the same power on the idle desktop |
+| `0124-i915-lowest-clock-is-rpe` | the graphics of Skylake to Comet Lake processors stayed at their lowest clock in light 3D programs: on an HD 620 at 450 MHz, 15 to 108 % more frames in six scenes of glmark2, one of them for 28 % more energy a frame, and the same power on the idle desktop |
 
 ---
 

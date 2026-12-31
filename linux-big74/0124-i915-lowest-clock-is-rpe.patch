@@ -3,38 +3,38 @@ Date: Thu, 31 Dec 2026 12:00:00 -0300
 Subject: [PATCH] drm/i915/rps: use RPe as the lowest clock on Skylake to Comet
  Lake
 
-The clock rises only when the GPU is more than 95 % busy in a window. A
-program that waits for each frame leaves small gaps, so the clock stays
-at the minimum with the GPU never in RC6.
+Apart from the boost for a client that waits on a request, the clock
+rises only when the GPU is more than 95 % busy. Light programs keep an HD
+620 50 to 85 % busy in six scenes of glmark2, and the clock stays at the
+minimum of 300 MHz.
 
-On an HD 620 the minimum is 300 MHz and RPe, the clock the hardware
-reports as efficient, was 400, 450 or 500 MHz from one boot to another.
-With 450 MHz as the lowest, six scenes of glmark2 that were stuck at
-300 MHz draw 15 to 108 % more frames, five of them for the same or less
-energy a frame. The idle desktop and scenes held to 60 Hz use the same
-power.
+RPe, the clock the hardware reports as efficient, was 400, 450 or 500 MHz
+there from one boot to another. With 450 MHz as the lowest, those scenes
+draw 15 to 108 % more frames. Energy a frame changes by -10 to +1 % in
+five of them; the sixth, build, takes 28 % more. The idle desktop uses
+the same power even with 500 MHz, and scenes held to 60 Hz stay within
+2 %.
 
-Haswell and Broadwell had this floor until commit 844e33135d3a
-("drm/i915: Remove unwarranted clamping for hsw/bdw"), and the GuC
-firmware applies it where it chooses the clock. An idle GPU still parks
-at the minimum, and gt_min_freq_mhz can still lower the floor.
+Haswell and Broadwell had RPe, or 450 MHz if higher, as the floor until
+commit 844e33135d3a ("drm/i915: Remove unwarranted clamping for
+hsw/bdw") left it to the autotuning, which does not leave the minimum
+here. The GuC firmware uses RPe where it chooses the clock.
+
+An idle GPU still parks at the minimum. gt_min_freq_mhz can lower the
+floor, and has to before gt_max_freq_mhz takes a value below RPe.
 ---
 --- a/drivers/gpu/drm/i915/gt/intel_rps.c
 +++ b/drivers/gpu/drm/i915/gt/intel_rps.c
-@@ -2020,7 +2020,15 @@
- 	/* Derive initial user preferences/limits from the hardware limits */
+@@ -2021,6 +2021,12 @@
  	rps->max_freq_softlimit = rps->max_freq;
  	rps_to_gt(rps)->defaults.max_freq = rps->max_freq_softlimit;
--	rps->min_freq_softlimit = rps->min_freq;
+ 	rps->min_freq_softlimit = rps->min_freq;
 +	/*
-+	 * A frame costs as much energy below RPe as at it, and a client that
-+	 * waits for each frame never keeps the GPU busy enough to leave the
-+	 * lowest clock.
++	 * A light client can keep the GPU just too idle to raise the clock,
++	 * although it draws slower for it and saves little or no energy.
 +	 */
 +	if (IS_GEN9_BC(i915))
 +		rps->min_freq_softlimit = rps->efficient_freq;
-+	else
-+		rps->min_freq_softlimit = rps->min_freq;
  	rps_to_gt(rps)->defaults.min_freq = rps->min_freq_softlimit;
  
  	/* After setting max-softlimit, find the overclock max freq */
