@@ -18,7 +18,7 @@
 _basekernel=7.3
 pkgbase=linux-big73
 pkgver=7.3.11
-pkgrel=45
+pkgrel=46
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -145,6 +145,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0121-btrfs-killed-balance-stays-writable.patch
         # BigLinux: a laptop suspended in the power-saver profile stayed slow after leaving it
         0123-acpi-thermal-no-limit-without-reduction.patch
+        # BigLinux: light 3D programs left the GPU of Skylake to Comet Lake at its lowest clock
+        0124-i915-lowest-clock-is-rpe.patch
         # BigLinux: build the Intel CVS camera bridge, as 7.4 does
         0105-media-i2c-intel-cvs-build-it-with-the-IPU6-driver.patch
         # Backport from 7.4: wake a sleeping laptop panel before reading it
@@ -219,6 +221,7 @@ sha256sums=('87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953'
             'fed777b513973a0d5f40379036baca3ace4224e829ce87db76d86ffd5a3b126b'
             'cc978f1c2b5003050b1233c77514fbbb77288691769e506f9e117f683553d23f'
             'ad1cd408070048f52128834fe0173b4a81ab4fcca2c2d6fa12e084114d07a772'
+            'd71e36b05ce8e716875e964f6019dc862e1e09b3f9aad61b74e3c3bf4e5ef294'
             'eee2bb45f78f4cb376087a36c329469ac89ab8feab74154a8a3da3813acdcfed'
             'c87192c66ac36da4ea1d0505c9f94eb25d89ed0cc16444f9e0a298f926952bc8'
             'fa4a48b8b728bce26d8241995e22ab29d2506d094caa1d64bddee3a46299adf7'

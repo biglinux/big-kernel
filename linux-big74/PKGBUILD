@@ -22,7 +22,7 @@ _basekernel=7.4
 _rc=
 pkgbase=linux-big74
 pkgver=7.4.0
-pkgrel=48
+pkgrel=49
 arch=('x86_64')
 url="https://github.com/biglinux/big-kernel"
 license=(GPL-2.0-only)
@@ -155,6 +155,8 @@ source=(https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${_basekernel}.tar.xz
         0121-btrfs-killed-balance-stays-writable.patch
         # BigLinux: a laptop suspended in the power-saver profile stayed slow after leaving it
         0123-acpi-thermal-no-limit-without-reduction.patch
+        # BigLinux: light 3D programs left the GPU of Skylake to Comet Lake at its lowest clock
+        0124-i915-lowest-clock-is-rpe.patch
         # Open Gaming Collective: handheld and gaming laptop support (device IDs,
         # quirks, MSI Claw and MSI laptop drivers, card readers)
         0400-ayaneo-ec-new-devices.patch
@@ -236,6 +238,7 @@ sha256sums=('59e4a4492710120c2bbbb4308a230137d40e5c3addfda656ef443153f02c5db6'
             'fed777b513973a0d5f40379036baca3ace4224e829ce87db76d86ffd5a3b126b'
             '196bf832b9e4defce7ac29efe9ff1fc63bc13ee1575ce130c49e0732f3dcc44d'
             'ad1cd408070048f52128834fe0173b4a81ab4fcca2c2d6fa12e084114d07a772'
+            'd71e36b05ce8e716875e964f6019dc862e1e09b3f9aad61b74e3c3bf4e5ef294'
             'f769c91ce4adc0efad16f3559e6e57e22aa5ef5a2ab39a73b616663af456fa7d'
             'f3ed731dff3c7c3a1cc8544824f5b1c17b7e0a5a077b90c2a1136cd183661837'
             '05886b8df3bbd3470e4e6ca938233e8949d89f77629aefcb2dc68573acbb3f90'
