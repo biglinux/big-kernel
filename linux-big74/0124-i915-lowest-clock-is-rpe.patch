@@ -8,7 +8,7 @@ rises only when the GPU is more than 95 % busy. Light programs keep an HD
 620 50 to 85 % busy in six scenes of glmark2, and the clock stays at the
 minimum of 300 MHz.
 
-RPe, the clock the hardware reports as efficient, was 400, 450 or 500 MHz
+RPe, the clock the hardware reports as efficient, was 350 to 500 MHz
 there from one boot to another. With 450 MHz as the lowest, those scenes
 draw 15 to 108 % more frames. Energy a frame changes by -10 to +1 % in
 five of them; the sixth, build, takes 28 % more. The idle desktop uses
@@ -31,7 +31,7 @@ floor, and has to before gt_max_freq_mhz takes a value below RPe.
  	rps->min_freq_softlimit = rps->min_freq;
 +	/*
 +	 * A light client can keep the GPU just too idle to raise the clock,
-+	 * although it draws slower for it and saves little or no energy.
++	 * and then draws at the lowest one.
 +	 */
 +	if (IS_GEN9_BC(i915))
 +		rps->min_freq_softlimit = rps->efficient_freq;
