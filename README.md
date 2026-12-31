@@ -538,22 +538,17 @@ Every series has the same set; the table names the modules of 7.3.
 | `linux-big73-nct6687d` | sensors and fans of the Nuvoton NCT6687 chip on MSI and ASRock boards |
 | `linux-big73-hid-tmff2` | force feedback of Thrustmaster wheels (T300RS, T248, T128, TX, TS-XW, TS-PC) |
 
-Down to `tp_smapi`, this is the set Manjaro builds for each of its kernels, less two:
+Down to `tp_smapi`, this is the set Manjaro builds for each of its kernels, less
+**`bbswitch`**, which switched off the discrete GPU of Optimus laptops in the
+Bumblebee days. The NVIDIA driver does that now, with RTD3 and PRIME.
 
-- **`bbswitch`**, which switched off the discrete GPU of Optimus laptops in the
-  Bumblebee days. The NVIDIA driver does that now, with RTD3 and PRIME.
-- **`nvidia-470xx`**, for Kepler (GTX 600 and 700, GT 710 and 730): X11 only,
-  and out of NVIDIA's support since 2024. Those cards stay on nouveau, or take
-  `nvidia-470xx-dkms` from the Big Driver Manager interface.
+There is no `nvidia-390xx`, for Fermi (GTX 400 and 500), nor `nvidia-470xx`, for
+Kepler (GTX 600 and 700, GT 710 and 730): NVIDIA no longer supports them, and
+Manjaro replaces both drivers with `nvidia-eol`. Those cards use nouveau.
 
-There is no `nvidia-390xx`, for Fermi (GTX 400 and 500): the driver does not
-support X.Org 26.1, and Manjaro dropped it. Those cards use nouveau.
-
-`linux-big-bbswitch` and `linux-big-nvidia-470xx` were published before they
-were dropped. Each depends on one exact linux-big, so on a machine that has
-either one installed it holds every later linux-big back: remove it (on a
-Kepler card, replace `linux-big-nvidia-470xx` with `nvidia-470xx-dkms`) to keep
-getting linux-big updates.
+`linux-big-bbswitch` was published before it was dropped. It depends on one
+exact linux-big, so on a machine that has it installed it holds every later
+linux-big back: remove it to keep getting linux-big updates.
 
 The openrazer and tuxedo-drivers modules stand in for the
 `openrazer-driver-dkms` and `tuxedo-drivers-dkms` packages that openrazer-daemon
