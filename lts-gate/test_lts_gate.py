@@ -282,6 +282,21 @@ class Main(unittest.TestCase):
         self.assertEqual(self.run_once(testing), 0)
         self.assertEqual(self.moved, [{name: v for name, (v, _) in testing.items()}])
 
+    def test_held_metapackage_does_not_release_the_other(self):
+        stable = STABLE | {
+            "linux-big": ("1:7.3-2", ["linux-big73"]),
+            "linux-big-extra": ("1-1", ["linux-big=1:7.3-2"]),
+            "linux-big74-headers": ("7.4.1-1", []),
+        }
+        testing = {
+            "linux-big": ("1:7.3-3", ["linux-big73"]),
+            "linux-big-extra": ("1-2", ["linux-big=1:7.3-3", "linux-big-lts=7.3-1"]),
+            "linux-big-lts": ("7.4-1", ["linux-big74"]),
+        }
+        self.manjaro = {"nvidia-470xx-utils": "470.256.02-23"}
+        self.assertEqual(self.run_once(testing, stable), 0)
+        self.assertEqual(self.moved, [])
+
     def test_series_moves_without_held_metapackages(self):
         series = {
             "linux-big73": ("7.3.9-1", []),

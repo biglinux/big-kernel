@@ -613,9 +613,11 @@ def main() -> int:
     STATE.mkdir(parents=True, exist_ok=True)
     testing, stable = read_repo("testing"), read_repo("stable")
     plan = make_plan(testing, stable)
-    kernels = {"linux-big", LTS_META}.intersection(plan.promote if plan else ())
-    if kernels and (reason := old_nvidia_drivers()):
-        print(f"waiting: {', '.join(sorted(kernels))}: {reason}")
+    kernels = {"linux-big", LTS_META}
+    moving = sorted(kernels.intersection(plan.promote if plan else ()))
+    if moving and (reason := old_nvidia_drivers()):
+        print(f"waiting: {', '.join(moving)}: {reason}")
+        # Both: without one of them, the other may no longer have to wait for it.
         others = {name: p for name, p in testing.items() if name not in kernels}
         plan = make_plan(others, stable)
     if plan is None:
