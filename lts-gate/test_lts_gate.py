@@ -232,7 +232,10 @@ class Main(unittest.TestCase):
         self.boots = []
         self.moved = []
         self.failure = None
+        self.manjaro = {"nvidia-utils": "620.70.06-1"}
         for name, value in (
+            ("fetch_manjaro", mock.Mock(return_value=b"")),
+            ("read_database", lambda _data: self.manjaro),
             ("STATE", root / "state"),
             ("TOKEN", token),
             ("run_gate", self.boot),
@@ -264,6 +267,33 @@ class Main(unittest.TestCase):
         self.assertEqual(self.run_once({"linux-big": ("1:7.3-3", ["linux-big73"])}), 0)
         self.assertEqual(self.boots, [])
         self.assertEqual(self.moved, [{"linux-big": "1:7.3-3"}])
+
+    def test_kernel_metapackages_wait_for_old_drivers(self):
+        testing = {
+            "linux-big": ("1:7.3-3", ["linux-big73"]),
+            "linux-big-lts": ("7.3-2", ["linux-big73"]),
+            "linux-big-lts-zfs": ("7.3-2", ["linux-big73-zfs", "linux-big-lts=7.3-2"]),
+        }
+        self.manjaro = {"nvidia-470xx-utils": "470.256.02-23"}
+        self.assertEqual(self.run_once(testing), 0)
+        self.assertEqual(self.moved, [])
+        self.manjaro = {"nvidia-utils": "620.70.06-1"}
+        self.assertEqual(self.run_once(testing), 0)
+        self.assertEqual(self.moved, [{name: v for name, (v, _) in testing.items()}])
+
+    def test_series_moves_without_held_metapackages(self):
+        series = {
+            "linux-big73": ("7.3.9-1", []),
+            "linux-big73-headers": ("7.3.9-1", []),
+            "linux-big73-zfs": ("2.4.4-7030901", []),
+            "linux-big73-nvidia": ("620.70.06-7030901", []),
+        }
+        gate.fetch_manjaro.side_effect = urllib.error.URLError("no route")
+        self.assertEqual(
+            self.run_once(series | {"linux-big-lts": ("7.3-2", ["linux-big73"])}), 0
+        )
+        self.assertEqual(self.boots, ["7.3.9-1"])
+        self.assertEqual(self.moved, [{name: v for name, (v, _) in series.items()}])
 
     def test_failed_kernel_lets_metapackages_through(self):
         kernel = {

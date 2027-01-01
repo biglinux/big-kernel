@@ -34,7 +34,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".github" / "scripts"))
-from watch_manjaro import kernel_rel, version_key  # noqa: E402
+from watch_manjaro import (  # noqa: E402
+    MANJARO_DB,
+    fetch as fetch_manjaro,
+    kernel_rel,
+    read_database,
+    version_key,
+)
 
 REPO = "https://packages.biglinux.com.br"
 PROMOTE = "https://repo-adm.biglinux.com.br/api/v1/promote"
@@ -125,6 +131,21 @@ def parse_db(branch: str, data: bytes) -> dict[str, Package]:
             )
             packages[package.name] = package
     return packages
+
+
+def old_nvidia_drivers() -> str | None:
+    """Why the kernel metapackages wait: the 390xx and 470xx drivers Manjaro
+    stable still has.
+
+    They replace our module packages of both. Until nvidia-eol takes the place
+    of the driver itself, it would stay without a module, still blocking nouveau.
+    """
+    try:
+        manjaro = read_database(fetch_manjaro(MANJARO_DB.format(branch="stable")))
+    except OSError as error:
+        return f"Manjaro stable could not be read: {error}"
+    drivers = [n for n in ("nvidia-390xx-utils", "nvidia-470xx-utils") if n in manjaro]
+    return f"Manjaro stable still has {', '.join(drivers)}" if drivers else None
 
 
 def make_plan(testing: dict[str, Package], stable: dict[str, Package]) -> Plan | None:
@@ -589,7 +610,13 @@ def move(packages: dict[str, str]) -> None:
 
 def main() -> int:
     STATE.mkdir(parents=True, exist_ok=True)
-    plan = make_plan(read_repo("testing"), read_repo("stable"))
+    testing, stable = read_repo("testing"), read_repo("stable")
+    plan = make_plan(testing, stable)
+    kernels = {"linux-big", LTS_META}.intersection(plan.promote if plan else ())
+    if kernels and (reason := old_nvidia_drivers()):
+        print(f"waiting: {', '.join(sorted(kernels))}: {reason}")
+        others = {name: p for name, p in testing.items() if name not in kernels}
+        plan = make_plan(others, stable)
     if plan is None:
         print("nothing new in testing")
         return 0

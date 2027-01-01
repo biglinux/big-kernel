@@ -485,7 +485,9 @@ The watchers pick the new directories up by themselves.
 Move the kernel, its headers and all its modules together (Repo-Management's
 "move" moves the files as they are, nothing is rebuilt), and the `linux-big*`
 metapackages with them or after them — never before: they depend on every
-series being there. After that:
+series being there. `linux-big` and `linux-big-lts` also wait until
+`nvidia-eol` takes the place of the 390xx and 470xx drivers in Manjaro stable:
+they remove our modules of both. After that:
 
 - testing is seen as its users see it, with stable underneath: the watcher
   does not take the kernel's absence from testing for a missing build;

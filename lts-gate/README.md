@@ -38,9 +38,12 @@ with KVM, run by a systemd timer every half hour:
    series, with each metapackage whose `linux-big*` dependencies stable holds
    after the move. Stable never lacks a `linux-big*` package one of its
    packages depends on: a `linux-big` that points to a series stable does not
-   have yet waits in testing, and each run prints what it waits for. The move
-   is all or nothing: a newer build that reached testing after the test stays
-   there, and the next run tests it.
+   have yet waits in testing, and each run prints what it waits for.
+   `linux-big` and `linux-big-lts` also wait while Manjaro stable has the 390xx
+   or 470xx driver: they replace our modules of both, and a driver without its
+   module still blocks nouveau. The move is all or nothing:
+   a newer build that reached testing after the test stays there, and the next
+   run tests it.
 
 Metapackages that need nothing of the series under test (a `linux-big`
 rebuild while the kernel waits for its modules or failed) move on their own,
