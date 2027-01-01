@@ -489,9 +489,10 @@ module package that was dropped leaves stable in that move too, with its
 `linux-big-*` and `linux-big-lts-*` names. While stable keeps one of those, the
 long-term gate holds the new `linux-big` or `linux-big-lts` back for it, and
 pacman refuses the new kernel without them on a machine that has the module.
-Before dropping an NVIDIA driver from stable, check that the driver manager
-there already gives its cards to nouveau: Manjaro's userspace package stays
-installed and keeps nouveau from loading. After that:
+Before dropping an NVIDIA driver from stable, 390xx or 470xx, check that stable
+has biglinux-driver-manager 27.01.01 or later: until Manjaro stable ships
+`nvidia-eol`, the old userspace stays installed and blacklists nouveau, and the
+driver manager loads nouveau at boot all the same. After that:
 
 - testing is seen as its users see it, with stable underneath: the watcher
   does not take the kernel's absence from testing for a missing build;
@@ -550,8 +551,8 @@ Bumblebee days. The NVIDIA driver does that now, with RTD3 and PRIME.
 
 There is no `nvidia-390xx`, for Fermi (GTX 400 and 500), nor `nvidia-470xx`, for
 Kepler (GTX 600 and 700, GT 710 and 730): NVIDIA no longer supports them. Those
-cards use nouveau, once Manjaro's `nvidia-eol` or the driver manager removes the
-old userspace, which blocks it.
+cards use nouveau. Manjaro's `nvidia-eol` takes the place of the old userspace,
+which blacklists it.
 
 `linux-big-bbswitch` was published before it was dropped. It depends on one
 exact linux-big, so on a machine that has it installed it holds every later
