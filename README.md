@@ -552,7 +552,9 @@ Bumblebee days. The NVIDIA driver does that now, with RTD3 and PRIME.
 There is no `nvidia-390xx`, for Fermi (GTX 400 and 500), nor `nvidia-470xx`, for
 Kepler (GTX 600 and 700, GT 710 and 730): NVIDIA no longer supports them. Those
 cards use nouveau. Manjaro's `nvidia-eol` takes the place of the old userspace,
-which blacklists it.
+which blacklists it. Before `nvidia-eol` arrives, a machine without the driver
+manager has to remove that userspace (`nvidia-390xx-utils`, `nvidia-470xx-utils`)
+by hand.
 
 `linux-big-bbswitch` was published before it was dropped. It depends on one
 exact linux-big, so on a machine that has it installed it holds every later
