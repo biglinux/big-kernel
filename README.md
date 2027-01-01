@@ -484,8 +484,15 @@ The watchers pick the new directories up by themselves.
 
 Move the kernel, its headers and all its modules together (Repo-Management's
 "move" moves the files as they are, nothing is rebuilt), and the `linux-big*`
-metapackages with them or after them — never before: they depend on every
-series being there. After that:
+metapackages in the same move: they depend on every series being there. A
+module package that was dropped leaves stable in that move too, with its
+`linux-big-*` and `linux-big-lts-*` names. While stable keeps one of those, the
+long-term gate holds the new `linux-big` or `linux-big-lts` back for it, and
+pacman refuses the new kernel without them on a machine that has the module.
+Before dropping an NVIDIA driver from stable, 390xx or 470xx, check that stable
+has biglinux-driver-manager 27.01.01 or later: until Manjaro stable ships
+`nvidia-eol`, the old userspace stays installed and blacklists nouveau, and the
+driver manager loads nouveau at boot all the same. After that:
 
 - testing is seen as its users see it, with stable underneath: the watcher
   does not take the kernel's absence from testing for a missing build;
@@ -538,22 +545,19 @@ Every series has the same set; the table names the modules of 7.3.
 | `linux-big73-nct6687d` | sensors and fans of the Nuvoton NCT6687 chip on MSI and ASRock boards |
 | `linux-big73-hid-tmff2` | force feedback of Thrustmaster wheels (T300RS, T248, T128, TX, TS-XW, TS-PC) |
 
-Down to `tp_smapi`, this is the set Manjaro builds for each of its kernels, less two:
+Down to `tp_smapi`, this is the set Manjaro builds for each of its kernels, less
+**`bbswitch`**, which switched off the discrete GPU of Optimus laptops in the
+Bumblebee days. The NVIDIA driver does that now, with RTD3 and PRIME.
 
-- **`bbswitch`**, which switched off the discrete GPU of Optimus laptops in the
-  Bumblebee days. The NVIDIA driver does that now, with RTD3 and PRIME.
-- **`nvidia-470xx`**, for Kepler (GTX 600 and 700, GT 710 and 730): X11 only,
-  and out of NVIDIA's support since 2024. Those cards stay on nouveau, or take
-  `nvidia-470xx-dkms` from the Big Driver Manager interface.
+There is no `nvidia-390xx`, for Fermi (GTX 400 and 500), nor `nvidia-470xx`, for
+Kepler (GTX 600 and 700, GT 710 and 730): NVIDIA no longer supports them. Those
+cards use nouveau. Manjaro's `nvidia-eol` takes the place of the old userspace,
+which blacklists it. Before `nvidia-eol` arrives, biglinux-driver-manager loads
+nouveau on those cards at boot, so a machine without it needs it installed.
 
-There is no `nvidia-390xx`, for Fermi (GTX 400 and 500): the driver does not
-support X.Org 26.1, and Manjaro dropped it. Those cards use nouveau.
-
-`linux-big-bbswitch` and `linux-big-nvidia-470xx` were published before they
-were dropped. Each depends on one exact linux-big, so on a machine that has
-either one installed it holds every later linux-big back: remove it (on a
-Kepler card, replace `linux-big-nvidia-470xx` with `nvidia-470xx-dkms`) to keep
-getting linux-big updates.
+`linux-big-bbswitch` was published before it was dropped. It depends on one
+exact linux-big, so on a machine that has it installed it holds every later
+linux-big back: remove it to keep getting linux-big updates.
 
 The openrazer and tuxedo-drivers modules stand in for the
 `openrazer-driver-dkms` and `tuxedo-drivers-dkms` packages that openrazer-daemon
