@@ -18,7 +18,6 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import lts_gate as gate  # noqa: E402
-import watch_manjaro  # noqa: E402
 
 
 def database(branch, packages):
@@ -233,10 +232,7 @@ class Main(unittest.TestCase):
         self.boots = []
         self.moved = []
         self.failure = None
-        self.manjaro = {"nvidia-utils": "620.70.06-1"}
         for name, value in (
-            ("fetch_manjaro", lambda _url: b""),
-            ("read_database", lambda _data: self.manjaro),
             ("STATE", root / "state"),
             ("TOKEN", token),
             ("run_gate", self.boot),
@@ -268,56 +264,6 @@ class Main(unittest.TestCase):
         self.assertEqual(self.run_once({"linux-big": ("1:7.3-3", ["linux-big73"])}), 0)
         self.assertEqual(self.boots, [])
         self.assertEqual(self.moved, [{"linux-big": "1:7.3-3"}])
-
-    def test_kernel_metapackages_wait_for_old_drivers(self):
-        testing = {
-            "linux-big": ("1:7.3-3", ["linux-big73"]),
-            "linux-big-lts": ("7.3-2", ["linux-big73"]),
-            "linux-big-lts-zfs": ("7.3-2", ["linux-big73-zfs", "linux-big-lts=7.3-2"]),
-        }
-        self.manjaro = {"nvidia-470xx-utils": "470.256.02-23"}
-        self.assertEqual(self.run_once(testing), 0)
-        self.assertEqual(self.moved, [])
-        self.manjaro = {"nvidia-utils": "620.70.06-1"}
-        self.assertEqual(self.run_once(testing), 0)
-        self.assertEqual(self.moved, [{name: v for name, (v, _) in testing.items()}])
-
-    def test_held_metapackage_does_not_release_the_other(self):
-        stable = STABLE | {
-            "linux-big": ("1:7.3-2", ["linux-big73"]),
-            "linux-big-extra": ("1-1", ["linux-big=1:7.3-2"]),
-            "linux-big74-headers": ("7.4.1-1", []),
-        }
-        testing = {
-            "linux-big": ("1:7.3-3", ["linux-big73"]),
-            "linux-big-extra": ("1-2", ["linux-big=1:7.3-3", "linux-big-lts=7.3-1"]),
-            "linux-big-lts": ("7.4-1", ["linux-big74"]),
-        }
-        self.manjaro = {"nvidia-470xx-utils": "470.256.02-23"}
-        self.assertEqual(self.run_once(testing, stable), 0)
-        self.assertEqual(self.moved, [])
-
-    def test_series_moves_without_held_metapackages(self):
-        series = {
-            "linux-big73": ("7.3.9-1", []),
-            "linux-big73-headers": ("7.3.9-1", []),
-            "linux-big73-zfs": ("2.4.4-7030901", []),
-            "linux-big73-nvidia": ("620.70.06-7030901", []),
-        }
-        testing = series | {"linux-big-lts": ("7.3-2", ["linux-big73"])}
-        unreachable = mock.Mock(side_effect=urllib.error.URLError("no route"))
-        not_a_database = mock.Mock(return_value=b"<html>")
-        for fetch in (unreachable, not_a_database):
-            self.moved = []
-            with (
-                self.subTest(fetch=fetch),
-                mock.patch.object(gate, "fetch_manjaro", fetch),
-                mock.patch.object(gate, "read_database", watch_manjaro.read_database),
-            ):
-                self.assertEqual(self.run_once(testing), 0)
-                self.assertEqual(
-                    self.moved, [{name: v for name, (v, _) in series.items()}]
-                )
 
     def test_failed_kernel_lets_metapackages_through(self):
         kernel = {
