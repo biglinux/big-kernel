@@ -18,6 +18,7 @@ Each new failure, of the gate or of the run, is sent once to Telegram when
 
 import hashlib
 import html
+import http.client
 import io
 import json
 import os
@@ -142,7 +143,7 @@ def old_nvidia_drivers() -> str | None:
     """
     try:
         manjaro = read_database(fetch_manjaro(MANJARO_DB.format(branch="stable")))
-    except OSError as error:
+    except (OSError, EOFError, http.client.HTTPException, tarfile.TarError) as error:
         return f"Manjaro stable could not be read: {error}"
     drivers = [n for n in ("nvidia-390xx-utils", "nvidia-470xx-utils") if n in manjaro]
     return f"Manjaro stable still has {', '.join(drivers)}" if drivers else None

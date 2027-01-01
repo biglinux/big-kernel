@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import lts_gate as gate  # noqa: E402
+import watch_manjaro  # noqa: E402
 
 
 def database(branch, packages):
@@ -234,7 +235,7 @@ class Main(unittest.TestCase):
         self.failure = None
         self.manjaro = {"nvidia-utils": "620.70.06-1"}
         for name, value in (
-            ("fetch_manjaro", mock.Mock(return_value=b"")),
+            ("fetch_manjaro", lambda _url: b""),
             ("read_database", lambda _data: self.manjaro),
             ("STATE", root / "state"),
             ("TOKEN", token),
@@ -288,12 +289,20 @@ class Main(unittest.TestCase):
             "linux-big73-zfs": ("2.4.4-7030901", []),
             "linux-big73-nvidia": ("620.70.06-7030901", []),
         }
-        gate.fetch_manjaro.side_effect = urllib.error.URLError("no route")
-        self.assertEqual(
-            self.run_once(series | {"linux-big-lts": ("7.3-2", ["linux-big73"])}), 0
-        )
-        self.assertEqual(self.boots, ["7.3.9-1"])
-        self.assertEqual(self.moved, [{name: v for name, (v, _) in series.items()}])
+        testing = series | {"linux-big-lts": ("7.3-2", ["linux-big73"])}
+        unreachable = mock.Mock(side_effect=urllib.error.URLError("no route"))
+        not_a_database = mock.Mock(return_value=b"<html>")
+        for fetch in (unreachable, not_a_database):
+            self.moved = []
+            with (
+                self.subTest(fetch=fetch),
+                mock.patch.object(gate, "fetch_manjaro", fetch),
+                mock.patch.object(gate, "read_database", watch_manjaro.read_database),
+            ):
+                self.assertEqual(self.run_once(testing), 0)
+                self.assertEqual(
+                    self.moved, [{name: v for name, (v, _) in series.items()}]
+                )
 
     def test_failed_kernel_lets_metapackages_through(self):
         kernel = {

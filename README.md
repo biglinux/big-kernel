@@ -487,7 +487,9 @@ Move the kernel, its headers and all its modules together (Repo-Management's
 metapackages with them or after them — never before: they depend on every
 series being there. `linux-big` and `linux-big-lts` also wait until
 `nvidia-eol` takes the place of the 390xx and 470xx drivers in Manjaro stable:
-they remove our modules of both. After that:
+they remove our modules of both. A series kernel removes its own 390xx module,
+so it waits as well while stable has one (`linux-big73-nvidia-390xx`); the
+long-term gate does that by itself. After that:
 
 - testing is seen as its users see it, with stable underneath: the watcher
   does not take the kernel's absence from testing for a missing build;
